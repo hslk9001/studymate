@@ -311,7 +311,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         {!settingsExist && <div class="alert warn">선생님 앱에서 아직 첫 설정을 안 끝냈어요.</div>}
         {err && <div class="alert err">{err}</div>}
         {tab === 'today' && (
-          <Today ctx={ctx} current={current ?? null} streak={streak} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
+          <Today ctx={ctx} current={current ?? null} streak={streak} note={sched?.note ?? ''} noteMine={sched?.source === 'student'} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
         )}
         {tab === 'plan' && <PlanTab ctx={ctx} />}
         {tab === 'notes' && <NotebookTab ctx={ctx} />}
@@ -368,6 +368,8 @@ function Today({
   ctx,
   current,
   streak,
+  note,
+  noteMine,
   onPhoto,
   onQuiz,
   onDisconnect,
@@ -375,6 +377,9 @@ function Today({
   ctx: Ctx2;
   current: ItemView | null;
   streak: StreakMsg | null;
+  /** 오늘 일과표의 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) */
+  note: string;
+  noteMine: boolean;
   onPhoto: (v: ItemView) => void;
   onQuiz: (v: ItemView) => void;
   onDisconnect: () => void;
@@ -397,6 +402,15 @@ function Today({
               <b>{ddayLabel(e.left)}</b> {e.name}
             </div>
           ))}
+        </div>
+      )}
+      {note.trim() && (
+        <div class="memo-card">
+          <span class="memo-icon">📌</span>
+          <div>
+            <div class="memo-label">{noteMine ? '일과표 메모' : `${s.managerName}의 메모`}</div>
+            <div class="memo-text">{note.trim()}</div>
+          </div>
         </div>
       )}
       {streak && <div class={`streak ${streak.tone}`}>{streak.text}</div>}

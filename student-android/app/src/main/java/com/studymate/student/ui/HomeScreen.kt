@@ -258,6 +258,28 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         Alert("🔑 엄마 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
     }
 
+    // ---- 📌 오늘 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) ----
+    val sch = st.schedules[dk]
+    val note = sch?.note.orEmpty().trim()
+    if (note.isNotBlank()) {
+        val shape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xFFFFFBEB))
+                .border(1.dp, Color(0xFFFDE68A), shape)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+        ) {
+            Text("📌", fontSize = 20.sp)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(if (sch?.source == "student") "일과표 메모" else "${s.managerName}의 메모", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.Warn)
+                Text(note, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text)
+            }
+        }
+    }
+
     // ---- 지금 일정 ----
     if (current != null) {
         NowCard(st, now, nav, current, dk, minute)
