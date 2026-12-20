@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"studymate/pc/internal/ai"
 	"studymate/pc/internal/model"
 	"studymate/pc/internal/policy"
 	"studymate/pc/internal/remote"
@@ -80,17 +81,28 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 	if g.st.Distractions["2026-03-02_m"] != 1 {
 		t.Fatalf("30초 안 여러 창은 1번으로 친다: %v", g.st.Distractions)
 	}
-	if g.notice == nil || g.notice.Kind != "block" {
-		t.Fatal("막았다는 안내")
+	if g.notice == nil || g.notice.Kind != "warn" || !strings.Contains(g.notice.Title, "경고 1/2") {
+		t.Fatalf("먼저 가운데에 경고: %+v", g.notice)
 	}
-	// 30초 뒤 또, 또 → 3번째에 잠김
-	for i := 0; i < 2; i++ {
-		now = now.Add(31 * time.Second)
-		g.HandleReport(rep)
+	// 30초 뒤 또 → 경고 2/2 (한 번 더 하면 잠김), 형한테는 아직 알림 없음
+	now = now.Add(31 * time.Second)
+	g.HandleReport(rep)
+	g.Enforce()
+	if g.State().Locked || !strings.Contains(g.notice.Text, "한 번 더") {
+		t.Fatalf("두 번째도 경고만: %+v", g.notice)
 	}
+	for _, op := range g.st.Outbox {
+		if op.Kind == "ntfy" {
+			t.Fatal("경고 단계에서는 형한테 알리지 않는다")
+		}
+	}
+	// 또 → 3번째에 잠김
+	now = now.Add(31 * time.Second)
+	g.HandleReport(rep)
 	if !g.State().Locked {
 		t.Fatalf("딴짓 3번이면 잠김: %+v", g.st.Distractions)
 	}
+	g.Enforce() // 잠금을 기록하고 형한테 알린다
 	// 잠겨 있을 땐 창을 내리지 않는다 (잠금 화면이 덮는다)
 	now = now.Add(31 * time.Second)
 	if r := g.HandleReport(rep); len(r.Minimize) != 0 {
@@ -382,6 +394,7 @@ func TestWithFirestoreEmulator(t *testing.T) {
 	tab := model.DeviceStatus{ID: "tab1", Kind: "android", Name: "갤럭시 탭", LastSeen: nowReal.UnixMilli(), Locked: true,
 		LockReasons: []model.LockReason{{Type: "missing_photo", ItemID: "x", Title: "수학"}}}
 	must(t, fs.SetJSON(ctx, "devices/tab1", tab, 1))
+	must(t, fs.SetJSON(ctx, "config/secrets", model.Secrets{ClaudeAPIKey: "sk-secret-test"}, 1))
 
 	if _, err := CheckPairing(ctx, pair, base); err != nil {
 		t.Fatal(err)
@@ -409,6 +422,16 @@ func TestWithFirestoreEmulator(t *testing.T) {
 	st := g.State()
 	if !st.Locked || st.StudentName != "민수" || st.Study == nil || st.Study.Title != "국어" {
 		t.Fatalf("화면 상태: %+v", st)
+	}
+	// AI 키는 받아 두되, 화면 쪽 API와 state.json 에는 절대 나가지 않는다
+	if g.apiKey != "sk-secret-test" {
+		t.Fatal("AI 판단을 켜 두면 API 키를 받아 온다")
+	}
+	if b, _ := json.Marshal(st); strings.Contains(string(b), "sk-secret") {
+		t.Fatal("화면 쪽 상태에 키가 들어 있으면 안 됨")
+	}
+	if b, _ := os.ReadFile(dir + "/state.json"); strings.Contains(string(b), "sk-secret") {
+		t.Fatal("state.json 에 키가 들어 있으면 안 됨")
 	}
 	// 이벤트가 올라갔는지 (시작 + 잠금)
 	evs, err := fs.List(ctx, "events")
@@ -486,5 +509,200 @@ func TestUninstallNotifiesOnceAndStopIsQuiet(t *testing.T) {
 	g.OnServiceStopping(ctx, false)
 	if count("fs", "멈췄어요") != 1 {
 		t.Fatal("다시 설치한 뒤 멈추면 알려야 함")
+	}
+}
+
+// ---------------------------------------------------------------- AI 판단
+
+type fakeAI struct {
+	mu    sync.Mutex
+	calls []ai.Target
+	reply func(ai.Target) model.AiAppVerdict
+}
+
+func (f *fakeAI) classify(_ context.Context, t ai.Target) (model.AiAppVerdict, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, t)
+	f.mu.Unlock()
+	return f.reply(t), nil
+}
+
+func (f *fakeAI) n() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func TestAIJudgesUnknownProgramThenWarns(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	f := &fakeAI{reply: func(t ai.Target) model.AiAppVerdict {
+		return model.AiAppVerdict{Type: "app", App: t.Exe, Label: "브롤스타즈", Entertainment: true, Category: "game", Reason: "게임이에요"}
+	}}
+	g.Classifier = f.classify
+	fg := &WindowInfo{Hwnd: 7, Exe: `C:\Games\Brawl.exe`, Title: "Brawl Stars"}
+	rep := Report{Foreground: fg, Windows: []WindowInfo{*fg}}
+	// 처음 보면 기다린다 (잠깐 열었다 닫는 건 묻지 않는다)
+	if r := g.HandleReport(rep); len(r.Minimize) != 0 || f.n() != 0 {
+		t.Fatal("모르는 프로그램은 AI 답이 올 때까지 막지 않는다")
+	}
+	now = now.Add(6 * time.Second)
+	g.HandleReport(rep)
+	g.WaitAI()
+	if f.n() != 1 || f.calls[0].Site || f.calls[0].Exe != "brawl.exe" {
+		t.Fatalf("5초 넘게 앞에 있으면 한 번 묻는다: %+v", f.calls)
+	}
+	now = now.Add(2 * time.Second)
+	r := g.HandleReport(rep)
+	if len(r.Minimize) != 1 || g.notice == nil || g.notice.Kind != "warn" {
+		t.Fatalf("AI가 오락이라고 하면 경고하고 내린다: %v %+v", r.Minimize, g.notice)
+	}
+	var ev string
+	for _, op := range g.st.Outbox {
+		if op.Strings["type"] == "distraction" {
+			ev = op.Strings["text"]
+		}
+	}
+	if !strings.Contains(ev, "AI 판단") || !strings.Contains(ev, "경고 1/2") {
+		t.Fatalf("기록에 AI 판단과 경고 단계: %q", ev)
+	}
+	// 기기 상태에 올라간다
+	st, _ := g.statusLocked()
+	if len(st.AiApps) != 1 || st.AiApps[0].App != "brawl.exe" || !st.AiApps[0].Entertainment {
+		t.Fatalf("매니저에 보이는 AI 판단: %+v", st.AiApps)
+	}
+	// 형이 허용하면 AI 판단보다 우선
+	g.st.Settings.PcAllowedApps = []string{"brawl.exe"}
+	now = now.Add(31 * time.Second)
+	if r := g.HandleReport(rep); len(r.Minimize) != 0 {
+		t.Fatal("허용한 프로그램은 막지 않는다")
+	}
+	if f.n() != 1 {
+		t.Fatal("다시 묻지 않는다")
+	}
+}
+
+func TestAIJudgesSiteOnceForWholeSite(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	f := &fakeAI{reply: func(t ai.Target) model.AiAppVerdict {
+		return model.AiAppVerdict{Type: "site", App: "인벤", Label: "인벤", Entertainment: true, Category: "community", Reason: "게임 커뮤니티"}
+	}}
+	g.Classifier = f.classify
+	page := func(title string) Report {
+		w := WindowInfo{Hwnd: 3, Exe: "chrome.exe", Title: title + " - Chrome"}
+		return Report{Foreground: &w, Windows: []WindowInfo{w}}
+	}
+	g.HandleReport(page("롤 패치노트 14.1 - 인벤"))
+	now = now.Add(10 * time.Second)
+	g.HandleReport(page("롤 패치노트 14.1 - 인벤"))
+	g.WaitAI()
+	if f.n() != 0 {
+		t.Fatal("사이트는 15초 넘게 볼 때만 묻는다")
+	}
+	now = now.Add(6 * time.Second)
+	g.HandleReport(page("롤 패치노트 14.1 - 인벤"))
+	g.WaitAI()
+	if f.n() != 1 || !f.calls[0].Site || f.calls[0].Title != "롤 패치노트 14.1 - 인벤" {
+		t.Fatalf("페이지 제목으로 묻는다: %+v", f.calls)
+	}
+	if r := g.HandleReport(page("롤 패치노트 14.1 - 인벤")); len(r.Minimize) != 1 {
+		t.Fatal("오락 사이트면 내린다")
+	}
+	// 같은 사이트의 다른 페이지는 다시 묻지 않고 바로 막는다
+	now = now.Add(31 * time.Second)
+	if r := g.HandleReport(page("자유게시판 - 인벤")); len(r.Minimize) != 1 || f.n() != 1 {
+		t.Fatalf("사이트 이름으로 판단: %v calls=%d", r.Minimize, f.n())
+	}
+	// 형이 허용 단어로 넣으면 막지 않는다
+	g.st.Settings.PcAllowedKeywords = []string{"인벤"}
+	now = now.Add(31 * time.Second)
+	if r := g.HandleReport(page("자유게시판 - 인벤")); len(r.Minimize) != 0 {
+		t.Fatal("허용 단어가 AI 판단보다 우선")
+	}
+}
+
+func TestAINotUsedInRestOrWithoutKeyOrOverLimit(t *testing.T) {
+	now := at(10, 5) // 휴식
+	g, _ := newTestGuard(t, &now)
+	f := &fakeAI{reply: func(t ai.Target) model.AiAppVerdict { return model.AiAppVerdict{Entertainment: true} }}
+	g.Classifier = f.classify
+	fg := &WindowInfo{Hwnd: 7, Exe: "brawl.exe", Title: "Brawl"}
+	for i := 0; i < 3; i++ {
+		g.HandleReport(Report{Foreground: fg, Windows: []WindowInfo{*fg}})
+		now = now.Add(10 * time.Second)
+	}
+	g.WaitAI()
+	if f.n() != 0 {
+		t.Fatal("쉬는 시간엔 묻지도 막지도 않는다")
+	}
+	// 키도 없고 테스트용 판단기도 없으면 묻지 않는다
+	now = at(9, 10)
+	g.Classifier = nil
+	for i := 0; i < 3; i++ {
+		g.HandleReport(Report{Foreground: fg, Windows: []WindowInfo{*fg}})
+		now = now.Add(10 * time.Second)
+	}
+	if len(g.aiInFlight) != 0 || len(g.st.AiApps) != 0 || g.st.AiCalls != 0 {
+		t.Fatal("API 키가 없으면 AI를 쓰지 않는다")
+	}
+	// 하루 한도
+	g.Classifier = f.classify
+	g.st.AiCallsDate, g.st.AiCalls = "2026-03-02", aiDailyLimit
+	for i := 0; i < 3; i++ {
+		g.HandleReport(Report{Foreground: fg, Windows: []WindowInfo{*fg}})
+		now = now.Add(10 * time.Second)
+	}
+	g.WaitAI()
+	if f.n() != 0 {
+		t.Fatal("하루 한도를 넘으면 묻지 않는다")
+	}
+}
+
+func TestWarnOnlyModeNeverLocks(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.st.Settings.DistractionLockThreshold = 0
+	w := WindowInfo{Hwnd: 1, Exe: "chrome.exe", Title: "먹방 - YouTube - Chrome"}
+	for i := 0; i < 6; i++ {
+		g.HandleReport(Report{Foreground: &w, Windows: []WindowInfo{w}})
+		now = now.Add(31 * time.Second)
+	}
+	if g.State().Locked || g.notice.Kind != "warn" || g.st.Distractions["2026-03-02_m"] != 6 {
+		t.Fatalf("경고만: %+v %v", g.notice, g.st.Distractions)
+	}
+}
+
+// 실제 SDK로 보내는 요청 모양 (가짜 Claude 서버)
+func TestAIClientRequestShape(t *testing.T) {
+	var got map[string]any
+	var beta string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		beta = r.Header.Get("anthropic-beta")
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
+			"content":[{"type":"text","text":"{\"entertainment\":true,\"category\":\"community\",\"label\":\"디시\",\"site\":\"디시인사이드\",\"reason\":\"커뮤니티\"}"}],
+			"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":5}}`))
+	}))
+	defer srv.Close()
+	c := ai.New("sk-test", "claude-opus-5-5", srv.URL)
+	v, err := c.Classify(context.Background(), ai.Target{Site: true, Exe: "chrome.exe", Label: "Chrome", Title: "실시간 베스트 - 디시인사이드"}, at(9, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Type != "site" || v.App != "디시인사이드" || !v.Entertainment || v.Category != "community" {
+		t.Fatalf("판단 결과: %+v", v)
+	}
+	if !strings.Contains(beta, "server-side-fallback-2026-07-01") || got["fallbacks"] != "default" {
+		t.Fatalf("거절 폴백: beta=%q fallbacks=%v", beta, got["fallbacks"])
+	}
+	oc, _ := got["output_config"].(map[string]any)
+	if oc["effort"] != "low" || oc["format"] == nil {
+		t.Fatalf("output_config: %v", oc)
+	}
+	b, _ := json.Marshal(got["messages"])
+	if !strings.Contains(string(b), "실시간 베스트 - 디시인사이드") {
+		t.Fatalf("페이지 제목을 보낸다: %s", b)
 	}
 }

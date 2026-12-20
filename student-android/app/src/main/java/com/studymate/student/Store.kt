@@ -2,6 +2,7 @@ package com.studymate.student
 
 import android.content.Context
 import android.util.Log
+import com.studymate.core.AiAppVerdict
 import com.studymate.core.AppJson
 import com.studymate.core.Command
 import com.studymate.core.ItemProgress
@@ -63,6 +64,11 @@ data class LocalState(
     val suspendedFor: String = "",
     /** 잠금 화면에서 와이파이 설정을 잠깐 열어 줄 때 */
     val settingsAllowedUntil: Long = 0,
+    // ---- AI 앱 판단 ----
+    /** 패키지 → AI 판단. 앱마다 한 번만 묻는다 */
+    val aiApps: Map<String, AiAppVerdict> = emptyMap(),
+    val aiCallsDate: String = "",
+    val aiCalls: Int = 0,
 )
 
 object Store {

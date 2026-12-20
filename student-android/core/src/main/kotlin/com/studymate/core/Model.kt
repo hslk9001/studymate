@@ -37,7 +37,7 @@ data class ScheduleItem(
     val title: String = "",
     val subject: String = "",
     val detail: String = "",
-    val kind: String = "study", // study | rest | meal | other | quiz
+    val kind: String = "study", // study | quiz | other | rest | meal | sleep | sick
     val requirePhoto: Boolean = false,
     val criteria: String = "",
     val quiz: QuizSpec = QuizSpec(),
@@ -49,6 +49,14 @@ data class ScheduleItem(
     val needsQuiz: Boolean get() = isQuizBlock || (needsPhoto && quiz.mode != "none")
     val isRequired: Boolean get() = needsPhoto || isQuizBlock
     val isStudy: Boolean get() = kind == "study"
+    /** 쉬는 시간 계열 (휴식·식사·취침·아픔). 이때는 오락 앱을 막지 않는다 */
+    val isRest: Boolean get() = kind in REST_KINDS
+    /** 집중 시간: 쉬는 시간 계열이 아닌 모든 일정 (공부·퀴즈·기타) */
+    val isFocus: Boolean get() = !isRest
+
+    companion object {
+        val REST_KINDS = setOf("rest", "meal", "sleep", "sick")
+    }
 }
 
 @Serializable
@@ -74,7 +82,12 @@ data class Settings(
     val blockDistractions: Boolean = true,
     val blockGames: Boolean = true,
     val distractingApps: List<String> = emptyList(),
+    /** 집중 시간에 오락 앱을 N번째 열면 잠금. 그 전 N-1번은 경고만 (0 = 경고만) */
     val distractionLockThreshold: Int = 3,
+    /** 언제나 허용할 앱 (패키지). 딴짓 목록·게임 분류·AI 판단보다 우선 */
+    val allowedApps: List<String> = emptyList(),
+    /** 목록에 없는 앱을 AI가 오락인지 판단 */
+    val aiAppCheck: Boolean = true,
     val defaultQuizCount: Int = 3,
     val model: String = "claude-opus-5-5",
     val pinSalt: String = "",
@@ -167,6 +180,20 @@ data class DeviceStatus(
     val lastCommandRev: Long = 0,
     val foregroundApp: String = "",
     val clockSkewSec: Long = 0,
+    /** AI가 판단한 앱 (최근 것 먼저) */
+    val aiApps: List<AiAppVerdict> = emptyList(),
+)
+
+/** 목록에 없던 앱을 AI가 오락인지 판단한 결과. types.ts 의 AiAppVerdict */
+@Serializable
+data class AiAppVerdict(
+    val type: String = "app", // app | site
+    val app: String = "",
+    val label: String = "",
+    val entertainment: Boolean = false,
+    val category: String = "other",
+    val reason: String = "",
+    val at: Long = 0,
 )
 
 @Serializable
@@ -230,6 +257,8 @@ data class ItemProgress(
     val quizScore: Int = -1,
     val distractions: Int = 0,
     val lastDistractionAt: Long = 0,
+    /** 마지막으로 막은 앱 이름 (잠금 사유에 씀) */
+    val lastDistractionApp: String = "",
     val forgiven: Boolean = false,
     val notifiedStart: Boolean = false,
     val notifiedBeforeEnd: Boolean = false,

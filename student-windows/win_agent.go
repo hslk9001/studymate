@@ -178,12 +178,19 @@ func (a *agent) apply(st guard.AgentState) {
 		a.noticeShown = st.Notice.ID
 		a.mode = "notice"
 		d := 10 * time.Second
-		if st.Notice.Kind == "block" {
+		switch st.Notice.Kind {
+		case "block":
 			d = 6 * time.Second
+		case "warn":
+			d = 20 * time.Second // 경고: 화면 가운데에 크게, 누를 때까지 (최대 20초)
 		}
 		a.noticeHideAt = now.Add(d)
 		a.ui.Render("notice", st)
-		showNotice(h)
+		if st.Notice.Kind == "warn" {
+			showWarning(h)
+		} else {
+			showNotice(h)
+		}
 	case a.mode == "notice" && now.Before(a.noticeHideAt):
 	default:
 		blockMinimize.Store(false)
@@ -336,6 +343,18 @@ func showNotice(h windows.HWND) {
 	setLong(h, gwlStyle, wsPopup)
 	setLong(h, gwlExStyle, wsExTopmost|wsExToolWindow|wsExNoActivate)
 	setPos(h, hwndTopmost, r, swpNoActivate|swpFrameChanged|swpShowWindow)
+}
+
+// showWarning: 집중 시간 오락 경고. 화면 가운데에 크게 띄우고 앞으로 가져온다 (잠금은 아님: 닫을 수 있다)
+func showWarning(h windows.HWND) {
+	s := dpiScale(h)
+	w, ht := int32(560*s), int32(300*s)
+	wa := workArea()
+	x, y := wa.Left+(wa.Right-wa.Left-w)/2, wa.Top+(wa.Bottom-wa.Top-ht)/2
+	setLong(h, gwlStyle, wsPopup)
+	setLong(h, gwlExStyle, wsExTopmost|wsExToolWindow)
+	setPos(h, hwndTopmost, rect{x, y, x + w, y + ht}, swpFrameChanged|swpShowWindow)
+	forceForeground(h)
 }
 
 func hideWindow(h windows.HWND) { call(pShowWindow, uintptr(h), swHide) }

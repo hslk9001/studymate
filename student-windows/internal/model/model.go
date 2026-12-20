@@ -15,15 +15,21 @@ type ScheduleItem struct {
 	Title        string `json:"title"`
 	Subject      string `json:"subject"`
 	Detail       string `json:"detail"`
-	Kind         string `json:"kind"` // study | rest | meal | other | quiz
+	Kind         string `json:"kind"` // study | quiz | other | rest | meal | sleep | sick
 	RequirePhoto bool   `json:"requirePhoto"`
 }
 
 func (i ScheduleItem) StartMin() int { return ParseHM(i.Start) }
 func (i ScheduleItem) EndMin() int   { return ParseHM(i.End) }
 
-// IsStudy: PC에서 딴짓을 막는 시간 (공부, 퀴즈)
+// IsStudy: 공부, 퀴즈
 func (i ScheduleItem) IsStudy() bool { return i.Kind == "study" || i.Kind == "quiz" }
+
+// RestKinds: 쉬는 시간 계열. 이때는 오락을 막지 않는다
+var RestKinds = map[string]bool{"rest": true, "meal": true, "sleep": true, "sick": true}
+
+// IsFocus: 집중 시간 — 쉬는 시간 계열이 아닌 모든 일정 (공부·퀴즈·기타). 게임·오락을 막는다
+func (i ScheduleItem) IsFocus() bool { return !RestKinds[i.Kind] }
 
 // NeedsProof: 끝나고 태블릿으로 인증해야 하는 일정
 func (i ScheduleItem) NeedsProof() bool {
@@ -51,6 +57,25 @@ type Settings struct {
 	PcBlockedApps            []string `json:"pcBlockedApps"`
 	PcDistractingKeywords    []string `json:"pcDistractingKeywords"`
 	PcFollowTablet           bool     `json:"pcFollowTablet"`
+	PcAllowedApps            []string `json:"pcAllowedApps"`
+	PcAllowedKeywords        []string `json:"pcAllowedKeywords"`
+	AiAppCheck               bool     `json:"aiAppCheck"`
+	Model                    string   `json:"model"`
+}
+
+type Secrets struct {
+	ClaudeAPIKey string `json:"claudeApiKey"`
+}
+
+// AiAppVerdict: 목록에 없던 프로그램/사이트를 AI가 판단한 결과 (types.ts 와 같은 모양)
+type AiAppVerdict struct {
+	Type          string `json:"type"` // app | site
+	App           string `json:"app"`  // 실행 파일 또는 사이트 이름
+	Label         string `json:"label"`
+	Entertainment bool   `json:"entertainment"`
+	Category      string `json:"category"`
+	Reason        string `json:"reason"`
+	At            int64  `json:"at"`
 }
 
 // DefaultSettings 는 manager 의 defaultSettings() 와 같은 기본값 (PC에 필요한 것만).
@@ -66,6 +91,8 @@ func DefaultSettings() Settings {
 		PcBlockedApps:            append([]string(nil), DefaultBlockedApps...),
 		PcDistractingKeywords:    append([]string(nil), DefaultKeywords...),
 		PcFollowTablet:           true,
+		AiAppCheck:               true,
+		Model:                    "claude-opus-5-5",
 	}
 }
 
@@ -78,6 +105,9 @@ func ParseSettings(data string) (Settings, error) {
 	}
 	if s.PinUnlockMinutes <= 0 {
 		s.PinUnlockMinutes = 60
+	}
+	if s.Model == "" {
+		s.Model = "claude-opus-5-5"
 	}
 	return s, nil
 }
@@ -184,23 +214,24 @@ type PcInfo struct {
 
 // DeviceStatus: devices/{id} 문서. 태블릿 것은 Protections, PC 것은 Pc 를 채운다.
 type DeviceStatus struct {
-	ID               string       `json:"id"`
-	Kind             string       `json:"kind"`
-	Name             string       `json:"name"`
-	Model            string       `json:"model"`
-	LastSeen         int64        `json:"lastSeen"`
-	AppVersion       string       `json:"appVersion"`
-	Battery          int          `json:"battery"`
-	Charging         bool         `json:"charging"`
-	Locked           bool         `json:"locked"`
-	LockReasons      []LockReason `json:"lockReasons"`
-	PinOverrideUntil int64        `json:"pinOverrideUntil"`
-	CurrentItemID    string       `json:"currentItemId"`
-	Today            TodaySummary `json:"today"`
-	LastCommandRev   int64        `json:"lastCommandRev"`
-	ForegroundApp    string       `json:"foregroundApp"`
-	ClockSkewSec     int64        `json:"clockSkewSec"`
-	Pc               *PcInfo      `json:"pc,omitempty"`
+	ID               string         `json:"id"`
+	Kind             string         `json:"kind"`
+	Name             string         `json:"name"`
+	Model            string         `json:"model"`
+	LastSeen         int64          `json:"lastSeen"`
+	AppVersion       string         `json:"appVersion"`
+	Battery          int            `json:"battery"`
+	Charging         bool           `json:"charging"`
+	Locked           bool           `json:"locked"`
+	LockReasons      []LockReason   `json:"lockReasons"`
+	PinOverrideUntil int64          `json:"pinOverrideUntil"`
+	CurrentItemID    string         `json:"currentItemId"`
+	Today            TodaySummary   `json:"today"`
+	LastCommandRev   int64          `json:"lastCommandRev"`
+	ForegroundApp    string         `json:"foregroundApp"`
+	ClockSkewSec     int64          `json:"clockSkewSec"`
+	Pc               *PcInfo        `json:"pc,omitempty"`
+	AiApps           []AiAppVerdict `json:"aiApps,omitempty"`
 }
 
 var hmRe = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*$`)

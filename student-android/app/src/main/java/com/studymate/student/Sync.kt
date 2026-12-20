@@ -261,23 +261,46 @@ object Sync {
 
     // ---------------------------------------------------------------- 딴짓 / 보호 기능
 
-    fun onDistraction(ctx: Context, pkg: String, item: ScheduleItem) {
+    /**
+     * 집중 시간에 오락 앱을 열려고 했을 때. 기기가 먼저 경고하고(형한테 알림 없음, 기록만),
+     * 잠금 기준에 닿으면 엔진이 잠그고 lockTransitions 가 형한테 알린다.
+     */
+    fun onDistraction(ctx: Context, pkg: String, item: ScheduleItem, why: Policy.Why = Policy.Why.LIST) {
         val now = Clock.now()
         val dk = Clock.today(now).toString()
         val key = progressKey(dk, item.id)
+        val label = Policy.appLabel(ctx, pkg)
         var count = -1
         Store.update { s ->
             val p = s.progress[key] ?: ItemProgress(date = dk, itemId = item.id)
-            val np = Engine.recordDistraction(p, now) ?: return@update s
+            val np = Engine.recordDistraction(p, now, label) ?: return@update s
             count = np.distractions
             s.copy(progress = s.progress + (key to np))
         }
         if (count > 0) {
-            val label = Policy.appLabel(ctx, pkg)
+            val s = Store.current.settings
+            val locks = Engine.distractionLocks(s, count)
+            val warns = Engine.warningsBeforeLock(s)
+            val step = when {
+                locks -> "🔒 ${count}번째라 잠금"
+                warns < 0 -> "⚠️ 경고 (${count}번째, 잠금은 꺼져 있음)"
+                else -> "⚠️ 경고 $count/$warns"
+            }
+            val ai = when (why) {
+                Policy.Why.AI -> Store.current.aiApps[pkg]?.let { " · 🤖 AI 판단: ${it.reason}" } ?: " · 🤖 AI 판단"
+                Policy.Why.GAME -> " · 게임"
+                Policy.Why.LIST -> ""
+            }
             Remote.event(
                 "distraction",
-                "「${item.title}」 시간에 $label 열려고 함 (${count}번째)",
-                mapOf("pkg" to pkg, "itemId" to item.id),
+                "「${item.title}」 시간에 $label 열려고 함 — $step$ai",
+                buildMap {
+                    put("pkg", pkg)
+                    put("itemId", item.id)
+                    put("count", count.toString())
+                    put("why", why.name.lowercase())
+                    if (locks) put("locked", "true") else put("warn", count.toString())
+                },
                 now,
             )
             kick(ctx)
@@ -314,11 +337,13 @@ object Sync {
         if (p != old || !st.protectionsKnown) Store.update { it.copy(protections = p, protectionsKnown = true) }
     }
 
-    /** 기기 소유자 모드: 공부 시간 동안 딴짓 앱을 정지(회색 아이콘, 실행 불가)했다가 끝나면 푼다. */
+    /** 기기 소유자 모드: 집중 시간 동안 딴짓 앱을 정지(회색 아이콘, 실행 불가)했다가 끝나면 푼다. */
     private fun ownerSuspend(ctx: Context, st: LocalState, now: Long) {
         if (!st.protections.deviceOwner) return
-        val study = Policy.activeStudy(st, now)
-        val forKey = if (study != null && st.settings.blockDistractions) progressKey(Clock.today(now).toString(), study.id) else ""
+        val focus = Policy.activeFocus(st, now)
+        // 목록이 바뀌거나 AI가 새 오락 앱을 찾으면 다시 계산한다
+        val lists = listOf(st.settings.distractingApps, st.settings.allowedApps, st.settings.blockGames, st.aiApps.values.filter { it.entertainment }.map { it.app }.sorted())
+        val forKey = if (focus != null && st.settings.blockDistractions) progressKey(Clock.today(now).toString(), focus.id) + "#" + lists.hashCode() else ""
         if (forKey == st.suspendedFor) return
         val want = if (forKey.isNotBlank()) Policy.suspendTargets(ctx, st) else emptyList()
         val toRelease = st.suspended - want.toSet()
@@ -345,7 +370,8 @@ object Sync {
             },
         )
         val locked = Policy.locked(st, now)
-        val key = listOf(locked, st.lockReasons, st.currentItemId, today, st.protections, st.pinOverrideUntil, st.command.rev).hashCode().toString()
+        val aiApps = st.aiApps.values.sortedByDescending { it.at }.take(40)
+        val key = listOf(locked, st.lockReasons, st.currentItemId, today, st.protections, st.pinOverrideUntil, st.command.rev, aiApps).hashCode().toString()
         if (key == st.lastStatusKey && now - st.lastStatusAt < 60_000) return
         val bat = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -370,6 +396,7 @@ object Sync {
             lastCommandRev = st.command.rev,
             foregroundApp = if (fg.isBlank() || fg == ctx.packageName) "" else Policy.appLabel(ctx, fg),
             clockSkewSec = Clock.skewSec(),
+            aiApps = aiApps,
         )
         try {
             fs.setJson("devices/${st.deviceId}", status, now = now)

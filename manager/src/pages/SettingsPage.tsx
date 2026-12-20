@@ -64,6 +64,9 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
         distractingApps: clean(s.distractingApps),
         pcBlockedApps: clean(s.pcBlockedApps, true).map((x) => (x.endsWith('.exe') ? x : `${x}.exe`)),
         pcDistractingKeywords: clean(s.pcDistractingKeywords),
+        allowedApps: clean(s.allowedApps ?? []),
+        pcAllowedApps: clean(s.pcAllowedApps ?? [], true).map((x) => (x.endsWith('.exe') ? x : `${x}.exe`)),
+        pcAllowedKeywords: clean(s.pcAllowedKeywords ?? []),
         managerUrl: s.managerUrl || location.origin + location.pathname,
       };
       await db.saveSettings(fixed);
@@ -275,48 +278,71 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
           </label>
         </div>
 
-        <h4>🎮 공부 시간 딴짓 차단</h4>
+        <h4>🎮 집중 시간 오락 차단 (경고 → 잠금)</h4>
+        <p class="muted small">
+          일과표에서 <b>휴식·식사·취침·아픔·병원</b>이 아닌 모든 일정(공부·퀴즈·기타)이 집중 시간이에요. 일정이 없는 빈 시간은 막지 않아요.
+          집중 시간에 유튜브·인스타·게임 같은 오락을 열면 기기가 바로 되돌리고 <b>경고</b>를 띄워요. 경고는 기록만 남고 알림은 안 와요.
+          경고를 다 쓰고 또 열면 그 기기가 <b>잠기고</b> 그때 알림이 와요.
+        </p>
         <label class="toggle">
           <input type="checkbox" checked={s.blockDistractions} onChange={(e) => set({ blockDistractions: (e.target as HTMLInputElement).checked })} />
-          공부 시간에 아래 앱을 열면 막고 기록하기
+          집중 시간에 아래 앱을 열면 경고하고 기록하기 (태블릿)
         </label>
         <label class="toggle">
           <input type="checkbox" checked={s.blockGames} onChange={(e) => set({ blockGames: (e.target as HTMLInputElement).checked })} />
           게임으로 분류된 앱도 모두 막기
         </label>
+        <label class="toggle">
+          <input type="checkbox" checked={s.aiAppCheck ?? true} onChange={(e) => set({ aiAppCheck: (e.target as HTMLInputElement).checked })} />
+          🤖 목록에 없는 앱·프로그램·사이트는 AI가 오락인지 판단하기 (앱마다 한 번, 하루 최대 40번 · 결과는 「기기」 화면에서 고칠 수 있어요)
+        </label>
         <label>
-          딴짓 시도 몇 번이면 태블릿 잠금 (0 = 잠그지 않음)
+          몇 번째에 잠글까요? (그 전까지는 경고만 · 0 = 경고만 하고 잠그지 않음)
           <input
             type="number"
+            min={0}
             value={s.distractionLockThreshold}
             onInput={(e) => set({ distractionLockThreshold: Number((e.target as HTMLInputElement).value) })}
           />
+          <span class="muted small">
+            {s.distractionLockThreshold > 1
+              ? `→ 경고 ${s.distractionLockThreshold - 1}번, ${s.distractionLockThreshold}번째에 잠금 (일정마다 새로 세요. 30초 안에 다시 연 건 한 번으로 쳐요)`
+              : s.distractionLockThreshold === 1
+                ? '→ 경고 없이 처음부터 바로 잠금'
+                : '→ 경고만 하고 잠그지 않음'}
+          </span>
         </label>
-        <label>
-          막을 앱 (패키지 이름, 한 줄에 하나)
-          <textarea
-            rows={6}
-            value={s.distractingApps.join('\n')}
-            onInput={(e) => set({ distractingApps: (e.target as HTMLTextAreaElement).value.split('\n') })}
-          />
-        </label>
-        <button class="btn ghost small" onClick={() => set({ distractingApps: [...DEFAULT_DISTRACTING_APPS] })}>
-          기본 목록으로
-        </button>
+        <div class="grid2">
+          <label>
+            막을 앱 (패키지 이름, 한 줄에 하나)
+            <textarea
+              rows={6}
+              value={s.distractingApps.join('\n')}
+              onInput={(e) => set({ distractingApps: (e.target as HTMLTextAreaElement).value.split('\n') })}
+            />
+            <button type="button" class="btn ghost small" onClick={() => set({ distractingApps: [...DEFAULT_DISTRACTING_APPS] })}>
+              기본 목록으로
+            </button>
+          </label>
+          <label>
+            언제나 허용할 앱 (패키지 이름 · 게임 분류·AI 판단보다 우선)
+            <textarea rows={6} value={(s.allowedApps ?? []).join('\n')} onInput={(e) => set({ allowedApps: lines((e.target as HTMLTextAreaElement).value) })} />
+          </label>
+        </div>
 
         <h4>💻 PC 규칙</h4>
         <label class="toggle">
           <input type="checkbox" checked={s.pcBlockDuringStudy} onChange={(e) => set({ pcBlockDuringStudy: (e.target as HTMLInputElement).checked })} />
-          공부 시간에 아래 프로그램은 끄고, 아래 말이 제목에 있는 창(사이트)은 내리기
+          집중 시간에 아래 프로그램은 끄고, 아래 말이 제목에 있는 창(사이트)은 내리고 경고하기
         </label>
         <label class="toggle">
           <input type="checkbox" checked={s.pcFollowTablet} onChange={(e) => set({ pcFollowTablet: (e.target as HTMLInputElement).checked })} />
           태블릿이 잠기면(인증 안 함·반려·딴짓) PC도 같이 잠그기
         </label>
-        <p class="muted small">딴짓 시도 횟수 잠금 기준은 위 「딴짓 시도 몇 번이면 잠금」을 같이 써요. PC에서 막힌 횟수는 PC 것만 세요.</p>
+        <p class="muted small">경고·잠금 기준은 위 「몇 번째에 잠글까요?」를 같이 써요. PC에서 막힌 횟수는 PC 것만 세요. PC 경고는 화면 가운데에 크게 떠요.</p>
         <div class="grid2">
           <label>
-            공부 시간에 끌 프로그램 (실행 파일 이름, 한 줄에 하나)
+            집중 시간에 끌 프로그램 (실행 파일 이름, 한 줄에 하나)
             <textarea rows={7} value={s.pcBlockedApps.join('\n')} onInput={(e) => set({ pcBlockedApps: lines((e.target as HTMLTextAreaElement).value) })} />
             <button type="button" class="btn ghost small" onClick={() => set({ pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS] })}>
               기본 목록으로
@@ -334,8 +360,22 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
             </button>
           </label>
         </div>
+        <div class="grid2">
+          <label>
+            언제나 허용할 프로그램 (실행 파일 이름)
+            <textarea rows={4} value={(s.pcAllowedApps ?? []).join('\n')} onInput={(e) => set({ pcAllowedApps: lines((e.target as HTMLTextAreaElement).value) })} />
+          </label>
+          <label>
+            허용할 창 제목 (이 말이 있으면 위 단어·AI 판단보다 우선해서 안 막아요. 예: 인강 채널 이름, EBS)
+            <textarea
+              rows={4}
+              value={(s.pcAllowedKeywords ?? []).join('\n')}
+              onInput={(e) => set({ pcAllowedKeywords: lines((e.target as HTMLTextAreaElement).value) })}
+            />
+          </label>
+        </div>
         <p class="muted small">
-          유튜브로 인강을 듣는다면 「YouTube」「유튜브」를 빼 주세요. PC 화면의 「최근 창 기록」에서 실제 프로그램 이름(예: steam.exe)을 확인할 수 있어요.
+          유튜브로 인강을 듣는다면 「허용할 창 제목」에 강의 채널 이름을 넣거나, 「YouTube」「유튜브」를 빼 주세요. PC 화면의 「최근 창 기록」에서 실제 프로그램 이름(예: steam.exe)을 확인할 수 있어요.
         </p>
 
         <div class="savebar">

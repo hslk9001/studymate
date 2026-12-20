@@ -183,6 +183,35 @@ class EngineTest {
     }
 
     @Test
+    fun warningLadderBeforeLock() {
+        // 기준 3: 1, 2번째는 경고만, 3번째에 잠금
+        assertEquals(2, Engine.warningsBeforeLock(settings))
+        assertFalse(Engine.distractionLocks(settings, 1))
+        assertFalse(Engine.distractionLocks(settings, 2))
+        assertTrue(Engine.distractionLocks(settings, 3))
+        // 기준 0: 경고만, 잠그지 않음
+        val warnOnly = settings.copy(distractionLockThreshold = 0)
+        assertEquals(-1, Engine.warningsBeforeLock(warnOnly))
+        assertFalse(Engine.distractionLocks(warnOnly, 99))
+        // 기준 1: 경고 없이 바로 잠금
+        assertEquals(0, Engine.warningsBeforeLock(settings.copy(distractionLockThreshold = 1)))
+        // 잠금 사유에 마지막으로 연 앱 이름이 나온다
+        var p = ItemProgress(date = date, itemId = "m")
+        for (i in 0 until 3) p = Engine.recordDistraction(p, t(9, 10 + i), "YouTube")!!
+        val r = Engine.run(input(t(9, 14), mapOf(key("m") to p))).lockReasons.single()
+        assertEquals("distraction", r.type)
+        assertTrue(r.message, r.message.contains("YouTube") && r.message.contains("경고를 2번"))
+        // 경고만 모드에서는 잠그지 않는다
+        assertFalse(Engine.run(input(t(9, 14), mapOf(key("m") to p), s = warnOnly)).locked)
+    }
+
+    @Test
+    fun restKindsAreNotFocus() {
+        for (k in listOf("rest", "meal", "sleep", "sick")) assertFalse(k, ScheduleItem(kind = k).isFocus)
+        for (k in listOf("study", "quiz", "other")) assertTrue(k, ScheduleItem(kind = k).isFocus)
+    }
+
+    @Test
     fun forgiveExemptsPastMissedItems() {
         val o = Engine.run(input(t(10, 41)))
         assertTrue(o.locked)

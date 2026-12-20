@@ -1,0 +1,213 @@
+package guard
+
+import (
+	"context"
+	"log"
+	"sort"
+	"strings"
+	"time"
+
+	"studymate/pc/internal/ai"
+	"studymate/pc/internal/model"
+	"studymate/pc/internal/policy"
+)
+
+// 형이 정한 목록에 없는 프로그램/사이트를 집중 시간에 쓰면 AI에게 한 번 묻는다.
+// - 프로그램: 실행 파일마다 한 번 (5초 넘게 앞에 있을 때)
+// - 브라우저: 페이지 제목마다 한 번 (15초 넘게 앞에 있을 때). AI가 알려 준 사이트 이름으로 같은 사이트의 다른 페이지도 판단한다
+// 묻는 동안은 막지 않는다. 결과는 state.json 에 저장하고 형 매니저 기기 화면에 올린다.
+
+const (
+	aiDailyLimit = 40
+	aiRetryAfter = 10 * time.Minute
+	aiAppDwell   = 5 * time.Second
+	aiPageDwell  = 15 * time.Second
+	aiMaxCache   = 300
+)
+
+// 묻지 않아도 되는 흔한 공부·업무·시스템 프로그램 (비용 아끼기)
+var aiSkipExe = map[string]bool{
+	"applicationframehost.exe": true, "taskmgr.exe": true, "systemsettings.exe": true, "searchapp.exe": true,
+	"searchui.exe": true, "mmc.exe": true, "control.exe": true, "cmd.exe": true, "powershell.exe": true,
+	"windowsterminal.exe": true, "notepad.exe": true, "hwp.exe": true, "winword.exe": true, "excel.exe": true,
+	"powerpnt.exe": true, "onenote.exe": true, "acrobat.exe": true, "acrord32.exe": true, "code.exe": true,
+	"zoom.exe": true, "teams.exe": true, "ms-teams.exe": true, "mspaint.exe": true, "calc.exe": true,
+	"calculatorapp.exe": true, "snippingtool.exe": true, "screensketch.exe": true, "photos.exe": true,
+	"kakaotalk.exe": true, "openwith.exe": true, "rundll32.exe": true, "msiexec.exe": true, "consent.exe": true,
+}
+
+// Classifier: 테스트에서 바꿔 끼운다. nil 이면 Claude API
+type Classifier func(ctx context.Context, t ai.Target) (model.AiAppVerdict, error)
+
+func appKey(exe string) string   { return "app:" + policy.NormExe(exe) }
+func pageKey(page string) string { return "page:" + strings.ToLower(page) }
+func siteMatch(title, site string) bool {
+	s := strings.ToLower(strings.TrimSpace(site))
+	return len([]rune(s)) >= 2 && strings.Contains(strings.ToLower(title), s)
+}
+
+// aiVerdictLocked: 이 창에 대한 AI 판단 (없으면 nil)
+func (g *Guard) aiVerdictLocked(w WindowInfo) *model.AiAppVerdict {
+	if policy.IsBrowser(w.Exe) {
+		page := policy.PageTitle(w.Title)
+		if page == "" {
+			return nil
+		}
+		if v, ok := g.st.AiApps[pageKey(page)]; ok {
+			return &v
+		}
+		// 같은 사이트를 이미 판단했으면 그걸 쓴다 (오락 사이트, 또는 공부 사이트)
+		for _, v := range g.st.AiApps {
+			if v.Type == "site" && (v.Entertainment || v.Category == "study") && siteMatch(page, v.App) {
+				vv := v
+				return &vv
+			}
+		}
+		return nil
+	}
+	if v, ok := g.st.AiApps[appKey(w.Exe)]; ok {
+		return &v
+	}
+	return nil
+}
+
+// distractingWindowLocked: 집중 시간에 막을 창이면 (보여 줄 이름, 이유)
+func (g *Guard) distractingWindowLocked(s model.Settings, w WindowInfo) (string, string) {
+	if policy.BlockedApp(s, w.Exe) {
+		return policy.AppLabel(w.Exe), "list"
+	}
+	if kw := policy.DistractingTitle(s, w.Title); kw != "" {
+		return kw, "list"
+	}
+	if !s.AiAppCheck || policy.AllowedApp(s, w.Exe) || policy.IsProtectedExe(w.Exe) {
+		return "", ""
+	}
+	if policy.IsBrowser(w.Exe) && policy.AllowedTitle(s, w.Title) {
+		return "", ""
+	}
+	if v := g.aiVerdictLocked(w); v != nil && v.Entertainment {
+		return v.Label, "ai"
+	}
+	return "", ""
+}
+
+// maybeClassifyLocked: 맨 앞 창이 목록에도 AI 기록에도 없으면, 충분히 오래 앞에 있을 때 AI에게 묻는다
+func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Time) {
+	if !s.AiAppCheck || (g.apiKey == "" && g.Classifier == nil) {
+		return
+	}
+	exe := policy.NormExe(fg.Exe)
+	if exe == "" || policy.IsProtectedExe(exe) || policy.AllowedApp(s, exe) || aiSkipExe[exe] {
+		return
+	}
+	var key string
+	var dwell time.Duration
+	t := ai.Target{Exe: exe, Label: policy.AppLabel(exe), Title: strings.TrimSpace(fg.Title)}
+	if policy.IsBrowser(exe) {
+		page := policy.PageTitle(fg.Title)
+		if page == "" || policy.AllowedTitle(s, fg.Title) {
+			g.fgKey = ""
+			return
+		}
+		key, dwell = pageKey(page), aiPageDwell
+		t.Site, t.Title = true, page
+	} else {
+		key, dwell = appKey(exe), aiAppDwell
+	}
+	if g.aiVerdictLocked(fg) != nil {
+		return
+	}
+	if key != g.fgKey {
+		g.fgKey, g.fgSince = key, now
+		return
+	}
+	if now.Sub(g.fgSince) < dwell || g.aiInFlight[key] || now.Sub(g.aiFailedAt[key]) < aiRetryAfter {
+		return
+	}
+	day := policy.DateKey(now)
+	if g.st.AiCallsDate != day {
+		g.st.AiCallsDate, g.st.AiCalls = day, 0
+	}
+	if g.st.AiCalls >= aiDailyLimit {
+		return
+	}
+	g.st.AiCalls++
+	g.aiInFlight[key] = true
+	classify := g.Classifier
+	if classify == nil {
+		if g.aiClient == nil || g.aiClient.Model() != s.Model || g.aiClientKey != g.apiKey {
+			g.aiClient = ai.New(g.apiKey, s.Model, g.AIBaseURL)
+			g.aiClientKey = g.apiKey
+		}
+		c := g.aiClient
+		classify = func(ctx context.Context, t ai.Target) (model.AiAppVerdict, error) { return c.Classify(ctx, t, g.now()) }
+	}
+	g.aiWG.Add(1)
+	go func() {
+		defer g.aiWG.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		v, err := classify(ctx, t)
+		g.mu.Lock()
+		delete(g.aiInFlight, key)
+		if err != nil {
+			g.aiFailedAt[key] = g.now()
+			log.Printf("AI 판단 실패 %s: %v", key, err)
+			g.mu.Unlock()
+			return
+		}
+		if v.At == 0 {
+			v.At = g.now().UnixMilli()
+		}
+		g.st.AiApps[key] = v
+		g.pruneAiLocked()
+		log.Printf("AI 판단 %s → 오락=%v (%s) %s", key, v.Entertainment, v.Category, v.Reason)
+		g.saveLocked()
+		g.mu.Unlock()
+		g.Kick() // 기기 상태(매니저 화면)에 바로 올린다
+	}()
+}
+
+// WaitAI: 테스트용. 진행 중인 AI 판단이 끝날 때까지 기다린다
+func (g *Guard) WaitAI() { g.aiWG.Wait() }
+
+func (g *Guard) pruneAiLocked() {
+	if len(g.st.AiApps) <= aiMaxCache {
+		return
+	}
+	type kv struct {
+		k  string
+		at int64
+	}
+	all := make([]kv, 0, len(g.st.AiApps))
+	for k, v := range g.st.AiApps {
+		all = append(all, kv{k, v.At})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].at < all[j].at })
+	for _, e := range all[:len(all)-aiMaxCache] {
+		delete(g.st.AiApps, e.k)
+	}
+}
+
+// aiListLocked: 매니저에 보여 줄 AI 판단 (최근 것 먼저, 같은 사이트는 한 번만)
+func (g *Guard) aiListLocked() []model.AiAppVerdict {
+	list := make([]model.AiAppVerdict, 0, len(g.st.AiApps))
+	seen := map[string]bool{}
+	for _, v := range g.st.AiApps {
+		list = append(list, v)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].At > list[j].At })
+	out := list[:0]
+	for _, v := range list {
+		k := v.Type + ":" + strings.ToLower(v.App)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, v)
+		if len(out) >= 40 {
+			break
+		}
+	}
+	return out
+}

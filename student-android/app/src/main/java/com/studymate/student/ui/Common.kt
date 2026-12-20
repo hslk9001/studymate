@@ -131,6 +131,8 @@ fun kindEmoji(kind: String) = when (kind) {
     "study" -> "📘"
     "rest" -> "☕"
     "meal" -> "🍚"
+    "sleep" -> "😴"
+    "sick" -> "🤒"
     "quiz" -> "🧠"
     else -> "📌"
 }

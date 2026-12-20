@@ -1,7 +1,11 @@
 // 공용 데이터 모델. 안드로이드 앱(student-android/.../Model.kt)과 반드시 같은 모양이어야 한다.
 // Firestore 문서는 큰 구조를 `data` 필드(JSON 문자열)에 담는다. 두 앱이 타입 변환 없이 같은 JSON을 읽기 위해서다.
 
-export type Kind = 'study' | 'rest' | 'meal' | 'other' | 'quiz';
+export type Kind = 'study' | 'quiz' | 'other' | 'rest' | 'meal' | 'sleep' | 'sick';
+
+/** 쉬는 시간 계열. 이 일정에서는 오락 앱을 막지 않는다. 나머지 일정(공부·퀴즈·기타)은 모두 「집중 시간」 */
+export const REST_KINDS: Kind[] = ['rest', 'meal', 'sleep', 'sick'];
+export const isFocusKind = (k: Kind) => !REST_KINDS.includes(k);
 
 export interface QuizQuestion {
   id: string;
@@ -49,10 +53,14 @@ export interface Settings {
   remindBeforeEndMin: number;
   repeatEveryMin: number; // 인증 안 하면 몇 분마다 다시 알림
   strictness: 'lenient' | 'normal' | 'strict';
-  blockDistractions: boolean; // 공부 시간에 딴짓 앱 차단
+  blockDistractions: boolean; // 집중 시간(쉬는 시간 계열이 아닌 모든 일정)에 딴짓 앱 차단
   blockGames: boolean; // 게임 분류 앱도 차단
   distractingApps: string[]; // 패키지 이름
-  distractionLockThreshold: number; // 공부 시간 딴짓 시도 N번이면 잠금 (0 = 잠그지 않음)
+  /** 집중 시간(쉬는 시간이 아닌 일정)에 오락 앱을 N번째 열면 잠금. 그 전 N-1번은 경고만 (0 = 경고만, 잠그지 않음) */
+  distractionLockThreshold: number;
+  allowedApps: string[]; // 언제나 허용할 태블릿 앱 (패키지 이름) — AI 판단·게임 분류보다 우선
+  /** 목록에 없는 앱·프로그램·사이트를 AI가 오락인지 판단 (앱마다 한 번, 결과는 기기에 저장) */
+  aiAppCheck: boolean;
   defaultQuizCount: number;
   model: string;
   pinSalt: string;
@@ -63,9 +71,11 @@ export interface Settings {
   ntfyPhotos: boolean;
   managerUrl: string;
   // ---- 동생 윈도우 PC ----
-  pcBlockDuringStudy: boolean; // 공부 시간에 게임·딴짓 프로그램/사이트 막기
+  pcBlockDuringStudy: boolean; // 집중 시간(쉬는 시간 계열이 아닌 모든 일정)에 게임·딴짓 프로그램/사이트 막기
   pcBlockedApps: string[]; // 실행 파일 이름 (예: steam.exe) — 공부 시간엔 바로 꺼져요
   pcDistractingKeywords: string[]; // 창 제목에 이 말이 있으면 딴짓 (예: YouTube) — 창을 내려요
+  pcAllowedApps: string[]; // 언제나 허용할 프로그램 (실행 파일 이름)
+  pcAllowedKeywords: string[]; // 창 제목에 이 말이 있으면 막지 않음 (AI 판단보다 우선, 딴짓 키워드보다는 뒤)
   pcFollowTablet: boolean; // 태블릿이 (미인증·딴짓 등으로) 잠기면 PC도 같이 잠그기
 }
 
@@ -167,6 +177,18 @@ export interface PcInfo {
   activity: PcActivity;
 }
 
+/** 목록에 없던 앱/프로그램/사이트를 기기가 AI로 판단한 결과 */
+export interface AiAppVerdict {
+  /** app: 태블릿 앱(패키지) 또는 PC 프로그램(실행 파일), site: PC 브라우저로 연 사이트 */
+  type: 'app' | 'site';
+  app: string; // 패키지 이름 / 실행 파일 / 사이트 이름 — 허용·막기 목록에 넣는 값
+  label: string; // 보기 좋은 이름
+  entertainment: boolean; // 오락이면 집중 시간에 막아요
+  category: string; // game | video | social | webtoon | community | shopping | music | messenger | browser | study | tool | other
+  reason: string;
+  at: number;
+}
+
 export interface DeviceStatus {
   id: string;
   kind: DeviceKind;
@@ -187,6 +209,8 @@ export interface DeviceStatus {
   foregroundApp: string;
   /** 기기 시계가 서버 시간과 얼마나 다른지(초). 앱은 서버 시간 기준으로 동작한다 */
   clockSkewSec?: number;
+  /** AI가 판단한 앱/사이트 (최근 것 먼저) */
+  aiApps?: AiAppVerdict[];
 }
 
 export interface AiVerdict {
@@ -241,7 +265,7 @@ export interface AppEvent {
   id: string;
   date: string;
   at: number;
-  type: string; // lock | unlock | pin_unlock | distraction | tamper | unlock_request | schedule_submitted | protection | app_started | missed
+  type: string; // lock | unlock | pin_unlock | distraction(data.warn: 경고 몇 번째, data.locked: 잠금) | tamper | unlock_request | schedule_submitted | protection | app_started | missed
   text: string;
   data: Record<string, unknown>;
   deviceId?: string;
@@ -327,6 +351,8 @@ export function defaultSettings(): Settings {
     blockGames: true,
     distractingApps: [...DEFAULT_DISTRACTING_APPS],
     distractionLockThreshold: 3,
+    allowedApps: [],
+    aiAppCheck: true,
     defaultQuizCount: 3,
     model: 'claude-opus-5-5',
     pinSalt: '',
@@ -339,6 +365,8 @@ export function defaultSettings(): Settings {
     pcBlockDuringStudy: true,
     pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS],
     pcDistractingKeywords: [...DEFAULT_PC_KEYWORDS],
+    pcAllowedApps: [],
+    pcAllowedKeywords: [],
     pcFollowTablet: true,
   };
 }
@@ -361,10 +389,12 @@ export function emptyQuiz(): QuizSpec {
 
 export const KIND_LABEL: Record<Kind, string> = {
   study: '공부',
+  quiz: '퀴즈',
+  other: '기타',
   rest: '휴식',
   meal: '식사',
-  other: '기타',
-  quiz: '퀴즈',
+  sleep: '취침',
+  sick: '아픔·병원',
 };
 
 export const SUBJECTS = ['국어', '수학', '영어', '과학', '사회', '한국사', '기타'];

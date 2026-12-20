@@ -70,22 +70,43 @@ func NextItem(s *model.Schedule, nowMin int) *model.ScheduleItem {
 	return best
 }
 
-// ActiveStudy: 지금 딴짓을 막아야 하는 공부 일정 (면제된 건 빼고)
-func ActiveStudy(s *model.Schedule, c model.Command, date string, nowMin int) *model.ScheduleItem {
+// ActiveFocus: 지금 오락을 막아야 하는 집중 시간 일정 — 쉬는 시간 계열(휴식·식사·취침·아픔)이 아닌 모든 일정.
+// 일정이 없는 빈 시간과 면제된 일정은 막지 않는다. 겹치면 공부·퀴즈를 「기타」보다 먼저 고른다.
+func ActiveFocus(s *model.Schedule, c model.Command, date string, nowMin int) *model.ScheduleItem {
 	if s == nil || s.Date != date {
 		return nil
 	}
+	var other *model.ScheduleItem
 	for i := range s.Items {
 		it := s.Items[i]
-		if !it.IsStudy() || !validItem(it) || nowMin < it.StartMin() || nowMin >= it.EndMin() {
+		if !it.IsFocus() || !validItem(it) || nowMin < it.StartMin() || nowMin >= it.EndMin() {
 			continue
 		}
 		if r := reviewOf(c, date, it.ID); r != nil && r.Status == "exempt" {
 			continue
 		}
+		if it.Kind == "other" {
+			if other == nil {
+				other = &s.Items[i]
+			}
+			continue
+		}
 		return &s.Items[i]
 	}
-	return nil
+	return other
+}
+
+// DistractionLocks: 오락 n번째에 잠그는지. 그 전까지는 경고만 한다 (기준 0 = 경고만)
+func DistractionLocks(s model.Settings, n int) bool {
+	return s.DistractionLockThreshold > 0 && n >= s.DistractionLockThreshold
+}
+
+// WarningsBeforeLock: 잠기기 전까지 받는 경고 수 (-1 = 잠그지 않음)
+func WarningsBeforeLock(s model.Settings) int {
+	if s.DistractionLockThreshold <= 0 {
+		return -1
+	}
+	return s.DistractionLockThreshold - 1
 }
 
 // ---- 딴짓 판단 ----
@@ -110,10 +131,21 @@ func NormExe(exe string) string {
 	return e
 }
 
-// BlockedApp: 공부 시간에 끌 프로그램인가
+// AllowedApp: 형이 언제나 허용한 프로그램
+func AllowedApp(s model.Settings, exe string) bool {
+	e := NormExe(exe)
+	for _, a := range s.PcAllowedApps {
+		if NormExe(a) == e {
+			return true
+		}
+	}
+	return false
+}
+
+// BlockedApp: 집중 시간에 끌 프로그램인가
 func BlockedApp(s model.Settings, exe string) bool {
 	e := NormExe(exe)
-	if e == "" || IsProtectedExe(e) {
+	if e == "" || IsProtectedExe(e) || AllowedApp(s, e) {
 		return false
 	}
 	for _, b := range s.PcBlockedApps {
@@ -124,10 +156,26 @@ func BlockedApp(s model.Settings, exe string) bool {
 	return false
 }
 
+func containsAny(title string, words []string) string {
+	t := strings.ToLower(title)
+	for _, k := range words {
+		kk := strings.ToLower(strings.TrimSpace(k))
+		if kk != "" && strings.Contains(t, kk) {
+			return strings.TrimSpace(k)
+		}
+	}
+	return ""
+}
+
+// AllowedTitle: 창 제목에 형이 허용한 말이 있으면 (예: 유튜브 인강 채널 이름) 딴짓 단어·AI 판단보다 우선해서 막지 않는다
+func AllowedTitle(s model.Settings, title string) bool {
+	return containsAny(title, s.PcAllowedKeywords) != ""
+}
+
 // DistractingTitle: 창 제목에 딴짓 단어가 있으면 그 단어를 돌려준다
 func DistractingTitle(s model.Settings, title string) string {
 	t := strings.ToLower(title)
-	if strings.TrimSpace(t) == "" {
+	if strings.TrimSpace(t) == "" || AllowedTitle(s, title) {
 		return ""
 	}
 	for _, k := range s.PcDistractingKeywords {
@@ -150,7 +198,9 @@ type Input struct {
 	// 태블릿 등 다른 기기의 마지막 상태
 	Others []model.DeviceStatus
 	// 이 PC에서 일정별 딴짓 시도 횟수 (용서된 건 이미 0)
-	Distractions     map[string]int
+	Distractions map[string]int
+	// 일정별로 마지막에 막은 것 (잠금 사유에 씀)
+	DistractionWhat  map[string]string
 	PinOverrideUntil int64
 	Previous         []model.LockReason
 }
@@ -159,7 +209,7 @@ type Output struct {
 	Reasons     []model.LockReason
 	Locked      bool
 	PinOverride bool
-	Study       *model.ScheduleItem
+	Focus       *model.ScheduleItem // 지금 오락을 막는 집중 시간 일정
 	Current     *model.ScheduleItem
 	Next        *model.ScheduleItem
 }
@@ -177,9 +227,9 @@ func Decide(in Input) Output {
 		Current:     CurrentItem(sched(in.Schedule, date), nowMin),
 		Next:        NextItem(sched(in.Schedule, date), nowMin),
 	}
-	out.Study = ActiveStudy(in.Schedule, in.Command, date, nowMin)
+	out.Focus = ActiveFocus(in.Schedule, in.Command, date, nowMin)
 	if out.PinOverride {
-		out.Study = nil
+		out.Focus = nil
 	}
 
 	var reasons []model.LockReason
@@ -212,12 +262,16 @@ func Decide(in Input) Output {
 		}
 	}
 
-	if th := in.Settings.DistractionLockThreshold; th > 0 && in.Schedule != nil && in.Schedule.Date == date {
+	if in.Schedule != nil && in.Schedule.Date == date {
 		for _, it := range in.Schedule.Items {
-			if n := in.Distractions[it.ID]; n >= th {
+			if n := in.Distractions[it.ID]; DistractionLocks(in.Settings, n) {
+				what := ""
+				if w := in.DistractionWhat[it.ID]; w != "" {
+					what = "(" + w + " 등)"
+				}
 				reasons = append(reasons, model.LockReason{
 					Type: "distraction", ItemID: it.ID, Title: it.Title,
-					Message: fmt.Sprintf("%s 시간에 PC에서 딴짓을 %d번 했어요.", it.Title, n),
+					Message: fmt.Sprintf("%s 시간에 PC에서 오락%s을 %d번 했어요. 경고를 %d번 받고도 또 해서 잠겼어요.", it.Title, what, n, n-1),
 				})
 			}
 		}
@@ -286,7 +340,7 @@ func Describe(r model.LockReason, s model.Settings) string {
 		if r.Message != "" {
 			return r.Message + src
 		}
-		return "공부 시간에 딴짓" + src
+		return "집중 시간에 오락" + src
 	}
 	return r.Type + src
 }
@@ -315,6 +369,58 @@ var labels = map[string]string{
 	"maplestory.exe": "메이플스토리", "lostark.exe": "로스트아크", "robloxplayerbeta.exe": "로블록스",
 	"minecraft.windows.exe": "마인크래프트", "javaw.exe": "Java 프로그램", "studymatepc.exe": "스터디메이트",
 	"taskmgr.exe": "작업 관리자", "systemsettings.exe": "설정", "lockapp.exe": "잠금 화면",
+}
+
+// ---- 브라우저 ----
+
+var browsers = map[string]bool{
+	"chrome.exe": true, "msedge.exe": true, "firefox.exe": true, "whale.exe": true, "opera.exe": true,
+	"brave.exe": true, "iexplore.exe": true, "vivaldi.exe": true, "naverwhale.exe": true,
+}
+
+func IsBrowser(exe string) bool { return browsers[NormExe(exe)] }
+
+var browserSuffix = []string{
+	" - google chrome", " - chrome", " - microsoft\u200b edge" /* 엣지 제목에는 보이지 않는 공백이 들어 있다 */, " - microsoft edge", " — mozilla firefox", " - mozilla firefox",
+	" - whale", " - 네이버 웨일", " - naver whale", " - brave", " - opera", " - vivaldi", " - internet explorer",
+}
+
+var blankPages = map[string]bool{
+	"": true, "새 탭": true, "new tab": true, "새 탭 - 개인": true, "about:blank": true, "시작 페이지": true,
+	"google": true, "naver": true, "네이버": true, "daum": true, "다음": true, "start page": true,
+}
+
+// PageTitle: 브라우저 창 제목에서 브라우저 이름과 알림 수를 떼어 낸 페이지 제목.
+// 빈 탭이나 검색 첫 화면이면 "" (AI에게 묻지 않는다)
+func PageTitle(title string) string {
+	t := strings.TrimSpace(title)
+	// "(3) 유튜브" 같은 알림 수
+	if strings.HasPrefix(t, "(") {
+		if i := strings.Index(t, ") "); i > 0 && i < 6 {
+			t = t[i+2:]
+		}
+	}
+	low := strings.ToLower(t)
+	for _, suf := range browserSuffix {
+		if strings.HasSuffix(low, suf) {
+			t = strings.TrimSpace(t[:len(t)-len(suf)])
+			low = strings.ToLower(t)
+		}
+	}
+	// 엣지: "제목 외 페이지 2개 - 개인 - Microsoft Edge" → 앞부분
+	for _, sep := range []string{" 외 페이지 ", " and "} {
+		if i := strings.Index(t, sep); i > 0 && (strings.Contains(low, "페이지") || strings.Contains(low, "more page")) {
+			t = t[:i]
+		}
+	}
+	t = strings.TrimSuffix(strings.TrimSpace(t), " - 개인")
+	if blankPages[strings.ToLower(t)] || len([]rune(t)) < 2 {
+		return ""
+	}
+	if r := []rune(t); len(r) > 120 {
+		t = string(r[:120])
+	}
+	return t
 }
 
 func AppLabel(exe string) string {

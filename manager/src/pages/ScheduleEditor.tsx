@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp } from '../state';
-import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz } from '../types';
+import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz, isFocusKind } from '../types';
 import { addDays, dateLabel, fileToJpegBase64, normalizeTime, randomId, sortItems, toMinutes } from '../util';
 import { DateNav, Modal, Spinner } from '../components';
 import { generateQuiz, parseSchedulePhoto } from '../ai';
@@ -231,6 +231,12 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                     </option>
                   ))}
                 </select>
+                <span
+                  class={`chip ${isFocusKind(it.kind) ? 'warn' : 'ok'}`}
+                  title={isFocusKind(it.kind) ? '쉬는 시간 계열이 아니라서 유튜브·인스타·게임 같은 오락을 열면 경고 → 잠금' : '쉬는 시간이라 오락 앱을 막지 않아요'}
+                >
+                  {isFocusKind(it.kind) ? '📵 오락 차단' : '☕ 자유'}
+                </span>
                 {it.kind !== 'quiz' && (
                   <label class="toggle">
                     <input

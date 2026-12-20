@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"studymate/pc/internal/ai"
 	"studymate/pc/internal/model"
 	"studymate/pc/internal/policy"
 	"studymate/pc/internal/remote"
@@ -75,6 +76,7 @@ type State struct {
 	// 딴짓: key = 날짜_일정id
 	Distractions    map[string]int     `json:"distractions"`
 	LastDistraction map[string]int64   `json:"lastDistraction"`
+	DistractionWhat map[string]string  `json:"distractionWhat"`
 	PinOverride     int64              `json:"pinOverrideUntil"`
 	PinFailures     int                `json:"pinFailures"`
 	PinBlockedUntil int64              `json:"pinBlockedUntil"`
@@ -90,13 +92,17 @@ type State struct {
 	ProtKey         string             `json:"protKey"`
 	Activity        Activity           `json:"activity"`
 	Started         bool               `json:"started"`
+	// AI 판단: key = app:실행파일 | page:페이지 제목
+	AiApps      map[string]model.AiAppVerdict `json:"aiApps"`
+	AiCallsDate string                        `json:"aiCallsDate"`
+	AiCalls     int                           `json:"aiCalls"`
 }
 
 // Notice: 화면 오른쪽 아래에 잠깐 띄우는 안내
 type Notice struct {
 	ID    int64  `json:"id"`
 	At    int64  `json:"at"`
-	Kind  string `json:"kind"` // start | soon | end | block
+	Kind  string `json:"kind"` // start | soon | end | block | warn(집중 시간 오락 경고: 가운데에 크게)
 	Title string `json:"title"`
 	Text  string `json:"text"`
 }
@@ -122,10 +128,24 @@ type Guard struct {
 	lastReportAt  int64
 	lastFgExe     string
 	saveErrLogged bool
+	fetchedOnce   bool
+
+	// AI 판단 (키는 메모리에만 둔다. 화면 쪽 API로는 절대 내보내지 않는다)
+	apiKey      string
+	aiClient    *ai.Client
+	aiClientKey string
+	AIBaseURL   string     // 테스트용
+	Classifier  Classifier // 테스트용
+	aiInFlight  map[string]bool
+	aiFailedAt  map[string]time.Time
+	aiWG        sync.WaitGroup
+	fgKey       string
+	fgSince     time.Time
 }
 
 func New(dir string, plat Platform) *Guard {
-	g := &Guard{dir: dir, plat: plat, hc: &http.Client{Timeout: 20 * time.Second}, kick: make(chan struct{}, 1), agentWebview: true}
+	g := &Guard{dir: dir, plat: plat, hc: &http.Client{Timeout: 20 * time.Second}, kick: make(chan struct{}, 1), agentWebview: true,
+		aiInFlight: map[string]bool{}, aiFailedAt: map[string]time.Time{}}
 	g.loadFiles()
 	g.clock = NewClock(g.st.ClockOffset)
 	g.now = g.clock.Now
@@ -149,6 +169,12 @@ func (g *Guard) loadFiles() {
 	}
 	if g.st.Noticed == nil {
 		g.st.Noticed = map[string]bool{}
+	}
+	if g.st.DistractionWhat == nil {
+		g.st.DistractionWhat = map[string]string{}
+	}
+	if g.st.AiApps == nil {
+		g.st.AiApps = map[string]model.AiAppVerdict{}
 	}
 }
 
@@ -300,7 +326,7 @@ func (g *Guard) fetch(ctx context.Context) {
 		cmd = model.Command{}
 	}
 	g.mu.Lock()
-	full := cmd.Rev != g.st.Command.Rev || g.st.FetchedDate != date || now.UnixMilli()-g.st.LastFetchAt > 10*60_000
+	full := cmd.Rev != g.st.Command.Rev || g.st.FetchedDate != date || now.UnixMilli()-g.st.LastFetchAt > 10*60_000 || !g.fetchedOnce
 	g.st.Command = cmd
 	g.st.LastSyncOk = now.UnixMilli()
 	g.st.LastError = ""
@@ -314,6 +340,21 @@ func (g *Guard) fetch(ctx context.Context) {
 				g.mu.Lock()
 				g.st.Settings = s
 				follow = s.PcFollowTablet
+				g.mu.Unlock()
+			}
+		}
+		g.mu.Lock()
+		wantKey := g.st.Settings.AiAppCheck
+		g.mu.Unlock()
+		if wantKey {
+			var sec model.Secrets
+			if found, err := fs.GetJSON(ctx, "config/secrets", &sec); err == nil {
+				g.mu.Lock()
+				if found {
+					g.apiKey = strings.TrimSpace(sec.ClaudeAPIKey)
+				} else {
+					g.apiKey = ""
+				}
 				g.mu.Unlock()
 			}
 		}
@@ -331,6 +372,7 @@ func (g *Guard) fetch(ctx context.Context) {
 			}
 			g.st.FetchedDate = date
 			g.st.LastFetchAt = now.UnixMilli()
+			g.fetchedOnce = true
 			g.mu.Unlock()
 		}
 	}
@@ -399,9 +441,15 @@ func (g *Guard) policyInput() policy.Input {
 			d[strings.TrimPrefix(k, date+"_")] = v
 		}
 	}
+	what := map[string]string{}
+	for k, v := range g.st.DistractionWhat {
+		if strings.HasPrefix(k, date+"_") {
+			what[strings.TrimPrefix(k, date+"_")] = v
+		}
+	}
 	return policy.Input{
 		Now: now, Settings: g.st.Settings, Command: g.st.Command, Schedule: g.st.Schedule, DeviceID: g.cfg.DeviceID,
-		Others: g.st.Others, Distractions: d, PinOverrideUntil: g.st.PinOverride, Previous: g.st.Reasons,
+		Others: g.st.Others, Distractions: d, DistractionWhat: what, PinOverrideUntil: g.st.PinOverride, Previous: g.st.Reasons,
 	}
 }
 
@@ -409,6 +457,7 @@ func (g *Guard) decideLocked() policy.Output {
 	// 형이 「잠금 모두 풀기」를 누르면 딴짓 기록을 용서한다
 	if g.st.Command.ForgiveRev > g.st.ForgiveSeen {
 		g.st.Distractions = map[string]int{}
+		g.st.DistractionWhat = map[string]string{}
 		g.st.ForgiveSeen = g.st.Command.ForgiveRev
 	}
 	out := policy.Decide(g.policyInput())
@@ -479,6 +528,7 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		Locked: out.Locked, LockReasons: nonNil(out.Reasons), PinOverrideUntil: g.st.PinOverride, CurrentItemID: cur,
 		Today: model.TodaySummary{Date: date, Items: items}, LastCommandRev: g.st.Command.Rev, ForegroundApp: fg,
 		ClockSkewSec: g.clock.SkewSec(),
+		AiApps:       g.aiListLocked(),
 		Pc: &model.PcInfo{
 			Protections: model.PcProtections{
 				Service: true, Agent: agentAlive, AgentKills: g.st.AgentKills, StudentIsAdmin: s.LoggedOn && s.IsAdmin,
@@ -488,7 +538,7 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		},
 	}
 	// 바뀌었을 때 바로 올릴지 판단하는 열쇠 (활동은 1분마다 올라가니 맨 앞 프로그램만 넣는다)
-	b, _ := json.Marshal([]any{out.Locked, out.Reasons, g.st.PinOverride, cur, items, st.Pc.Protections, g.st.Command.Rev, fg})
+	b, _ := json.Marshal([]any{out.Locked, out.Reasons, g.st.PinOverride, cur, items, st.Pc.Protections, g.st.Command.Rev, fg, len(st.AiApps), aiLatest(st.AiApps)})
 	return st, string(b)
 }
 
@@ -501,7 +551,7 @@ func nonNil(r []model.LockReason) []model.LockReason {
 
 // ---------------------------------------------------------------- 3초마다: 차단, 안내
 
-// Enforce: 공부 시간에 막을 프로그램을 끄고, 일정 시작/끝 안내를 만든다. 인터넷 없이도 돈다.
+// Enforce: 집중 시간에 막을 프로그램을 끄고, 일정 시작/끝 안내를 만든다. 인터넷 없이도 돈다.
 func (g *Guard) Enforce() {
 	g.mu.Lock()
 	if !g.cfg.Paired() {
@@ -518,7 +568,7 @@ func (g *Guard) Enforce() {
 	case out.Locked:
 		// 잠겨 있을 때: 막을 프로그램 + 작업 관리자 (잠금 화면을 끄지 못하게)
 		match = func(exe string) bool { return policy.BlockedApp(s, exe) || policy.NormExe(exe) == "taskmgr.exe" }
-	case out.Study != nil && s.PcBlockDuringStudy:
+	case out.Focus != nil && s.PcBlockDuringStudy:
 		match = func(exe string) bool { return policy.BlockedApp(s, exe) }
 	default:
 		return
@@ -532,8 +582,8 @@ func (g *Guard) Enforce() {
 	now := g.now()
 	for _, exe := range killed {
 		g.st.Activity.MarkBlocked(now, exe, "")
-		if out.Study != nil && !out.Locked && policy.NormExe(exe) != "taskmgr.exe" {
-			g.distractionLocked(out.Study, policy.AppLabel(exe)+" 실행")
+		if out.Focus != nil && !out.Locked && policy.NormExe(exe) != "taskmgr.exe" {
+			g.distractionLocked(out.Focus, policy.AppLabel(exe)+" 실행", "list")
 		}
 	}
 	g.saveLocked()
@@ -582,28 +632,79 @@ func (g *Guard) noticesLocked(out policy.Output) {
 }
 
 func studyHint(it model.ScheduleItem, s model.Settings) string {
-	if it.IsStudy() && s.PcBlockDuringStudy {
-		return " 게임·딴짓 사이트는 막혀요."
+	if it.IsFocus() && s.PcBlockDuringStudy {
+		if w := policy.WarningsBeforeLock(s); w > 0 {
+			return fmt.Sprintf(" 쉬는 시간이 아니라서 게임·유튜브 같은 오락은 막혀요 (경고 %d번 뒤 잠금).", w)
+		}
+		return " 쉬는 시간이 아니라서 게임·유튜브 같은 오락은 막혀요."
 	}
 	return ""
 }
 
-// distractionLocked: 공부 시간 딴짓 1번 (30초 안에 또 하면 같은 걸로 친다)
-func (g *Guard) distractionLocked(item *model.ScheduleItem, what string) {
+// distractionLocked: 집중 시간 오락 1번 (30초 안에 또 하면 같은 걸로 친다).
+// 먼저 PC 화면에 경고를 띄우고(형한테는 기록만), 경고를 다 쓰고 또 하면 잠근다 — 잠길 때 decideLocked 가 형한테 알린다.
+// why: list(형이 정한 목록) | ai(AI 판단)
+func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	now := g.now()
 	key := policy.DateKey(now) + "_" + item.ID
 	if now.UnixMilli()-g.st.LastDistraction[key] < 30_000 {
 		return
 	}
+	s := g.st.Settings
 	g.st.LastDistraction[key] = now.UnixMilli()
 	g.st.Distractions[key]++
+	g.st.DistractionWhat[key] = what
 	n := g.st.Distractions[key]
-	g.eventLocked("distraction", fmt.Sprintf("💻 %s 시간에 %s → 막았어요 (%d번째)", item.Title, what, n), map[string]any{"itemId": item.ID, "what": what})
-	g.noticeID++
-	g.notice = &Notice{ID: g.noticeID, At: now.UnixMilli(), Kind: "block", Title: "⛔ 지금은 " + item.Title + " 시간", Text: what + "은(는) " + item.End + " 이후에 할 수 있어요."}
-	if th := g.st.Settings.DistractionLockThreshold; th > 0 && n == th {
-		g.pushLocked(remote.NtfyMsg{Title: "🎮 " + g.deviceName() + " 딴짓 " + fmt.Sprint(n) + "번", Message: item.Title + " 시간에 " + what, Tags: []string{"video_game"}, Priority: 4})
+	locks := policy.DistractionLocks(s, n)
+	warns := policy.WarningsBeforeLock(s)
+	var step string
+	switch {
+	case locks:
+		step = fmt.Sprintf("🔒 %d번째라 잠금", n)
+	case warns < 0:
+		step = fmt.Sprintf("⚠️ 경고 (%d번째, 잠금은 꺼져 있음)", n)
+	default:
+		step = fmt.Sprintf("⚠️ 경고 %d/%d", n, warns)
 	}
+	tag := ""
+	if why == "ai" {
+		tag = " · 🤖 AI 판단"
+	}
+	data := map[string]any{"itemId": item.ID, "what": what, "count": n, "why": why}
+	if locks {
+		data["locked"] = true
+	} else {
+		data["warn"] = n
+	}
+	g.eventLocked("distraction", fmt.Sprintf("💻 「%s」 시간에 %s → %s%s", item.Title, what, step, tag), data)
+
+	g.noticeID++
+	nt := &Notice{ID: g.noticeID, At: now.UnixMilli(), Kind: "warn"}
+	left := s.DistractionLockThreshold - n
+	switch {
+	case locks:
+		nt.Kind = "block"
+		nt.Title = fmt.Sprintf("%d번째라 PC가 잠겨요", n)
+		nt.Text = fmt.Sprintf("경고를 %d번 받고도 또 해서 잠기고 %s한테 알림이 가요.", n-1, s.ManagerName)
+	case warns < 0:
+		nt.Title = "지금은 「" + item.Title + "」 시간이에요"
+		nt.Text = what + "은(는) 쉬는 시간에 해요. 몇 번 했는지는 " + s.ManagerName + "이(가) 볼 수 있어요."
+	default:
+		nt.Title = fmt.Sprintf("경고 %d/%d — 지금은 「%s」 시간 (~%s)", n, warns, item.Title, item.End)
+		if left == 1 {
+			nt.Text = what + "은(는) 쉬는 시간에 해요. 한 번 더 하면 PC가 잠기고 " + s.ManagerName + "한테 알림이 가요."
+		} else {
+			nt.Text = fmt.Sprintf("%s은(는) 쉬는 시간에 해요. 앞으로 %d번 더 하면 PC가 잠기고 %s한테 알림이 가요.", what, left, s.ManagerName)
+		}
+	}
+	g.notice = nt
+}
+
+func aiLatest(l []model.AiAppVerdict) int64 {
+	if len(l) == 0 {
+		return 0
+	}
+	return l[0].At
 }
 
 // ---------------------------------------------------------------- 화면 쪽 프로그램과 주고받기
@@ -626,7 +727,7 @@ type ReportResult struct {
 	Minimize []uint64 `json:"minimize"`
 }
 
-// HandleReport: 2초마다 오는 창 정보. 공부 시간이면 딴짓 창을 내리라고 답한다.
+// HandleReport: 2초마다 오는 창 정보. 집중 시간이면 오락 창을 내리라고 답하고, 목록에 없는 맨 앞 창은 AI에게 묻는다.
 func (g *Guard) HandleReport(r Report) ReportResult {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -640,10 +741,10 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 	s := g.st.Settings
 	res := ReportResult{Minimize: []uint64{}}
 	fgBlocked := false
-	if out.Study != nil && s.PcBlockDuringStudy && !out.Locked {
+	if out.Focus != nil && s.PcBlockDuringStudy && !out.Locked {
 		for _, w := range r.Windows {
-			kw := policy.DistractingTitle(s, w.Title)
-			if kw == "" && !policy.BlockedApp(s, w.Exe) {
+			what, why := g.distractingWindowLocked(s, w)
+			if what == "" {
 				continue
 			}
 			res.Minimize = append(res.Minimize, w.Hwnd)
@@ -652,11 +753,10 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 			} else {
 				g.st.Activity.MarkBlocked(now, w.Exe, w.Title)
 			}
-			what := kw
-			if what == "" {
-				what = policy.AppLabel(w.Exe)
-			}
-			g.distractionLocked(out.Study, what)
+			g.distractionLocked(out.Focus, what, why)
+		}
+		if r.Foreground != nil && !fgBlocked {
+			g.maybeClassifyLocked(s, *r.Foreground, now)
 		}
 	}
 	if r.Foreground != nil {
@@ -728,7 +828,7 @@ func (g *Guard) State() AgentState {
 		st.Reasons = append(st.Reasons, ReasonView{Type: r.Type, Text: policy.Describe(r, s), Source: r.Source, Since: r.Since})
 	}
 	st.PinOverrideUntil, st.PinBlockedUntil, st.PinSet = g.st.PinOverride, g.st.PinBlockedUntil, s.PinHash != ""
-	st.Study = view(out.Study, nowMin)
+	st.Study = view(out.Focus, nowMin)
 	st.Next = view(out.Next, nowMin)
 	if g.st.Schedule != nil && g.st.Schedule.Date == policy.DateKey(now) {
 		for i := range g.st.Schedule.Items {

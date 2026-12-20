@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.core.ScheduleItem
+import com.studymate.core.Engine
 import com.studymate.core.progressKey
 import com.studymate.student.Clock
 import com.studymate.student.Flows
@@ -101,22 +102,6 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                 TextButton({ pinFor = true }) { Text("⚙️", fontSize = 26.sp) }
             }
 
-            // ---- 딴짓 앱을 막았을 때 ----
-            if (nav.blocked.isNotBlank() && now - nav.blockedAt < 60_000) {
-                val study = Policy.activeStudy(st, now)
-                val p = study?.let { st.progress[progressKey(dk, it.id)] }
-                val label = remember(nav.blocked) { Policy.appLabel(ctx, nav.blocked) }
-                Section(container = C.BadSoft) {
-                    Text("📵 지금은 「${study?.title ?: "공부"}」 시간이에요", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = C.Bad)
-                    Text(
-                        "$label 은(는) ${study?.end ?: "공부가 끝난"} 이후에 쓸 수 있어요." +
-                            if (s.distractionLockThreshold > 0 && p != null) " (${p.distractions}/${s.distractionLockThreshold}번 — 넘으면 태블릿이 잠겨요)" else "",
-                        fontSize = 16.sp,
-                    )
-                    TextButton({ nav.blocked = "" }) { Text("알겠어요") }
-                }
-            }
-
             // ---- 보호 기능 경고 ----
             if (!Protect.requiredOk(st.protections) && st.protectionsKnown) {
                 Section(container = C.WarnSoft) {
@@ -147,6 +132,19 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                     LinearProgressIndicator(progress = { elapsed / total.toFloat() }, modifier = Modifier.fillMaxWidth())
                     if (current.needsPhoto) Text("끝나면 한 것을 사진으로 찍어서 인증해요." + if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "", fontSize = 15.sp, color = C.Muted)
                     p?.lastFeedback?.takeIf { it.isNotBlank() }?.let { Text("💬 $it", fontSize = 15.sp) }
+                    if (s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
+                        val warns = Engine.warningsBeforeLock(s)
+                        val used = p?.distractions ?: 0
+                        Text(
+                            "📵 집중 시간이라 유튜브·인스타·게임 같은 오락 앱은 막혀요." + when {
+                                warns < 0 -> ""
+                                warns == 0 -> " 열면 바로 잠겨요."
+                                else -> " 경고 ${warns}번 뒤에는 잠겨요" + if (used > 0) " (지금 경고 ${used.coerceAtMost(warns)}/$warns)." else "."
+                            },
+                            fontSize = 14.sp,
+                            color = if (used > 0) C.Bad else C.Muted,
+                        )
+                    }
                     ActionButton(actionFor(current, state, st, dk), current, nav, big = true)
                 }
             } else if (next != null) {

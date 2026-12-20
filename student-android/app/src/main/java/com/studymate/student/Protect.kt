@@ -185,22 +185,85 @@ object Policy {
 
     fun distractingList(st: LocalState) = st.settings.distractingApps.ifEmpty { DEFAULT_DISTRACTING }
 
-    fun isDistracting(ctx: Context, st: LocalState, pkg: String): Boolean {
-        if (!st.settings.blockDistractions) return false
-        if (pkg in distractingList(st)) return true
-        return st.settings.blockGames && isGame(ctx, pkg)
+    /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 형이 허용한 앱 > 형이 막은 앱 > 게임 분류 > AI 판단 순서 */
+    enum class Why { LIST, GAME, AI }
+
+    fun distractingWhy(ctx: Context, st: LocalState, pkg: String): Why? {
+        val s = st.settings
+        if (!s.blockDistractions || pkg in s.allowedApps) return null
+        if (pkg in distractingList(st)) return Why.LIST
+        if (s.blockGames && isGame(ctx, pkg)) return Why.GAME
+        if (s.aiAppCheck && st.aiApps[pkg]?.entertainment == true) return Why.AI
+        return null
+    }
+
+    fun isDistracting(ctx: Context, st: LocalState, pkg: String): Boolean = distractingWhy(ctx, st, pkg) != null
+
+    /** 목록에 없는 앱이라 AI에게 물어봐야 하는지 */
+    fun needsAiCheck(ctx: Context, st: LocalState, pkg: String): Boolean {
+        val s = st.settings
+        if (!s.blockDistractions || !s.aiAppCheck || st.secrets.claudeApiKey.isBlank()) return false
+        if (pkg in st.aiApps || pkg in s.allowedApps || pkg in distractingList(st)) return false
+        if (isAlwaysAllowed(ctx, pkg) || isSettings(pkg) || pkg in homePackages(ctx)) return false
+        // 아이콘이 있는(직접 여는) 앱만. 시스템 창·위젯·알림 패널 같은 건 묻지 않는다
+        return try {
+            ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @Volatile private var homePkgs: Set<String> = emptySet()
+    @Volatile private var homeAt = 0L
+
+    private fun homePackages(ctx: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        if (now - homeAt > 60_000) {
+            homePkgs = try {
+                val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                ctx.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.toSet()
+            } catch (e: Exception) {
+                homePkgs
+            }
+            homeAt = now
+        }
+        return homePkgs
+    }
+
+    /** 플레이 스토어 분류 (AI에게 힌트로 준다) */
+    fun categoryName(ctx: Context, pkg: String): String = try {
+        val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+        when (ai.category) {
+            ApplicationInfo.CATEGORY_GAME -> "game"
+            ApplicationInfo.CATEGORY_AUDIO -> "audio"
+            ApplicationInfo.CATEGORY_VIDEO -> "video"
+            ApplicationInfo.CATEGORY_IMAGE -> "image"
+            ApplicationInfo.CATEGORY_SOCIAL -> "social"
+            ApplicationInfo.CATEGORY_NEWS -> "news"
+            ApplicationInfo.CATEGORY_MAPS -> "maps"
+            ApplicationInfo.CATEGORY_PRODUCTIVITY -> "productivity"
+            else -> ""
+        }
+    } catch (e: PackageManager.NameNotFoundException) {
+        ""
     }
 
     fun locked(st: LocalState, now: Long = Clock.now()) = st.pairing != null && st.lockReasons.isNotEmpty() && now >= st.pinOverrideUntil
 
-    /** 지금 진행 중인 공부 일정 (면제/엄마 PIN 상태면 null). 틱을 기다리지 않고 시계로 바로 계산한다. */
-    fun activeStudy(st: LocalState, now: Long = Clock.now()): ScheduleItem? {
+    /**
+     * 지금 진행 중인 집중 시간 일정: 쉬는 시간 계열(휴식·식사·취침·아픔)이 아닌 모든 일정.
+     * 일정이 없는 빈 시간, 면제된 일정, 엄마 PIN 으로 푼 동안은 null. 틱을 기다리지 않고 시계로 바로 계산한다.
+     * 시간이 겹치면 공부·퀴즈 일정을 먼저 고른다.
+     */
+    fun activeFocus(st: LocalState, now: Long = Clock.now()): ScheduleItem? {
         if (now < st.pinOverrideUntil) return null
         val date = Clock.today(now).toString()
         val min = Clock.minuteOfDay(now)
         val sch = st.schedules[date] ?: return null
-        return sch.items.firstOrNull { it.isStudy && min >= it.startMin && min < it.endMin && it.endMin > it.startMin }
-            ?.takeIf { Engine.review(st.command, date, it.id)?.status != "exempt" }
+        val inBlock = sch.items.filter { min >= it.startMin && min < it.endMin && it.endMin > it.startMin }
+        // 쉬는 일정과 겹치면 (예: 「점심」 안에 짧은 「단어 암기」) 집중 일정이 이긴다
+        return inBlock.filter { it.isFocus }.sortedBy { if (it.kind == "other") 1 else 0 }
+            .firstOrNull { Engine.review(st.command, date, it.id)?.status != "exempt" }
     }
 
     fun appLabel(ctx: Context, pkg: String): String = try {
@@ -218,8 +281,11 @@ object Policy {
             emptyList()
         }
         val list = distractingList(st).toSet()
+        val allowed = st.settings.allowedApps.toSet()
+        val byAi = if (st.settings.aiAppCheck) st.aiApps.values.filter { it.entertainment }.map { it.app }.toSet() else emptySet()
         return installed.filter { ai ->
-            ai.packageName != ctx.packageName && !isAlwaysAllowed(ctx, ai.packageName) && (ai.packageName in list ||
+            val p = ai.packageName
+            p != ctx.packageName && p !in allowed && !isAlwaysAllowed(ctx, p) && (p in list || p in byAi ||
                 (st.settings.blockGames && (ai.category == ApplicationInfo.CATEGORY_GAME)))
         }.map { it.packageName }.sorted()
     }

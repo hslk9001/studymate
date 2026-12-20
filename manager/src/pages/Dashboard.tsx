@@ -185,7 +185,7 @@ function TimelineRow({
         <div class="tl-title">
           <b>{item.title}</b> <span class="muted small">{KIND_LABEL[item.kind]}</span>{' '}
           {needs ? <ItemStateChip state={state} /> : <span class="chip">인증 없음</span>}
-          {distractions > 0 && <span class="chip warn">딴짓 시도 {distractions}회</span>}
+          {distractions > 0 && <span class="chip warn">오락 시도 {distractions}회</span>}
         </div>
         {item.detail && <div class="muted small">{item.detail}</div>}
         {latest && (

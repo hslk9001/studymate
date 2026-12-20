@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, isOnline, deviceIcon, deviceLabel } from '../state';
-import type { DeviceStatus, LockReason, PcActivity } from '../types';
+import { type AiAppVerdict, type DeviceStatus, type LockReason, type PcActivity, type Settings, DEFAULT_DISTRACTING_APPS } from '../types';
 import { agoLabel, dateKey, timeLabel } from '../util';
 
 export const LOCK_LABEL: Record<LockReason['type'], string> = {
@@ -9,8 +9,107 @@ export const LOCK_LABEL: Record<LockReason['type'], string> = {
   rejected: '형이 반려 → 다시 인증 필요',
   escalated: 'AI가 계속 반려 → 형 확인 필요',
   quiz: '복습 퀴즈 안 품',
-  distraction: '공부 시간에 딴짓',
+  distraction: '집중 시간에 오락 (경고 후)',
 };
+
+const CAT_LABEL: Record<string, string> = {
+  game: '게임',
+  video: '영상',
+  social: 'SNS',
+  webtoon: '웹툰·웹소설',
+  community: '커뮤니티',
+  shopping: '쇼핑',
+  music: '음악',
+  messenger: '메신저',
+  browser: '브라우저',
+  study: '공부',
+  tool: '도구',
+  other: '기타',
+};
+
+type Rule = 'allow' | 'block' | '';
+
+/** AI 판단을 형이 고친 상태: 허용 목록이나 막을 목록에 들어 있는지 */
+function ruleOf(s: Settings, d: DeviceStatus, v: AiAppVerdict): Rule {
+  const k = v.app.toLowerCase();
+  const has = (xs: string[] | undefined) => (xs ?? []).some((x) => x.trim().toLowerCase() === k);
+  if (d.kind === 'android') return has(s.allowedApps) ? 'allow' : has(s.distractingApps) ? 'block' : '';
+  if (v.type === 'site') return has(s.pcAllowedKeywords) ? 'allow' : has(s.pcDistractingKeywords) ? 'block' : '';
+  return has(s.pcAllowedApps) ? 'allow' : has(s.pcBlockedApps) ? 'block' : '';
+}
+
+function withRule(s: Settings, d: DeviceStatus, v: AiAppVerdict, rule: Rule): Partial<Settings> {
+  const k = v.app.toLowerCase();
+  const drop = (xs: string[] | undefined) => (xs ?? []).filter((x) => x.trim().toLowerCase() !== k);
+  const add = (xs: string[], on: boolean) => (on ? [...xs, v.app] : xs);
+  if (d.kind === 'android') {
+    const base = s.distractingApps.length ? s.distractingApps : DEFAULT_DISTRACTING_APPS;
+    return { allowedApps: add(drop(s.allowedApps), rule === 'allow'), distractingApps: add(drop(base), rule === 'block') };
+  }
+  if (v.type === 'site') {
+    return { pcAllowedKeywords: add(drop(s.pcAllowedKeywords), rule === 'allow'), pcDistractingKeywords: add(drop(s.pcDistractingKeywords), rule === 'block') };
+  }
+  return { pcAllowedApps: add(drop(s.pcAllowedApps), rule === 'allow'), pcBlockedApps: add(drop(s.pcBlockedApps), rule === 'block') };
+}
+
+/** 기기가 AI에게 물어본 앱/프로그램/사이트. 형이 허용·막기로 고칠 수 있다 */
+function AiAppsView({ d }: { d: DeviceStatus }) {
+  const { db, settings, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const list = d.aiApps ?? [];
+  if (list.length === 0) return null;
+  const fun = list.filter((v) => v.entertainment).length;
+
+  async function set(v: AiAppVerdict, rule: Rule) {
+    setBusy(true);
+    try {
+      await db.saveSettings({ ...settings, ...withRule(settings, d, v, rule) });
+      toast(rule === 'allow' ? `${v.label}: 언제나 허용해요` : rule === 'block' ? `${v.label}: 집중 시간엔 막아요` : `${v.label}: AI 판단대로 해요`);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="ai-apps">
+      <button class="btn ghost small" onClick={() => setOpen(!open)}>
+        🤖 AI 판단 {list.length}개 (오락 {fun}개) {open ? '숨기기' : '보기'}
+      </button>
+      {open && (
+        <ul class="ai-list">
+          {list.map((v) => {
+            const rule = ruleOf(settings, d, v);
+            const blocked = rule === 'block' || (rule === '' && v.entertainment);
+            return (
+              <li key={v.type + v.app}>
+                <div class="ai-main">
+                  <b>{v.label || v.app}</b> <span class="chip">{CAT_LABEL[v.category] ?? v.category}</span>{' '}
+                  <span class={blocked ? 'bad' : 'good'}>{blocked ? '📵 집중 시간엔 막음' : '✅ 막지 않음'}</span>
+                  {rule && <span class="chip">형이 정함</span>}
+                  <div class="muted small">
+                    {v.type === 'site' ? '사이트' : v.app} · AI: {v.reason} · {agoLabel(v.at)}
+                  </div>
+                </div>
+                <div class="row">
+                  <button class={`btn small ${rule === 'allow' ? 'primary' : ''}`} disabled={busy} onClick={() => set(v, rule === 'allow' ? '' : 'allow')}>
+                    허용
+                  </button>
+                  <button class={`btn small ${rule === 'block' ? 'danger' : ''}`} disabled={busy} onClick={() => set(v, rule === 'block' ? '' : 'block')}>
+                    막기
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {open && <p class="muted small">다시 누르면 AI 판단대로 돌아가요. 허용·막기는 설정의 목록에 저장돼서 모든 기기에 적용돼요.</p>}
+    </div>
+  );
+}
 
 /** 기기별 보호 기능 경고 */
 export function deviceWarnings(d: DeviceStatus): string[] {
@@ -175,6 +274,8 @@ function DeviceRow({
       )}
 
       {d.kind === 'windows' && d.pc && <PcActivityView a={d.pc.activity} online={online} open={open} setOpen={setOpen} />}
+
+      <AiAppsView d={d} />
 
       {warnings.length > 0 && (
         <div class="alert err small">

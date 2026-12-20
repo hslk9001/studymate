@@ -533,7 +533,9 @@ pre.code.wrap {
   border-left: 5px solid var(--primary);
 }
 .item-row.kind-rest,
-.item-row.kind-meal {
+.item-row.kind-meal,
+.item-row.kind-sleep,
+.item-row.kind-sick {
   border-left-color: #adb5bd;
 }
 .item-row.kind-quiz {
@@ -855,4 +857,40 @@ pre.code.wrap {
   gap: 8px;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
+}
+
+/* ---------------- AI 판단 목록 ---------------- */
+.ai-apps {
+  margin-top: 10px;
+}
+.ai-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.ai-list li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f8fc;
+}
+.ai-main {
+  flex: 1;
+  min-width: 220px;
+}
+.ai-main .bad {
+  color: #c92a2a;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.ai-main .good {
+  color: #2b8a3e;
+  font-weight: 700;
+  font-size: 0.9rem;
 }

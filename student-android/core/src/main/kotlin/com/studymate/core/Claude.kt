@@ -88,13 +88,22 @@ class Claude(
                             "title" to str(),
                             "subject" to str(),
                             "detail" to str(),
-                            "kind" to enumOf("study", "rest", "meal", "other"),
+                            "kind" to enumOf("study", "rest", "meal", "sleep", "sick", "other"),
                             "require_photo" to mapOf("type" to "boolean"),
                         ),
                     ),
                 ),
                 "note" to str(),
                 "uncertain" to arr(str()),
+            ),
+        )
+        val APP_SCHEMA = obj(
+            mapOf(
+                "entertainment" to mapOf("type" to "boolean"),
+                "category" to enumOf(*Prompts.APP_CATEGORIES.toTypedArray()),
+                "label" to str(),
+                "site" to str(),
+                "reason" to str(),
             ),
         )
     }
@@ -135,6 +144,9 @@ class Claude(
             @SerialName("require_photo") val requirePhoto: Boolean,
         )
     }
+
+    @Serializable
+    data class AppOut(val entertainment: Boolean, val category: String, val label: String, val site: String = "", val reason: String)
 
     // ---- 공통 호출 ----
     fun buildParams(
@@ -259,6 +271,29 @@ class Claude(
         return questions.indices.map { i -> out.results.getOrNull(i)?.let { QuizItemResult(it.correct, it.feedback) } ?: QuizItemResult(false, "") }
     }
 
+    /**
+     * 목록에 없는 태블릿 앱이 오락인지 판단. 앱마다 한 번만 묻고 기기에 저장해 둔다.
+     * category: 플레이 스토어가 알려 주는 분류 (game, video, social …, 모르면 "").
+     */
+    fun classifyApp(pkg: String, label: String, category: String, now: Long): AiAppVerdict {
+        val body = buildString {
+            appendLine("기기: 안드로이드 태블릿")
+            appendLine("앱 이름: $label")
+            appendLine("패키지: $pkg")
+            append("플레이 스토어 분류: ${category.ifBlank { "알 수 없음" }}")
+        }
+        val out = call<AppOut>(Prompts.APP_SYSTEM, listOf(text(body)), APP_SCHEMA, BetaOutputConfig.Effort.LOW)
+        return AiAppVerdict(
+            type = "app",
+            app = pkg,
+            label = out.label.ifBlank { label }.take(40),
+            entertainment = out.entertainment,
+            category = out.category.takeIf { it in Prompts.APP_CATEGORIES } ?: "other",
+            reason = out.reason.take(120),
+            at = now,
+        )
+    }
+
     data class ParsedSchedule(val items: List<ScheduleItem>, val note: String, val uncertain: List<String>)
 
     fun parseSchedule(jpegBase64: String, date: String, quizCount: Int, idGen: () -> String): ParsedSchedule {
@@ -268,7 +303,7 @@ class Claude(
             SCHEDULE_SCHEMA,
         )
         val items = out.items.map {
-            val kind = it.kind.takeIf { k -> k in setOf("study", "rest", "meal", "other") } ?: "other"
+            val kind = it.kind.takeIf { k -> k in setOf("study", "rest", "meal", "sleep", "sick", "other") } ?: "other"
             ScheduleItem(
                 id = idGen(),
                 start = normalizeHm(it.start),

@@ -28,6 +28,7 @@ import {
   type SubmissionStatus,
   type Review,
   defaultSettings,
+  emptyQuiz,
   emptyCommand,
 } from './types';
 import { addDays, b64urlDecode, b64urlEncode, safeJson } from './util';
@@ -208,10 +209,10 @@ export class Db {
 
   // ---- 일과표 ----
   watchSchedule(date: string, cb: (s: Schedule | null) => void) {
-    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(s));
+    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(normSchedule(s)));
   }
   async readSchedule(date: string): Promise<Schedule | null> {
-    return this.readJson<Schedule | null>(`schedules/${date}`, null);
+    return normSchedule(await this.readJson<Schedule | null>(`schedules/${date}`, null));
   }
   async saveSchedule(s: Schedule) {
     s.updatedAt = Date.now();
@@ -303,4 +304,13 @@ export class Db {
 
 export function upcomingDates(from: string, n: number): string[] {
   return Array.from({ length: n }, (_, i) => addDays(from, i));
+}
+
+/** 예전 앱이나 다른 기기가 쓴 일과표도 열리게 빠진 칸을 채운다 */
+function normSchedule(s: Schedule | null): Schedule | null {
+  if (!s) return s;
+  return {
+    ...s,
+    items: (s.items ?? []).map((it) => ({ ...it, criteria: it.criteria ?? '', detail: it.detail ?? '', subject: it.subject ?? '', quiz: it.quiz ?? emptyQuiz() })),
+  };
 }

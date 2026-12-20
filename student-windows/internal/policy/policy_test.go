@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -18,24 +19,94 @@ func testSched() *model.Schedule {
 	}}
 }
 
-func TestActiveStudy(t *testing.T) {
+func TestActiveFocus(t *testing.T) {
 	s := testSched()
+	s.Items = append(s.Items,
+		model.ScheduleItem{ID: "l", Start: "12:00", End: "13:00", Title: "점심", Kind: "meal"},
+		model.ScheduleItem{ID: "o", Start: "13:00", End: "13:30", Title: "방 정리", Kind: "other"},
+		model.ScheduleItem{ID: "w", Start: "12:30", End: "12:50", Title: "단어 암기", Kind: "study"},
+		model.ScheduleItem{ID: "k", Start: "15:00", End: "17:00", Title: "병원", Kind: "sick"},
+		model.ScheduleItem{ID: "z", Start: "23:00", End: "23:59", Title: "취침", Kind: "sleep"},
+		model.ScheduleItem{ID: "o2", Start: "21:00", End: "21:30", Title: "샤워", Kind: "other"},
+	)
 	c := model.Command{}
-	if it := ActiveStudy(s, c, "2026-03-02", 9*60+30); it == nil || it.ID != "m" {
-		t.Fatalf("수학 시간이어야 함: %v", it)
+	cases := []struct {
+		min  int
+		want string
+	}{
+		{9*60 + 30, "m"},  // 공부
+		{10*60 + 5, ""},   // 휴식
+		{21*60 + 5, "q"},  // 퀴즈가 「기타」보다 먼저
+		{12*60 + 10, ""},  // 식사
+		{12*60 + 40, "w"}, // 식사 안의 짧은 공부는 막는다
+		{13*60 + 10, "o"}, // 기타도 쉬는 시간이 아니면 막는다
+		{16 * 60, ""},     // 아픔·병원
+		{23*60 + 10, ""},  // 취침
+		{14 * 60, ""},     // 일정이 없는 빈 시간
 	}
-	if it := ActiveStudy(s, c, "2026-03-02", 10*60+5); it != nil {
-		t.Fatalf("휴식 시간엔 공부 아님: %v", it)
-	}
-	if it := ActiveStudy(s, c, "2026-03-02", 21*60+5); it == nil || it.ID != "q" {
-		t.Fatalf("퀴즈 시간도 막는다: %v", it)
+	for _, cs := range cases {
+		got := ""
+		if it := ActiveFocus(s, c, "2026-03-02", cs.min); it != nil {
+			got = it.ID
+		}
+		if got != cs.want {
+			t.Errorf("%02d:%02d → %q, want %q", cs.min/60, cs.min%60, got, cs.want)
+		}
 	}
 	c.Reviews = map[string]model.Review{"2026-03-02_m": {Status: "exempt"}}
-	if it := ActiveStudy(s, c, "2026-03-02", 9*60+30); it != nil {
+	if it := ActiveFocus(s, c, "2026-03-02", 9*60+30); it != nil {
 		t.Fatal("면제된 일정은 막지 않는다")
 	}
-	if it := ActiveStudy(s, model.Command{}, "2026-03-03", 9*60+30); it != nil {
+	if it := ActiveFocus(s, model.Command{}, "2026-03-03", 9*60+30); it != nil {
 		t.Fatal("다른 날짜 일과표는 쓰지 않는다")
+	}
+}
+
+func TestWarningLadder(t *testing.T) {
+	s := model.DefaultSettings()
+	if WarningsBeforeLock(s) != 2 || DistractionLocks(s, 2) || !DistractionLocks(s, 3) {
+		t.Fatal("기준 3: 경고 2번, 3번째 잠금")
+	}
+	s.DistractionLockThreshold = 0
+	if WarningsBeforeLock(s) != -1 || DistractionLocks(s, 100) {
+		t.Fatal("기준 0: 경고만")
+	}
+	in := base(at(9, 30))
+	in.Distractions = map[string]int{"m": 3}
+	in.DistractionWhat = map[string]string{"m": "인벤"}
+	o := Decide(in)
+	if !o.Locked || !strings.Contains(o.Reasons[0].Message, "인벤") || !strings.Contains(o.Reasons[0].Message, "경고를 2번") {
+		t.Fatalf("잠금 사유: %+v", o.Reasons)
+	}
+}
+
+func TestAllowListsAndPageTitle(t *testing.T) {
+	s := model.DefaultSettings()
+	s.PcAllowedApps = []string{"Discord.exe"}
+	s.PcAllowedKeywords = []string{"EBS"}
+	if BlockedApp(s, "discord.exe") || !AllowedApp(s, `C:\x\DISCORD.EXE`) {
+		t.Fatal("허용 프로그램은 막지 않는다")
+	}
+	if DistractingTitle(s, "EBS 수학 개념 강의 - YouTube - Chrome") != "" {
+		t.Fatal("허용 단어가 딴짓 단어보다 우선")
+	}
+	if DistractingTitle(s, "먹방 - YouTube - Chrome") == "" {
+		t.Fatal("허용 단어가 없으면 그대로 막는다")
+	}
+	for in, want := range map[string]string{
+		"(3) 롤 패치노트 14.1 - 인벤 - Chrome":               "롤 패치노트 14.1 - 인벤",
+		"디시인사이드 - Microsoft\u200b Edge":               "디시인사이드",
+		"새 탭 - Chrome":                                "",
+		"Google - Chrome":                             "",
+		"수학 공부법 외 페이지 2개 - 개인 - Microsoft\u200b Edge": "수학 공부법",
+		"쿠팡! - Whale":                                 "쿠팡!",
+	} {
+		if got := PageTitle(in); got != want {
+			t.Errorf("PageTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !IsBrowser("C:\\Program Files\\Google\\Chrome\\chrome.exe") || IsBrowser("hwp.exe") {
+		t.Fatal("브라우저 판단")
 	}
 }
 
@@ -142,8 +213,8 @@ func TestDistractionThresholdAndPin(t *testing.T) {
 	if !o.Locked || o.Reasons[0].Type != "distraction" || o.Reasons[0].ItemID != "m" {
 		t.Fatalf("3번이면 잠금: %+v", o.Reasons)
 	}
-	if o.Study == nil || o.Study.ID != "m" {
-		t.Fatal("공부 시간")
+	if o.Focus == nil || o.Focus.ID != "m" {
+		t.Fatal("집중 시간")
 	}
 	in.Settings.DistractionLockThreshold = 0
 	if Decide(in).Locked {
@@ -152,7 +223,7 @@ func TestDistractionThresholdAndPin(t *testing.T) {
 	in.Settings.DistractionLockThreshold = 3
 	in.PinOverrideUntil = at(10, 30).UnixMilli()
 	o = Decide(in)
-	if o.Locked || !o.PinOverride || o.Study != nil {
+	if o.Locked || !o.PinOverride || o.Focus != nil {
 		t.Fatalf("엄마 PIN이면 잠금도 차단도 없음: %+v", o)
 	}
 }

@@ -28,6 +28,7 @@ import com.studymate.student.ui.PaperScreen
 import com.studymate.student.ui.QuizScreen
 import com.studymate.student.ui.SetupScreen
 import com.studymate.student.ui.StudyTheme
+import com.studymate.student.ui.WarnDialog
 import com.studymate.student.ui.rememberNow
 
 sealed interface Screen {
@@ -136,5 +137,7 @@ private fun AppRoot(act: MainActivity, nav: Nav) {
                 else -> HomeScreen(st, now, nav)
             }
         }
+        // 집중 시간에 오락 앱을 열려다 되돌아왔을 때의 경고 (잠기면 잠금 화면이 대신 뜬다)
+        if (st.pairing != null && st.setupDone && !locked) WarnDialog(st, now, nav)
     }
 }

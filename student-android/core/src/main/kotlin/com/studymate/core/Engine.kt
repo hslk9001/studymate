@@ -200,10 +200,11 @@ object Engine {
                         reasons += LockReason(if (ev.photoSatisfied) "quiz" else "missing_photo", item.id, item.title)
                 }
             }
-            if (s.distractionLockThreshold > 0 && p.distractions >= s.distractionLockThreshold && !p.forgiven) {
+            if (distractionLocks(s, p.distractions) && !p.forgiven) {
+                val app = p.lastDistractionApp.takeIf { it.isNotBlank() }?.let { "($it 등) " } ?: ""
                 reasons += LockReason(
                     "distraction", item.id, item.title,
-                    message = "${item.title} 시간에 딴짓 앱을 ${p.distractions}번 열려고 했어요.",
+                    message = "${item.title} 시간에 오락 앱${app}을 ${p.distractions}번 열려고 했어요. 경고를 ${p.distractions - 1}번 받고도 또 열어서 잠겼어요.",
                 )
             }
 
@@ -249,11 +250,17 @@ object Engine {
         return out
     }
 
-    /** 공부 시간에 딴짓 앱을 열려고 했을 때. 같은 앱을 30초 안에 다시 열면 한 번으로 센다. */
-    fun recordDistraction(p: ItemProgress, now: Long): ItemProgress? {
+    /** 집중 시간에 딴짓 앱을 열려고 했을 때. 30초 안에 다시 열면 한 번으로 센다 (경고를 닫고 바로 다시 연 것). */
+    fun recordDistraction(p: ItemProgress, now: Long, app: String = ""): ItemProgress? {
         if (now - p.lastDistractionAt < 30_000) return null
-        return p.copy(distractions = p.distractions + 1, lastDistractionAt = now)
+        return p.copy(distractions = p.distractions + 1, lastDistractionAt = now, lastDistractionApp = app)
     }
+
+    /** 딴짓 count 번째에 잠그는지. 그 전까지는 경고만 한다 */
+    fun distractionLocks(s: Settings, count: Int): Boolean = s.distractionLockThreshold in 1..count
+
+    /** 잠기기 전까지 받을 수 있는 경고 수 (0 = 바로 잠금, -1 = 잠그지 않음) */
+    fun warningsBeforeLock(s: Settings): Int = if (s.distractionLockThreshold <= 0) -1 else s.distractionLockThreshold - 1
 
     /** AI 판정 결과를 진행 상황에 반영. 반환: (새 진행 상황, 제출물 상태) */
     fun applyVerdict(p: ItemProgress, verdict: AiVerdict, s: Settings, now: Long, submissionId: String, photoFile: String): Pair<ItemProgress, String> {

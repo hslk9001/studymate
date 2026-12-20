@@ -90,6 +90,31 @@ class NetworkTest {
     }
 
     @Test
+    fun classifyAppRequestAndParsing() {
+        val server = MockWebServer()
+        server.enqueue(claudeReply("""{"entertainment":true,"category":"game","label":"브롤스타즈","site":"","reason":"모바일 대전 게임이에요"}"""))
+        server.enqueue(claudeReply("""{"entertainment":false,"category":"weird","label":"","site":"","reason":"사전 앱"}"""))
+        server.start()
+        val c = Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
+        val v = c.classifyApp("com.supercell.brawlstars", "Brawl Stars", "game", 123L)
+        assertTrue(v.entertainment)
+        assertEquals("game", v.category)
+        assertEquals("브롤스타즈", v.label)
+        assertEquals("com.supercell.brawlstars", v.app)
+        assertEquals(123L, v.at)
+        val req = AppJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("low", req["output_config"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        val text = req["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(text, text.contains("com.supercell.brawlstars") && text.contains("Brawl Stars"))
+        assertTrue(req["system"].toString().contains("entertainment"))
+        // 모르는 분류는 other, 빈 이름은 기기 이름으로
+        val v2 = c.classifyApp("com.dict", "사전", "", 1L)
+        assertEquals("other", v2.category)
+        assertEquals("사전", v2.label)
+        server.shutdown()
+    }
+
+    @Test
     fun refusalIsAnError() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
