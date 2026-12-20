@@ -4,6 +4,7 @@ import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
 import { addDays, dateKey, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
+import { outcomeOf, type ItemOutcome } from '../outcomes';
 
 type Lite = Omit<Submission, 'photo'>;
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -34,20 +35,6 @@ export function fmtMin(min: number): string {
 }
 function duration(it: ScheduleItem): number {
   return (toMinutes(it.end) - toMinutes(it.start) + 1440) % 1440;
-}
-
-export type ItemOutcome = 'done' | 'exempt' | 'missed' | 'later' | 'none';
-
-/** 지난 날의 일정 하나가 어떻게 끝났는지 (제출물·형의 확인 기준) */
-export function outcomeOf(date: string, it: ScheduleItem, subs: Lite[], cmd: Command | undefined, now = new Date()): ItemOutcome {
-  if (!(it.requirePhoto || it.kind === 'quiz')) return 'none';
-  const review = cmd?.reviews?.[`${date}_${it.id}`]?.status;
-  const mine = subs.filter((s) => s.date === date && s.itemId === it.id);
-  if (review === 'exempt' || mine.some((s) => s.status === 'exempt')) return 'exempt';
-  if (review === 'approved' || mine.some((s) => ['submitted', 'approved', 'flagged'].includes(s.status))) return 'done';
-  const today = dateKey(now);
-  if (date > today || (date === today && toMinutes(it.end) > now.getHours() * 60 + now.getMinutes())) return 'later';
-  return 'missed';
 }
 
 export interface WeekData {

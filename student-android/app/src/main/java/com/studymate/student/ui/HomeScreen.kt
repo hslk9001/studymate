@@ -2,6 +2,7 @@ package com.studymate.student.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Engine
 import com.studymate.core.Exams
+import com.studymate.core.Streak
 import com.studymate.core.progressKey
 import com.studymate.student.Updater
 import com.studymate.student.Clock
@@ -46,6 +48,7 @@ import com.studymate.student.Policy
 import com.studymate.student.Protect
 import com.studymate.student.Qna
 import com.studymate.student.Screen
+import com.studymate.student.Sync
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -104,6 +107,23 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                     Text("${today.format(DATE_FMT)} · ${Clock.hhmm(now)}", fontSize = 17.sp, color = C.Muted)
                 }
                 TextButton({ pinFor = true }) { Text("⚙️", fontSize = 26.sp) }
+            }
+
+            // ---- 🔥 연속 기록 ----
+            if (st.streakDate == dk) {
+                val msg = Streak.message(st.streakPast, Sync.todayStreakStatus(st, dk))
+                if (msg != null) {
+                    val fire = msg.startsWith("🔥")
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (fire) Color(0xFFFFF1E6) else Color(0xFFF1F2F6))
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                    ) {
+                        Text(msg, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (fire) Color(0xFFC2410C) else C.Muted)
+                    }
+                }
             }
 
             // ---- 시험 D-day ----

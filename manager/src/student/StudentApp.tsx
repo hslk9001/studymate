@@ -9,6 +9,7 @@ import { Modal, Spinner } from '../components';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { ntfySend } from '../ntfy';
+import { streakMessage, todayStatus, usePastStreak, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 import {
   defaultSettings,
@@ -229,6 +230,8 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const s = settings ?? defaultSettings();
   const items = (sched?.items ?? []).filter((it) => !isNaN(toMinutes(it.start)) && !isNaN(toMinutes(it.end))).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
   const views = items.map((it) => itemView(it, date, subs, cmd, nowMin));
+  const pastStreakN = usePastStreak(db, date, cmd);
+  const streak = pastStreakN === null ? null : streakMessage(pastStreakN, todayStatus(views.filter((v) => v.item.requirePhoto || isQuizBlock(v.item)).map((v) => v.state)));
   const current = views.find((v) => nowMin >= toMinutes(v.item.start) && nowMin < toMinutes(v.item.end));
 
   // 기기 상태 올리기 (매니저 기기 목록·오늘 진행에 보인다)
@@ -308,7 +311,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         {!settingsExist && <div class="alert warn">선생님 앱에서 아직 첫 설정을 안 끝냈어요.</div>}
         {err && <div class="alert err">{err}</div>}
         {tab === 'today' && (
-          <Today ctx={ctx} current={current ?? null} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
+          <Today ctx={ctx} current={current ?? null} streak={streak} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
         )}
         {tab === 'plan' && <PlanTab ctx={ctx} />}
         {tab === 'notes' && <NotebookTab ctx={ctx} />}
@@ -361,7 +364,21 @@ interface Ctx2 {
 const KIND_EMOJI: Record<string, string> = { study: '📘', rest: '☕', meal: '🍚', sleep: '😴', sick: '🤒', quiz: '🧠' };
 const STATE_CLS: Record<string, string> = { done: 'ok', active: 'info', awaiting: 'warn', quiz: 'warn', rejected: 'bad', escalated: 'warn', exempt: '', upcoming: '', free: '' };
 
-function Today({ ctx, current, onPhoto, onQuiz, onDisconnect }: { ctx: Ctx2; current: ItemView | null; onPhoto: (v: ItemView) => void; onQuiz: (v: ItemView) => void; onDisconnect: () => void }) {
+function Today({
+  ctx,
+  current,
+  streak,
+  onPhoto,
+  onQuiz,
+  onDisconnect,
+}: {
+  ctx: Ctx2;
+  current: ItemView | null;
+  streak: StreakMsg | null;
+  onPhoto: (v: ItemView) => void;
+  onQuiz: (v: ItemView) => void;
+  onDisconnect: () => void;
+}) {
   const { views, settings: s } = ctx;
   const todo = views.filter((v) => v !== current && v.action && ['awaiting', 'quiz', 'rejected', 'escalated'].includes(v.state));
   const act = (v: ItemView, big = false) =>
@@ -382,6 +399,7 @@ function Today({ ctx, current, onPhoto, onQuiz, onDisconnect }: { ctx: Ctx2; cur
           ))}
         </div>
       )}
+      {streak && <div class={`streak ${streak.tone}`}>{streak.text}</div>}
       {current && (
         <section class="card now-card">
           <div class="row">

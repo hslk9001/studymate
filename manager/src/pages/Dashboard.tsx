@@ -5,6 +5,7 @@ import { KIND_LABEL } from '../types';
 import { dateKey, dateLabel, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { DevicesCard } from './Devices';
+import { todayStatus, usePastStreak } from '../outcomes';
 
 const EVENT_ICON: Record<string, string> = {
   lock: '🔒',
@@ -53,6 +54,7 @@ export function Dashboard() {
     devices.reduce((n, d) => n + (d.today?.date === today ? d.today.items[itemId]?.distractions ?? 0 : 0), 0);
   const deviceById = new Map(devices.map((d) => [d.id, d]));
   const states = new Map(items.map((it) => [it.id, itemState(it, deviceToday[it.id]?.state, subs, command.reviews[`${today}_${it.id}`]?.status)]));
+  const pastStreakN = usePastStreak(db, today, command);
   const totalDistractions = devices.reduce(
     (n, d) => n + (d.today?.date === today ? Object.values(d.today.items ?? {}).reduce((a, x) => a + (x?.distractions ?? 0), 0) : 0),
     0,
@@ -78,6 +80,7 @@ export function Dashboard() {
         <TodaySummary
           items={items}
           states={states}
+          pastStreak={pastStreakN}
           distractions={totalDistractions}
           attention={needsLook.length + unlockReqs.length}
           onReview={() => go('review', { date: today })}
@@ -234,12 +237,14 @@ function ExamsCard() {
 function TodaySummary({
   items,
   states,
+  pastStreak,
   distractions,
   attention,
   onReview,
 }: {
   items: ScheduleItem[];
   states: Map<string, string>;
+  pastStreak: number | null;
   distractions: number;
   attention: number;
   onReview: () => void;
@@ -254,6 +259,19 @@ function TodaySummary({
   const cur = items.find((it) => toMinutes(it.start) <= nowM && nowM < toMinutes(it.end));
   const next = items.find((it) => toMinutes(it.start) > nowM);
   const pct = need.length ? Math.round((done / need.length) * 100) : 0;
+  const ts = todayStatus(need.map((it) => states.get(it.id) ?? ''));
+  const streakLine =
+    pastStreak === null
+      ? null
+      : ts === 'complete'
+        ? { text: `🔥 ${pastStreak + 1}일 연속 다 함`, tone: 'fire' }
+        : ts === 'broken'
+          ? pastStreak > 0
+            ? { text: `연속 ${pastStreak}일 끊김`, tone: 'sad' }
+            : null
+          : pastStreak > 0
+            ? { text: `🔥 어제까지 ${pastStreak}일 연속`, tone: 'fire' }
+            : null;
   return (
     <div class="stats">
       <div class={`stat ${need.length > 0 && done === need.length ? 'ok' : ''}`}>
@@ -266,6 +284,7 @@ function TodaySummary({
           <span style={{ width: `${pct}%` }} />
         </div>
         <span class="stat-sub">{late > 0 ? `늦은 인증 ${late}개` : need.length === 0 ? '인증할 일정 없음' : `${pct}% 했어요`}</span>
+        {streakLine && <span class={`stat-sub streak-sub ${streakLine.tone}`}>{streakLine.text}</span>}
       </div>
       <div class="stat">
         <span class="stat-label">⏱️ 지금</span>

@@ -88,6 +88,11 @@ data class LocalState(
     val qnaSeen: Map<String, Int> = emptyMap(),
     /** 「오늘 정리」 알림을 보낸 날짜 */
     val digestSentDate: String = "",
+    /** 🔥 어제까지 연속으로 다 한 날 (서버에서 몇 시간마다 다시 센다) */
+    val streakPast: Int = 0,
+    val streakDate: String = "",
+    val streakAt: Long = 0,
+    val streakRev: Long = -1,
 ) {
     /** 이 기기의 관리 강도: 형이 정한 값 → 연결 코드 → 강하게 */
     val mode: String get() = Modes.norm(command.deviceModes[deviceId]) ?: Modes.norm(pairing?.mode) ?: Modes.STRONG

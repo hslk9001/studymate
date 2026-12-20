@@ -454,6 +454,18 @@ export class Db {
     await this.writeJson(`schedules/${s.date}`, s, { date: s.date, source: s.source });
     await this.bump((c) => c);
   }
+  /** 여러 날 일과표 (date IN, 30개씩 나눠 묻는다) */
+  async readSchedulesIn(dates: string[]): Promise<Schedule[]> {
+    const out: Schedule[] = [];
+    for (let i = 0; i < dates.length; i += 30) {
+      const snap = await getDocs(query(collection(this.fs, `${this.base()}/schedules`), where('date', 'in', dates.slice(i, i + 30))));
+      for (const d of snap.docs) {
+        const s = safeJson<Schedule | null>(d.get('data'), null);
+        if (s) out.push({ ...s, date: s.date || d.id });
+      }
+    }
+    return out;
+  }
   /** 여러 날 일과표를 한 번에 (기기에 알리는 bump 는 한 번만) */
   async saveSchedules(list: Schedule[]) {
     const now = Date.now();
@@ -471,7 +483,7 @@ export class Db {
       source: 'manager',
       paperSubmissionId: '',
       updatedAt: Date.now(),
-    } satisfies Schedule);
+    } satisfies Schedule, { date, source: 'manager' });
     await this.bump((c) => c);
   }
   async listScheduleDates(): Promise<string[]> {

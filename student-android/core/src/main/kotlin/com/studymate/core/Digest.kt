@@ -31,6 +31,7 @@ object Digest {
         progress: Map<String, ItemProgress>,
         watchApps: Boolean = true,
         exams: List<Exams.Upcoming> = emptyList(),
+        extra: List<String> = emptyList(),
     ): Msg? {
         val items = schedule?.items.orEmpty().sortedBy { it.startMin }
         if (items.isEmpty()) return null
@@ -50,6 +51,7 @@ object Digest {
             if (studyMin > 0) add("⏱️ 공부 계획 ${fmtMin(studyMin)}")
             val soon = exams.filter { it.left <= 60 }.take(2)
             if (soon.isNotEmpty()) add("🎯 " + soon.joinToString(" · ") { "${it.name} ${it.label}" })
+            addAll(extra)
         }
         val head = if (required.isEmpty()) "일정 ${items.size}개" else "인증 ${done.size}/${required.size}"
         val priority = if (missed.isNotEmpty() || (watchApps && distractions >= 3)) 3 else 2

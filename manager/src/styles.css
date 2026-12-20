@@ -2066,3 +2066,42 @@ button.stat:active {
 .exam-pill.soon b {
   color: var(--bad);
 }
+
+/* ---------------------------------------------------------------- 🔥 연속 기록 */
+.streak {
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.streak.fire {
+  background: linear-gradient(135deg, color-mix(in srgb, #f97316 16%, var(--surface)), color-mix(in srgb, #facc15 14%, var(--surface)));
+  border-color: color-mix(in srgb, #f97316 30%, var(--line));
+  color: color-mix(in srgb, #c2410c 85%, var(--text));
+}
+.streak.sad {
+  color: var(--muted);
+  font-weight: 600;
+}
+.streak.info {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.stat-sub.streak-sub.fire {
+  color: #ea580c;
+  font-weight: 700;
+}
+.stat-sub.streak-sub.sad {
+  color: var(--muted);
+}
+@media (prefers-color-scheme: dark) {
+  .streak.fire {
+    color: #fdba74;
+  }
+  .stat-sub.streak-sub.fire {
+    color: #fb923c;
+  }
+}

@@ -22,6 +22,7 @@ import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Secrets
 import com.studymate.core.Settings
+import com.studymate.core.Streak
 import com.studymate.core.TodaySummary
 import com.studymate.core.progressKey
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,7 @@ object Sync {
         protections(ctx, st)
         ownerSuspend(ctx, Store.current, now)
         uploadStatus(ctx, fs, Store.current, now, dk)
+        refreshStreak(fs, Store.current, now, dk)
         dailyDigest(fs, Store.current, now, dk, dayStart)
         Outbox.flush(pairing)
         if (before.fetchedDate != Store.current.fetchedDate) cleanupFiles(date)
@@ -151,12 +153,38 @@ object Sync {
             if (fs.get("digests/$dk") == null) {
                 fs.set("digests/$dk", mapOf("by" to st.deviceId), mapOf("at" to now))
                 val exams = Exams.upcoming(st.settings.exams, LocalDate.parse(dk))
-                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams)
+                val streak = if (st.streakDate == dk) Streak.digestLine(st.streakPast, todayStreakStatus(st, dk)) else null
+                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams, extra = listOfNotNull(streak))
                 if (msg != null) Remote.push(msg.title, msg.body, msg.priority, listOf("bar_chart"))
             }
             Store.update { it.copy(digestSentDate = dk) }
         } catch (e: IOException) {
             // 인터넷이 없으면 다음 틱에 다시
+        }
+    }
+
+    /** 오늘 할 일들의 상태로 본 🔥 오늘 (complete | progress | broken | none) */
+    fun todayStreakStatus(st: LocalState, dk: String): String {
+        val items = st.schedules[dk]?.items.orEmpty().filter { it.isRequired }
+        return Streak.todayStatus(items.map { st.states[it.id] ?: "" })
+    }
+
+    /** 어제부터 30일을 서버에서 읽어 🔥 연속 기록을 센다 (하루 처음, 형이 면제·승인을 바꿨을 때, 3시간마다) */
+    private fun refreshStreak(fs: FirestoreRest, st: LocalState, now: Long, dk: String) {
+        if (st.streakDate == dk && st.streakRev == st.command.rev && now - st.streakAt < 3 * 3600_000L) return
+        val today = LocalDate.parse(dk)
+        val dates = (1..Streak.DAYS).map { today.minusDays(it.toLong()).toString() }
+        try {
+            val schedules = fs.queryIn("schedules", "date", dates, select = listOf("date", "data")).mapNotNull { (id, d) ->
+                d.data?.let { runCatching { AppJson.decodeFromString<Schedule>(it) }.getOrNull() }?.let { id to it }
+            }.toMap()
+            val subs = fs.queryIn("submissions", "date", dates, select = listOf("date", "itemId", "status")).map { (_, d) ->
+                Streak.SubLite(d.strings["date"] ?: "", d.strings["itemId"] ?: "", d.strings["status"] ?: "")
+            }
+            val past = Streak.past(dates.map { Streak.dayResult(it, schedules[it], subs, st.command.reviews, dk, 0) })
+            Store.update { it.copy(streakPast = past, streakDate = dk, streakAt = now, streakRev = st.command.rev) }
+        } catch (e: IOException) {
+            // 다음 틱에 다시
         }
     }
 
