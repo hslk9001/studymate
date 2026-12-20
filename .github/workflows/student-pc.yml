@@ -1,0 +1,110 @@
+# 동생 윈도우 PC 지킴이(StudyMatePC.exe)를 만들고, 진짜 윈도우에서 시험해 보고, 릴리스(pc-app)에 올린다.
+# 형 매니저 앱 설정 화면의 다운로드 주소: https://github.com/<계정>/<저장소>/releases/download/pc-app/StudyMatePC.exe
+name: 동생 PC 지킴이 빌드
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'student-windows/**'
+      - '.github/workflows/student-pc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: student-pc
+  cancel-in-progress: false
+
+env:
+  VERSION_NAME: 1.0.${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: student-windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: student-windows/go.mod
+          cache-dependency-path: student-windows/go.sum
+      - name: 테스트
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          go test ./...
+      - name: 윈도우용 빌드
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION_NAME}" -o StudyMatePC.exe .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StudyMatePC
+          path: student-windows/StudyMatePC.exe
+          if-no-files-found: error
+
+  windows-test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: student-windows/go.mod
+          cache-dependency-path: student-windows/go.sum
+      - name: 윈도우에서 단위 테스트
+        working-directory: student-windows
+        run: go test ./...
+      - uses: actions/download-artifact@v8
+        with:
+          name: StudyMatePC
+          path: bin
+      - name: 윈도우 기능 확인 (selftest)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath bin\StudyMatePC.exe -ArgumentList selftest -Wait -NoNewWindow -PassThru -RedirectStandardOutput selftest.json
+          Get-Content selftest.json
+          if ($p.ExitCode -ne 0) { throw "selftest 실패 ($($p.ExitCode))" }
+      - name: 서비스로 켜 보기 (selftest-service)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath bin\StudyMatePC.exe -ArgumentList selftest-service -Wait -NoNewWindow -PassThru -RedirectStandardOutput service.json
+          Get-Content service.json
+          if (Test-Path C:\ProgramData\StudyMate\service.log) { Get-Content C:\ProgramData\StudyMate\service.log }
+          if ($p.ExitCode -ne 0) { throw "selftest-service 실패 ($($p.ExitCode))" }
+      - name: 버전 확인
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath bin\StudyMatePC.exe -ArgumentList version -Wait -NoNewWindow -PassThru -RedirectStandardOutput version.txt
+          $v = (Get-Content version.txt).Trim()
+          if ($v -ne $env:VERSION_NAME) { throw "버전이 이상해요: $v" }
+
+  release:
+    needs: windows-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: StudyMatePC
+          path: bin
+      - name: 릴리스에 올리기
+        uses: softprops/action-gh-release@v3
+        with:
+          # 늘 같은 릴리스에 덮어쓴다: 형 앱의 다운로드 주소가 바뀌지 않게
+          tag_name: pc-app
+          name: 동생 PC 지킴이 (최신)
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          overwrite_files: true
+          files: bin/StudyMatePC.exe
+          body: |
+            동생 윈도우 PC에 설치하는 StudyMate PC 지킴이예요. 지금 버전: ${{ env.VERSION_NAME }}
+            관리자 계정으로 받아서 더블클릭 → 형 매니저 앱의 연결 코드를 붙여넣고 「설치하기」.
+            https://github.com/${{ github.repository }}/releases/download/pc-app/StudyMatePC.exe

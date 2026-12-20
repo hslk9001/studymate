@@ -1,0 +1,599 @@
+//go:build windows
+
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
+	"golang.org/x/sys/windows"
+
+	"studymate/pc/internal/guard"
+)
+
+// agentUI: 잠금 화면/안내를 그리는 쪽. 보통은 WebView2, 없으면 간단한 GDI 화면.
+type agentUI interface {
+	HWND() windows.HWND
+	Dispatch(func())
+	Run()
+	Render(mode string, st guard.AgentState) // UI 스레드에서만
+	IsWeb() bool
+}
+
+func runAgent(args []string) int {
+	runtime.LockOSThread()
+	setDpiAware()
+	setupLog(filepath.Join(userDataDir(), "agent.log"))
+	name, _ := windows.UTF16PtrFromString(`Local\StudyMatePCAgent`)
+	m, err := windows.CreateMutex(nil, false, name)
+	if err == windows.ERROR_ALREADY_EXISTS {
+		return exitAlreadyRunning
+	}
+	if m != 0 {
+		defer windows.CloseHandle(m)
+	}
+	noWebview := false
+	for _, a := range args {
+		if strings.TrimLeft(a, "-/") == "nowebview" {
+			noWebview = true
+		}
+	}
+	if !noWebview {
+		if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
+			log.Printf("WebView2 없음: %v", err)
+			noWebview = true
+		}
+	}
+	a := &agent{client: guard.NewClient(guard.APIAddr), kick: make(chan struct{}, 1)}
+	var ui agentUI
+	if !noWebview {
+		if w := newWebUI(a.bindings()); w != nil {
+			ui = w
+		}
+	}
+	if ui == nil {
+		ui = newGdiUI()
+	}
+	a.ui = ui
+	log.Printf("화면 쪽 프로그램 시작 %s (webview=%v)", version, ui.IsWeb())
+	go a.loop()
+	ui.Run()
+	return 0
+}
+
+type agent struct {
+	ui     agentUI
+	client *guard.Client
+	kick   chan struct{}
+
+	// UI 스레드에서만 만진다
+	mode         string // "" | lock | notice
+	noticeShown  int64
+	noticeHideAt time.Time
+}
+
+func (a *agent) bindings() map[string]any {
+	return map[string]any{
+		"smPin": func(pin string) guard.Result {
+			r, err := a.client.Pin(pin)
+			if err != nil {
+				return guard.Result{Message: "지킴이와 연결이 안 돼요. 잠시 뒤 다시 해 보세요."}
+			}
+			a.poke()
+			return r
+		},
+		"smUnlockRequest": func(text string) guard.Result {
+			r, err := a.client.UnlockRequest(text)
+			if err != nil {
+				return guard.Result{Message: "지킴이와 연결이 안 돼요. 잠시 뒤 다시 해 보세요."}
+			}
+			return r
+		},
+		"smHideNotice": func() {
+			if a.mode == "notice" {
+				a.mode = ""
+				hideWindow(a.ui.HWND())
+			}
+		},
+		"smClose": func() {},
+	}
+}
+
+func (a *agent) poke() {
+	select {
+	case a.kick <- struct{}{}:
+	default:
+	}
+}
+
+// loop: 1초마다 서비스에서 상태를 받고, 창 정보를 보내고, 화면을 맞춘다
+func (a *agent) loop() {
+	self := windows.GetCurrentProcessId()
+	var failSince time.Time
+	for {
+		st, err := a.client.State()
+		if err != nil {
+			if failSince.IsZero() {
+				failSince = time.Now()
+			}
+			// 서비스가 없어졌다 (관리자가 멈추거나 지움): 화면을 내리고 끝낸다. 서비스가 다시 켜지면 다시 켜 준다.
+			if time.Since(failSince) > 90*time.Second {
+				log.Printf("서비스와 연결 안 됨: %v → 끝냄", err)
+				os.Exit(0)
+			}
+			a.wait(2 * time.Second)
+			continue
+		}
+		failSince = time.Time{}
+		fg, wins := collectWindows(self)
+		res, err := a.client.Report(guard.Report{Foreground: fg, Windows: wins, IdleSec: idleSeconds(), Webview: a.ui.IsWeb(), Version: version})
+		if err == nil {
+			for _, h := range res.Minimize {
+				call(pShowWindowAsync, uintptr(h), swMinimize)
+			}
+		}
+		if st.Locked {
+			// 잠겨 있으면 다른 창은 전부 내린다
+			for _, w := range wins {
+				call(pShowWindowAsync, uintptr(w.Hwnd), swMinimize)
+			}
+		}
+		a.ui.Dispatch(func() { a.apply(st) })
+		a.wait(time.Second)
+	}
+}
+
+func (a *agent) wait(d time.Duration) {
+	select {
+	case <-time.After(d):
+	case <-a.kick:
+	}
+}
+
+// apply: UI 스레드에서
+func (a *agent) apply(st guard.AgentState) {
+	h := a.ui.HWND()
+	now := time.Now()
+	switch {
+	case st.Locked:
+		blockMinimize.Store(true)
+		a.ui.Render("lock", st)
+		if a.mode != "lock" {
+			a.mode = "lock"
+			showLock(h)
+		}
+		keepLockOnTop(h)
+	case st.Notice != nil && st.Notice.ID != a.noticeShown && st.Now-st.Notice.At < 120_000:
+		blockMinimize.Store(false)
+		a.noticeShown = st.Notice.ID
+		a.mode = "notice"
+		d := 10 * time.Second
+		if st.Notice.Kind == "block" {
+			d = 6 * time.Second
+		}
+		a.noticeHideAt = now.Add(d)
+		a.ui.Render("notice", st)
+		showNotice(h)
+	case a.mode == "notice" && now.Before(a.noticeHideAt):
+	default:
+		blockMinimize.Store(false)
+		if a.mode != "" {
+			a.mode = ""
+			hideWindow(h)
+		}
+	}
+}
+
+// ---------------------------------------------------------------- 창 정보 모으기
+
+var (
+	enumMu   sync.Mutex
+	enumList []windows.HWND
+	enumCb   = windows.NewCallback(func(h windows.HWND, _ uintptr) uintptr {
+		enumList = append(enumList, h)
+		return 1
+	})
+)
+
+func topWindows() []windows.HWND {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumList = enumList[:0]
+	_ = windows.EnumWindows(enumCb, nil)
+	return append([]windows.HWND(nil), enumList...)
+}
+
+// 작업 표시줄, 바탕 화면, 시작 메뉴 같은 것: 내리지도 세지도 않는다
+var shellClasses = map[string]bool{
+	"Shell_TrayWnd": true, "Shell_SecondaryTrayWnd": true, "Progman": true, "WorkerW": true,
+	"NotifyIconOverflowWindow": true, "Windows.UI.Core.CoreWindow": true, "XamlExplorerHostIslandWindow": true,
+	"TopLevelWindowForOverflowXamlIsland": true, "ForegroundStaging": true, "MultitaskingViewFrame": true,
+	"Shell_InputSwitchTopLevelWindow": true, "TaskListThumbnailWnd": true,
+}
+
+// collectWindows: 맨 앞 창과 화면에 보이는 창들 (내 창, 작업 표시줄 등은 빼고)
+func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
+	exes := map[uint32]string{}
+	exe := func(pid uint32) string {
+		if e, ok := exes[pid]; ok {
+			return e
+		}
+		e := exeOfPid(pid)
+		exes[pid] = e
+		return e
+	}
+	list := []guard.WindowInfo{}
+	for _, h := range topWindows() {
+		if !windows.IsWindowVisible(h) || isIconic(h) || isCloaked(h) || call(pGetWindow, uintptr(h), gwOwner) != 0 {
+			continue
+		}
+		ex := getLong(h, gwlExStyle)
+		if ex&wsExToolWindow != 0 && ex&wsExAppWindow == 0 {
+			continue
+		}
+		pid := windowPid(h)
+		if pid == self || shellClasses[className(h)] {
+			continue
+		}
+		title := windowText(h)
+		if title == "" {
+			continue
+		}
+		list = append(list, guard.WindowInfo{Hwnd: uint64(h), Exe: exe(pid), Title: title})
+		if len(list) >= 60 {
+			break
+		}
+	}
+	var fg *guard.WindowInfo
+	if h := windows.GetForegroundWindow(); h != 0 {
+		if pid := windowPid(h); pid != self && !shellClasses[className(h)] {
+			fg = &guard.WindowInfo{Hwnd: uint64(h), Exe: exe(pid), Title: windowText(h)}
+		}
+	}
+	return fg, list
+}
+
+// ---------------------------------------------------------------- 창 모양 바꾸기 (UI 스레드에서)
+
+var (
+	origWndProc   uintptr
+	allowClose    atomic.Bool
+	blockMinimize atomic.Bool
+	subclassCb    = windows.NewCallback(subclassProc)
+)
+
+// subclass: Alt+F4 같은 걸로 못 닫게 한다. 로그아웃/종료 때는 스스로 끝낸다 (서비스가 강제 종료와 구별한다).
+func subclass(h windows.HWND) {
+	origWndProc = setLong(h, gwlpWndProc, subclassCb)
+}
+
+func subclassProc(hwnd, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case wmClose:
+		if !allowClose.Load() {
+			return 0
+		}
+	case wmSysCommand:
+		switch wp & 0xFFF0 {
+		case scClose:
+			if !allowClose.Load() {
+				return 0
+			}
+		case scMinimize:
+			if blockMinimize.Load() {
+				return 0
+			}
+		}
+	case wmQueryEndSession:
+		return 1
+	case wmEndSession:
+		if wp != 0 {
+			os.Exit(0)
+		}
+		return 0
+	}
+	return call(pCallWindowProcW, origWndProc, hwnd, msg, wp, lp)
+}
+
+func setPos(h windows.HWND, after uintptr, r rect, flags uintptr) {
+	call(pSetWindowPos, uintptr(h), after, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), flags)
+}
+
+func primaryScreen() rect {
+	return rect{0, 0, int32(call(pGetSystemMetrics, 0)), int32(call(pGetSystemMetrics, 1))}
+}
+
+func showLock(h windows.HWND) {
+	setLong(h, gwlStyle, wsPopup|wsVisible)
+	setLong(h, gwlExStyle, wsExTopmost|wsExToolWindow)
+	setPos(h, hwndTopmost, primaryScreen(), swpFrameChanged|swpShowWindow)
+	forceForeground(h)
+}
+
+// keepLockOnTop: 1초마다. 모니터를 옮기거나 다른 창이 앞에 와도 다시 덮는다.
+func keepLockOnTop(h windows.HWND) {
+	setPos(h, hwndTopmost, primaryScreen(), swpShowWindow|swpNoActivate)
+	if windows.GetForegroundWindow() != h {
+		forceForeground(h)
+	}
+}
+
+func showNotice(h windows.HWND) {
+	s := dpiScale(h)
+	w, ht, m := int32(420*s), int32(150*s), int32(16*s)
+	wa := workArea()
+	r := rect{wa.Right - w - m, wa.Bottom - ht - m, wa.Right - m, wa.Bottom - m}
+	setLong(h, gwlStyle, wsPopup)
+	setLong(h, gwlExStyle, wsExTopmost|wsExToolWindow|wsExNoActivate)
+	setPos(h, hwndTopmost, r, swpNoActivate|swpFrameChanged|swpShowWindow)
+}
+
+func hideWindow(h windows.HWND) { call(pShowWindow, uintptr(h), swHide) }
+
+// forceForeground: 다른 프로그램이 앞에 있어도 잠금 화면을 맨 앞으로 (키보드 입력이 오게)
+func forceForeground(h windows.HWND) {
+	fg := windows.GetForegroundWindow()
+	if fg == h {
+		return
+	}
+	my := windows.GetCurrentThreadId()
+	var other uint32
+	if fg != 0 {
+		other, _ = windows.GetWindowThreadProcessId(fg, nil)
+	}
+	if other != 0 && other != my {
+		call(pAttachThreadInput, uintptr(my), uintptr(other), 1)
+		defer call(pAttachThreadInput, uintptr(my), uintptr(other), 0)
+	}
+	call(pShowWindow, uintptr(h), swShow)
+	call(pBringWindowToTop, uintptr(h))
+	call(pSetForegroundWindow, uintptr(h))
+}
+
+// ---------------------------------------------------------------- WebView2 화면
+
+type webUI struct {
+	w        webview2.WebView
+	hwnd     windows.HWND
+	loaded   bool
+	pending  string
+	onLoaded func()
+}
+
+func newWebUI(bind map[string]any) *webUI {
+	w := webview2.NewWithOptions(webview2.WebViewOptions{
+		AutoFocus:     true,
+		DataPath:      filepath.Join(userDataDir(), "WebView2"),
+		WindowOptions: webview2.WindowOptions{Title: serviceDisplay, Width: 1, Height: 1},
+	})
+	if w == nil {
+		return nil
+	}
+	u := &webUI{w: w, hwnd: windows.HWND(uintptr(w.Window()))}
+	hideWindow(u.hwnd)
+	subclass(u.hwnd)
+	for name, f := range bind {
+		_ = w.Bind(name, f)
+	}
+	_ = w.Bind("smLoaded", func() {
+		u.loaded = true
+		if u.onLoaded != nil {
+			u.onLoaded()
+		}
+		if u.pending != "" {
+			w.Eval(u.pending)
+			u.pending = ""
+		}
+	})
+	w.SetHtml(uiHTML)
+	return u
+}
+
+func (u *webUI) HWND() windows.HWND { return u.hwnd }
+func (u *webUI) Dispatch(f func())  { u.w.Dispatch(f) }
+func (u *webUI) Run()               { u.w.Run() }
+func (u *webUI) IsWeb() bool        { return true }
+
+func (u *webUI) eval(js string) {
+	if !u.loaded {
+		u.pending = js
+		return
+	}
+	u.w.Eval(js)
+}
+
+func (u *webUI) Render(mode string, st guard.AgentState) {
+	b, _ := json.Marshal(st)
+	u.eval("sm.render(" + string(b) + ");sm.show(" + jsonString(mode) + ")")
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// ---------------------------------------------------------------- WebView2 가 없을 때: 글자만 있는 화면
+
+type wndClassEx struct {
+	Size, Style        uint32
+	WndProc            uintptr
+	ClsExtra, WndExtra int32
+	Instance, Icon     windows.Handle
+	Cursor, Background windows.Handle
+	MenuName           *uint16
+	ClassName          *uint16
+	IconSm             windows.Handle
+}
+
+type winMsg struct {
+	Hwnd    windows.HWND
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      struct{ X, Y int32 }
+	Private uint32
+}
+
+type gdiUI struct {
+	hwnd  windows.HWND
+	tid   uint32
+	mu    sync.Mutex
+	queue []func()
+	mode  string
+	title string
+	body  string
+	fonts [4]uintptr // 큰 제목, 본문, 안내 제목, 안내 본문
+}
+
+var theGdi *gdiUI
+
+func newGdiUI() *gdiUI {
+	g := &gdiUI{tid: windows.GetCurrentThreadId()}
+	theGdi = g
+	var inst windows.Handle
+	_ = windows.GetModuleHandleEx(0, nil, &inst)
+	cls, _ := windows.UTF16PtrFromString("StudyMateFallback")
+	wc := wndClassEx{WndProc: windows.NewCallback(gdiProc), Instance: inst, ClassName: cls,
+		Cursor: windows.Handle(call(pLoadCursorW, 0, 32512))}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	call(pRegisterClassExW, uintptr(unsafe.Pointer(&wc)))
+	title, _ := windows.UTF16PtrFromString(serviceDisplay)
+	g.hwnd = windows.HWND(call(pCreateWindowExW, wsExToolWindow, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)), wsPopup, 0, 0, 1, 1, 0, 0, uintptr(inst), 0))
+	s := dpiScale(g.hwnd)
+	face, _ := windows.UTF16PtrFromString("Malgun Gothic")
+	for i, f := range []struct{ size, weight int }{{52, 800}, {24, 400}, {20, 700}, {16, 400}} {
+		g.fonts[i] = call(pCreateFontW, uintptr(-int(float64(f.size)*s)), 0, 0, 0, uintptr(f.weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+	}
+	return g
+}
+
+func (g *gdiUI) HWND() windows.HWND { return g.hwnd }
+func (g *gdiUI) IsWeb() bool        { return false }
+
+func (g *gdiUI) Dispatch(f func()) {
+	g.mu.Lock()
+	g.queue = append(g.queue, f)
+	g.mu.Unlock()
+	call(pPostThreadMessageW, uintptr(g.tid), wmApp, 0, 0)
+}
+
+func (g *gdiUI) Run() {
+	var m winMsg
+	for {
+		r := call(pGetMessageW, uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return
+		}
+		if m.Hwnd == 0 && m.Message == wmApp {
+			g.mu.Lock()
+			q := g.queue
+			g.queue = nil
+			g.mu.Unlock()
+			for _, f := range q {
+				f()
+			}
+			continue
+		}
+		call(pTranslateMessage, uintptr(unsafe.Pointer(&m)))
+		call(pDispatchMessageW, uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func (g *gdiUI) Render(mode string, st guard.AgentState) {
+	title, body := g.title, g.body
+	switch mode {
+	case "lock":
+		title = "잠겼어요"
+		lines := []string{}
+		for _, r := range st.Reasons {
+			lines = append(lines, "· "+r.Text)
+		}
+		mgr := st.ManagerName
+		if mgr == "" {
+			mgr = "형"
+		}
+		lines = append(lines, "", "태블릿 스터디메이트에서 인증하거나 "+mgr+"이(가) 풀어 주면 자동으로 풀려요.",
+			"", "(이 PC에 Microsoft Edge WebView2 가 없어서 간단한 화면이에요. 설치하면 엄마 PIN 으로도 풀 수 있어요.)")
+		body = strings.Join(lines, "\n")
+	case "notice":
+		if st.Notice != nil {
+			title, body = st.Notice.Title, st.Notice.Text
+		}
+	}
+	if mode == g.mode && title == g.title && body == g.body {
+		return
+	}
+	g.mode, g.title, g.body = mode, title, body
+	call(pInvalidateRect, uintptr(g.hwnd), 0, 1)
+}
+
+func gdiProc(hwnd, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case wmPaint:
+		if theGdi != nil {
+			theGdi.paint(windows.HWND(hwnd))
+			return 0
+		}
+	case wmEraseBkgnd:
+		return 1
+	case wmClose:
+		return 0
+	case wmSysCommand:
+		if wp&0xFFF0 == scClose || (wp&0xFFF0 == scMinimize && blockMinimize.Load()) {
+			return 0
+		}
+	case wmQueryEndSession:
+		return 1
+	case wmEndSession:
+		if wp != 0 {
+			os.Exit(0)
+		}
+		return 0
+	}
+	return call(pDefWindowProcW, hwnd, msg, wp, lp)
+}
+
+func (g *gdiUI) paint(h windows.HWND) {
+	var ps [72]byte // PAINTSTRUCT
+	hdc := call(pBeginPaint, uintptr(h), uintptr(unsafe.Pointer(&ps[0])))
+	defer call(pEndPaint, uintptr(h), uintptr(unsafe.Pointer(&ps[0])))
+	var rc rect
+	call(pGetClientRect, uintptr(h), uintptr(unsafe.Pointer(&rc)))
+	lock := g.mode == "lock"
+	bg, fg := uintptr(0xF5F0FF), uintptr(0x40231D) // BGR
+	if lock {
+		bg, fg = 0x30120D, 0xFFFFFF
+	}
+	brush := call(pCreateSolidBrush, bg)
+	call(pFillRect, hdc, uintptr(unsafe.Pointer(&rc)), brush)
+	call(pDeleteObject, brush)
+	call(pSetBkMode, hdc, 1) // TRANSPARENT
+	call(pSetTextColor, hdc, fg)
+	const dtCenter, dtWordBreak, dtNoPrefix = 0x1, 0x10, 0x800
+	draw := func(font uintptr, s string, r rect, flags uintptr) {
+		call(pSelectObject, hdc, font)
+		t, _ := windows.UTF16FromString(s)
+		call(pDrawTextW, hdc, uintptr(unsafe.Pointer(&t[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), flags|dtWordBreak|dtNoPrefix)
+	}
+	w, ht := rc.Right-rc.Left, rc.Bottom-rc.Top
+	if lock {
+		pad := w / 8
+		draw(g.fonts[0], g.title, rect{pad, ht / 4, w - pad, ht/4 + ht/8}, dtCenter)
+		draw(g.fonts[1], g.body, rect{pad, ht/4 + ht/8 + 20, w - pad, ht - 40}, dtCenter)
+		return
+	}
+	pad := w / 20
+	draw(g.fonts[2], g.title, rect{pad, ht / 8, w - pad, ht/8 + ht/3}, 0)
+	draw(g.fonts[3], g.body, rect{pad, ht/8 + ht/3, w - pad, ht - ht/10}, 0)
+}

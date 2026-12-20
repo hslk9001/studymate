@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp } from '../state';
+import { useApp, deviceIcon, deviceLabel, isOnline } from '../state';
 import { pairingCode } from '../db';
-import { type Settings, DEFAULT_DISTRACTING_APPS } from '../types';
-import { clampInt, randomId, sha256Hex } from '../util';
+import { type Settings, DEFAULT_DISTRACTING_APPS, DEFAULT_PC_BLOCKED_APPS, DEFAULT_PC_KEYWORDS } from '../types';
+import { agoLabel, clampInt, randomId, sha256Hex } from '../util';
 import { QrImage } from '../components';
 import { testKey } from '../ai';
 
@@ -12,18 +12,24 @@ const MODELS: [string, string][] = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (가장 저렴)'],
 ];
 
-/** GitHub Pages 주소(owner.github.io/repo/)에서 최신 APK 다운로드 주소를 만든다. */
-export function apkUrl(): string {
-  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_APK_URL;
+/** GitHub Pages 주소(owner.github.io/repo/)에서 최신 릴리스 파일 주소를 만든다. */
+// 앱마다 고정된 릴리스(student-app, pc-app)에 최신 파일을 덮어써 올린다 (.github/workflows)
+function releaseAsset(tag: string, file: string, envName: string): string {
+  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env[envName];
   if (env) return env;
   const m = /^([^.]+)\.github\.io$/.exec(location.hostname);
   const repo = location.pathname.split('/').filter(Boolean)[0];
-  if (m && repo) return `https://github.com/${m[1]}/${repo}/releases/latest/download/studymate-student.apk`;
+  if (m && repo) return `https://github.com/${m[1]}/${repo}/releases/download/${tag}/${file}`;
   return '';
 }
+export const apkUrl = () => releaseAsset('student-app', 'studymate-student.apk', 'VITE_APK_URL');
+export const pcUrl = () => releaseAsset('pc-app', 'StudyMatePC.exe', 'VITE_PC_URL');
+
+const lines = (t: string) => t.split('\n');
+const clean = (xs: string[], lower = false) => [...new Set(xs.map((x) => (lower ? x.trim().toLowerCase() : x.trim())).filter(Boolean))];
 
 export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
-  const { db, settings, secrets, reloadSecrets, toast } = useApp();
+  const { db, settings, secrets, reloadSecrets, toast, devices } = useApp();
   const [s, setS] = useState<Settings>(settings);
   const [dirty, setDirty] = useState(false);
   const [key, setKey] = useState('');
@@ -32,6 +38,7 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
   const [showCode, setShowCode] = useState(false);
   const code = pairingCode(db.cfg);
   const apk = apkUrl();
+  const pc = pcUrl();
 
   useEffect(() => {
     if (!dirty) setS(settings);
@@ -54,12 +61,14 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
         distractionLockThreshold: clampInt(s.distractionLockThreshold, 0, 50, 3),
         defaultQuizCount: clampInt(s.defaultQuizCount, 1, 10, 3),
         pinUnlockMinutes: clampInt(s.pinUnlockMinutes, 5, 600, 60),
-        distractingApps: s.distractingApps.map((x) => x.trim()).filter(Boolean),
+        distractingApps: clean(s.distractingApps),
+        pcBlockedApps: clean(s.pcBlockedApps, true).map((x) => (x.endsWith('.exe') ? x : `${x}.exe`)),
+        pcDistractingKeywords: clean(s.pcDistractingKeywords),
         managerUrl: s.managerUrl || location.origin + location.pathname,
       };
       await db.saveSettings(fixed);
       setDirty(false);
-      toast('설정을 저장했어요. 태블릿에 곧 반영돼요.');
+      toast('설정을 저장했어요. 기기에 곧 반영돼요.');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -124,6 +133,69 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
             <p class="muted small">이 코드는 비밀번호와 같아요. 동생 태블릿과 형/엄마 기기에만 쓰세요.</p>
           </div>
         )}
+      </section>
+
+      <section class="card">
+        <h3>💻 동생 윈도우 PC 연결</h3>
+        <ol class="steps">
+          <li>
+            동생 PC에서 <b>관리자 계정</b>(형이나 엄마 계정)으로 로그인한 뒤, 아래 주소에서 <b>StudyMatePC.exe</b>를 받아 실행해요.
+            {pc ? (
+              <div class="row wrap">
+                <pre class="code wrap">{pc}</pre>
+                <button class="btn ghost small" onClick={() => navigator.clipboard.writeText(pc).then(() => toast('주소를 복사했어요'))}>
+                  주소 복사
+                </button>
+              </div>
+            ) : (
+              <div class="muted small">다운로드 주소를 알 수 없어요 (README 「동생 윈도우 PC」 참고)</div>
+            )}
+            <span class="muted small">「Windows의 PC 보호」 창이 뜨면 「추가 정보 → 실행」을 눌러요.</span>
+          </li>
+          <li>
+            설치 창에 <b>연결 코드</b>를 붙여넣고 설치해요. 코드는 아래 버튼으로 복사해서 카톡 등으로 PC에 보내면 편해요.
+            <div>
+              <button class="btn small" onClick={() => navigator.clipboard.writeText(code).then(() => toast('연결 코드를 복사했어요'))}>
+                연결 코드 복사
+              </button>
+            </div>
+          </li>
+          <li>
+            동생 윈도우 계정은 <b>표준 사용자</b>여야 지킴이를 끌 수 없어요. (설정 → 계정 → 가족 및 다른 사용자 → 계정 유형 변경)
+          </li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h3>연결된 기기</h3>
+        {devices.length === 0 && <div class="muted">아직 없어요.</div>}
+        <ul class="device-admin">
+          {devices.map((d) => (
+            <li key={d.id}>
+              <span>
+                {deviceIcon(d)} <b>{deviceLabel(d)}</b> <span class="muted small">{d.model}</span>
+                <br />
+                <span class="muted small">
+                  {isOnline(d) ? '연결됨' : `마지막 연결 ${agoLabel(d.lastSeen)}`} · 앱 {d.appVersion || '?'}
+                </span>
+              </span>
+              <button
+                class="btn ghost small danger-text"
+                onClick={async () => {
+                  if (!confirm(`${deviceLabel(d)} 연결을 끊을까요? 그 기기는 잠금·차단을 멈추고, 다시 쓰려면 새로 연결해야 해요.`)) return;
+                  try {
+                    await db.removeDevice(d.id);
+                    toast('연결을 끊었어요');
+                  } catch (e) {
+                    toast((e as Error).message, 'err');
+                  }
+                }}
+              >
+                연결 끊기
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section class="card">
@@ -231,6 +303,40 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
         <button class="btn ghost small" onClick={() => set({ distractingApps: [...DEFAULT_DISTRACTING_APPS] })}>
           기본 목록으로
         </button>
+
+        <h4>💻 PC 규칙</h4>
+        <label class="toggle">
+          <input type="checkbox" checked={s.pcBlockDuringStudy} onChange={(e) => set({ pcBlockDuringStudy: (e.target as HTMLInputElement).checked })} />
+          공부 시간에 아래 프로그램은 끄고, 아래 말이 제목에 있는 창(사이트)은 내리기
+        </label>
+        <label class="toggle">
+          <input type="checkbox" checked={s.pcFollowTablet} onChange={(e) => set({ pcFollowTablet: (e.target as HTMLInputElement).checked })} />
+          태블릿이 잠기면(인증 안 함·반려·딴짓) PC도 같이 잠그기
+        </label>
+        <p class="muted small">딴짓 시도 횟수 잠금 기준은 위 「딴짓 시도 몇 번이면 잠금」을 같이 써요. PC에서 막힌 횟수는 PC 것만 세요.</p>
+        <div class="grid2">
+          <label>
+            공부 시간에 끌 프로그램 (실행 파일 이름, 한 줄에 하나)
+            <textarea rows={7} value={s.pcBlockedApps.join('\n')} onInput={(e) => set({ pcBlockedApps: lines((e.target as HTMLTextAreaElement).value) })} />
+            <button type="button" class="btn ghost small" onClick={() => set({ pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS] })}>
+              기본 목록으로
+            </button>
+          </label>
+          <label>
+            딴짓으로 볼 창 제목 (사이트 이름 등, 한 줄에 하나)
+            <textarea
+              rows={7}
+              value={s.pcDistractingKeywords.join('\n')}
+              onInput={(e) => set({ pcDistractingKeywords: lines((e.target as HTMLTextAreaElement).value) })}
+            />
+            <button type="button" class="btn ghost small" onClick={() => set({ pcDistractingKeywords: [...DEFAULT_PC_KEYWORDS] })}>
+              기본 목록으로
+            </button>
+          </label>
+        </div>
+        <p class="muted small">
+          유튜브로 인강을 듣는다면 「YouTube」「유튜브」를 빼 주세요. PC 화면의 「최근 창 기록」에서 실제 프로그램 이름(예: steam.exe)을 확인할 수 있어요.
+        </p>
 
         <div class="savebar">
           <span class="muted small">{dirty ? '저장하지 않은 변경이 있어요' : ''}</span>

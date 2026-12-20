@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'preact/hooks';
 import { Db, loadLocalConfig, saveLocalConfig, type LocalConfig } from './db';
-import { Ctx, type Tab, isOnline } from './state';
+import { Ctx, type Tab, isOnline, deviceIcon } from './state';
 import { type Command, type DeviceStatus, type Secrets, type Settings, emptyCommand } from './types';
 import { Setup, FirstSettings } from './pages/Setup';
 import { Dashboard } from './pages/Dashboard';
@@ -22,7 +22,7 @@ export function App() {
   const [settingsExists, setSettingsExists] = useState<boolean | null>(null);
   const [secrets, setSecrets] = useState<Secrets>({ claudeApiKey: '' });
   const [command, setCommand] = useState<Command>(emptyCommand());
-  const [device, setDevice] = useState<DeviceStatus | null>(null);
+  const [devices, setDevices] = useState<DeviceStatus[]>([]);
   const [tab, setTab] = useState<Tab>('today');
   const [focusDate, setFocusDate] = useState<string>(dateKey());
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
@@ -51,7 +51,7 @@ export function App() {
       (e) => setLoadErr(e.message),
     );
     const u2 = db.watchCommand(setCommand);
-    const u3 = db.watchDevice(setDevice);
+    const u3 = db.watchDevices(setDevices);
     const u4 = db.watchSecrets(setSecrets);
     return () => {
       u1();
@@ -116,17 +116,23 @@ export function App() {
     window.scrollTo(0, 0);
   };
 
-  const online = isOnline(device);
-
   return (
-    <Ctx.Provider value={{ db, settings, secrets, command, device, reloadSecrets, toast, go }}>
+    <Ctx.Provider value={{ db, settings, secrets, command, devices, reloadSecrets, toast, go }}>
       <div class="shell">
         <header class="topbar">
           <div class="brand">
             <span class="logo">📘</span> 스터디 매니저
           </div>
-          <div class={`status-pill ${online ? (device?.locked ? 'locked' : 'on') : 'off'}`}>
-            {settings.studentName} 태블릿 · {online ? (device?.locked ? '잠김' : '연결됨') : '연결 안 됨'}
+          <div class="status-pills">
+            {devices.length === 0 && <div class="status-pill off">{settings.studentName} 기기 연결 안 됨</div>}
+            {devices.map((d) => {
+              const on = isOnline(d);
+              return (
+                <div key={d.id} class={`status-pill ${on ? (d.locked ? 'locked' : 'on') : 'off'}`} title={d.name}>
+                  {deviceIcon(d)} {on ? (d.locked ? '잠김' : '사용 중') : '꺼짐'}
+                </div>
+              );
+            })}
           </div>
         </header>
         <main class="content">

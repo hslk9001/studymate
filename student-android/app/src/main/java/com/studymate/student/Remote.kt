@@ -135,6 +135,7 @@ object Remote {
                     "type" to type,
                     "text" to text,
                     "data" to AppJson.encodeToString(data),
+                    "deviceId" to Store.current.deviceId,
                 ),
                 ints = mapOf("at" to now),
                 createdAt = now,

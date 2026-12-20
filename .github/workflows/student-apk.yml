@@ -69,12 +69,14 @@ jobs:
       - name: 릴리스에 올리기
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: student-v${{ env.VERSION_NAME }}
-          name: 동생 앱 ${{ env.VERSION_NAME }}
+          # 늘 같은 릴리스에 덮어쓴다: 형 앱의 다운로드 주소가 바뀌지 않게
+          tag_name: student-app
+          name: 동생 태블릿 앱 (최신)
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          make_latest: false
+          overwrite_files: true
           files: ${{ runner.temp }}/studymate-student.apk
           body: |
-            동생 태블릿에 설치하는 스터디메이트 앱이에요.
+            동생 태블릿에 설치하는 스터디메이트 앱이에요. 지금 버전: ${{ env.VERSION_NAME }}
             태블릿에서 이 주소를 열면 최신 버전을 받을 수 있어요:
-            https://github.com/${{ github.repository }}/releases/latest/download/studymate-student.apk
+            https://github.com/${{ github.repository }}/releases/download/student-app/studymate-student.apk

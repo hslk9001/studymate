@@ -58,7 +58,7 @@ object Flows {
             val settings = fs.getJson<Settings>("config/settings")
                 ?: return@withContext "형 앱에서 첫 설정을 아직 안 끝냈어요."
             val cmd = fs.getJson<Command>("config/command") ?: Command()
-            Store.update { LocalState(pairing = p, settings = settings, command = cmd, lastForgiveRev = cmd.forgiveRev) }
+            Store.update { LocalState(pairing = p, deviceId = Ids.random(16), settings = settings, command = cmd, lastForgiveRev = cmd.forgiveRev) }
             Remote.event("app_started", "동생 태블릿이 연결됐어요 (${Build.MANUFACTURER} ${Build.MODEL}, 안드로이드 ${Build.VERSION.RELEASE})")
             GuardService.start(ctx)
             Sync.kick(ctx, force = true)

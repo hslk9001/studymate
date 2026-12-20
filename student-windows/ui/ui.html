@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>스터디메이트 PC 지킴이</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+  body { user-select: none; -webkit-user-select: none; overflow: hidden; }
+  .hide { display: none !important; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 700; }
+  input, textarea { font: inherit; }
+
+  /* ---------------- 잠금 화면 ---------------- */
+  #lock { position: fixed; inset: 0; background: radial-gradient(1200px 700px at 30% 20%, #26305e, #0d1230 70%); color: #eef1ff;
+          display: grid; grid-template-rows: auto 1fr auto; padding: 4vh 5vw; gap: 3vh; }
+  .lock-top { display: flex; justify-content: space-between; align-items: center; }
+  .brand { font-weight: 800; opacity: .85; }
+  .clock { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .lock-main { display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(300px, 1fr); gap: 4vw; align-content: center; max-width: 1200px; width: 100%; margin: 0 auto; }
+  .lock-title { font-size: 3rem; font-weight: 900; margin: 0 0 8px; }
+  .lock-sub { color: #b8c0e0; margin: 0 0 22px; font-size: 1.1rem; }
+  .reason { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; font-size: 1.15rem; }
+  .reason small { display: block; color: #b8c0e0; margin-top: 4px; font-size: .9rem; }
+  .today { margin-top: 18px; }
+  .today h3 { margin: 0 0 8px; font-size: 1rem; color: #b8c0e0; }
+  .row-item { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .row-item.now { color: #ffd76a; font-weight: 700; }
+  .row-item .t { font-variant-numeric: tabular-nums; width: 112px; color: #b8c0e0; }
+  .row-item.now .t { color: #ffd76a; }
+  .panel { background: rgba(255,255,255,.96); color: #1d2340; border-radius: 22px; padding: 22px; display: grid; gap: 14px; align-content: start; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+  .panel h3 { margin: 0; }
+  .panel p { margin: 0; color: #5b6380; font-size: .95rem; }
+  .panel textarea { width: 100%; border: 1px solid #d6dbea; border-radius: 12px; padding: 10px; resize: none; height: 70px; user-select: text; -webkit-user-select: text; }
+  .btn-primary { background: #3b5bdb; color: #fff; }
+  .btn-soft { background: #eef1fb; color: #2b3a8f; }
+  .btn-danger { background: #e03131; color: #fff; }
+  .msg { font-size: .95rem; font-weight: 700; min-height: 1.2em; }
+  .msg.ok { color: #2b8a3e; } .msg.err { color: #c92a2a; }
+  .pin-dots { display: flex; gap: 10px; justify-content: center; margin: 4px 0; }
+  .pin-dots span { width: 16px; height: 16px; border-radius: 50%; background: #d6dbea; }
+  .pin-dots span.on { background: #3b5bdb; }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .keypad button { background: #f1f3fa; color: #1d2340; font-size: 1.3rem; padding: 12px 0; }
+  .keypad button:active { background: #dfe4f5; }
+  .lock-foot { text-align: center; color: #8b93b8; font-size: .9rem; }
+  .divider { height: 1px; background: #e6e9f3; }
+
+  /* ---------------- 오른쪽 아래 안내 ---------------- */
+  #notice { position: fixed; inset: 0; cursor: pointer; background: #fff; display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 16px 18px;
+            border: 2px solid #3b5bdb; border-radius: 16px; color: #1d2340; }
+  #notice.block { border-color: #e03131; background: #fff5f5; }
+  #notice .ico { font-size: 2.2rem; text-align: center; }
+  #notice b { display: block; font-size: 1.1rem; margin-bottom: 4px; }
+  #notice span { color: #4a5272; font-size: .95rem; }
+
+  /* ---------------- 설치 ---------------- */
+  #setup { position: fixed; inset: 0; background: #f6f7fb; color: #1d2340; overflow: auto; padding: 28px; user-select: text; -webkit-user-select: text; }
+  #setup h1 { margin: 0 0 6px; font-size: 1.6rem; }
+  #setup .muted { color: #6b7489; }
+  .card { background: #fff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 18px; margin-top: 16px; display: grid; gap: 10px; }
+  .card label { display: grid; gap: 6px; font-weight: 700; }
+  .card textarea, .card input { border: 1px solid #d6dbea; border-radius: 10px; padding: 10px; font-weight: 400; width: 100%; }
+  .card textarea { height: 90px; font-family: Consolas, monospace; font-size: .85rem; }
+  .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+  .ok-box { background: #e6f6ea; color: #2b8a3e; border-radius: 12px; padding: 12px; font-weight: 700; }
+  .warn-box { background: #fff4dc; color: #8a5300; border-radius: 12px; padding: 12px; }
+  .err-box { background: #ffe8e8; color: #c92a2a; border-radius: 12px; padding: 12px; font-weight: 700; }
+  .rowb { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<!-- 잠금 화면 -->
+<div id="lock" class="hide">
+  <div class="lock-top">
+    <div class="brand">📘 스터디메이트 · <span id="l-device">PC</span></div>
+    <div class="clock" id="l-clock">--:--</div>
+  </div>
+  <div class="lock-main">
+    <div>
+      <h1 class="lock-title">🔒 잠겼어요</h1>
+      <p class="lock-sub" id="l-sub">할 일을 끝내면 풀려요.</p>
+      <div id="l-reasons"></div>
+      <div class="today" id="l-today-box">
+        <h3>오늘 일과</h3>
+        <div id="l-today"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>🙏 <span id="l-mgr">형</span>에게 부탁하기</h3>
+      <p>왜 풀어 줘야 하는지 적어 보내면 바로 알림이 가요.</p>
+      <textarea id="l-req" maxlength="200" placeholder="예: 수학 인증 사진 태블릿으로 냈어요!"></textarea>
+      <button class="btn-primary" id="l-req-btn">보내기</button>
+      <div class="msg" id="l-req-msg"></div>
+      <div class="divider"></div>
+      <h3>🔑 엄마 PIN</h3>
+      <div class="pin-dots" id="l-dots"></div>
+      <div class="keypad" id="l-pad"></div>
+      <div class="msg" id="l-pin-msg"></div>
+    </div>
+  </div>
+  <div class="lock-foot" id="l-foot">태블릿 스터디메이트에서 인증하거나 형이 풀어 주면 자동으로 풀려요.</div>
+</div>
+
+<!-- 안내 -->
+<div id="notice" class="hide">
+  <div class="ico" id="n-ico">📚</div>
+  <div><b id="n-title"></b><span id="n-text"></span></div>
+</div>
+
+<!-- 설치 -->
+<div id="setup" class="hide">
+  <h1>📘 스터디메이트 PC 지킴이</h1>
+  <div class="muted">동생 PC의 사용 기록을 형 매니저 앱으로 보내고, 공부 시간에 딴짓을 막고, 형이 원격으로 잠글 수 있게 해요.</div>
+
+  <div id="s-installed" class="card hide">
+    <div class="ok-box">✅ 이미 설치돼 있어요 · <span id="s-inst-name"></span></div>
+    <div class="muted small">다시 설치하면 최신 버전으로 바뀌고 연결 정보는 그대로예요. 다른 연결 코드를 넣으면 새로 연결돼요.</div>
+    <div class="rowb"><button class="btn-soft" id="s-reinstall">다시 설치 / 다른 코드로 연결</button><button class="btn-danger" id="s-uninstall">제거</button></div>
+  </div>
+
+  <div id="s-form" class="card">
+    <label>1. 연결 코드
+      <span class="muted" style="font-weight:400">형 아이패드 매니저 → 설정 → 「동생 윈도우 PC 연결」 → 연결 코드 복사. SM1. 으로 시작해요.</span>
+      <textarea id="s-code" spellcheck="false" placeholder="SM1.eyJwIjoi..."></textarea>
+    </label>
+    <div class="rowb"><button class="btn-soft" id="s-paste">📋 붙여넣기</button></div>
+    <label>2. 이 PC 이름 <span class="muted" style="font-weight:400">형 앱에 이 이름으로 보여요</span>
+      <input id="s-name" maxlength="30" />
+    </label>
+    <button class="btn-primary" id="s-install">설치하기</button>
+    <div id="s-msg"></div>
+  </div>
+
+  <div id="s-done" class="card hide">
+    <div class="ok-box">🎉 설치했어요! 형 매니저 앱 「오늘」 화면에 💻 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
+    <b>꼭 해 주세요</b>
+    <ol class="steps">
+      <li><b>동생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (동생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
+      <li>형·엄마 관리자 계정 비밀번호는 동생이 모르게 해 주세요.</li>
+      <li>동생 계정으로 로그인하면 지킴이가 자동으로 켜져요. 따로 실행할 필요 없어요.</li>
+    </ol>
+    <div id="s-warn"></div>
+    <div class="rowb"><button class="btn-primary" id="s-close">닫기</button></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const call = async (name, ...args) => {
+    if (typeof window[name] === 'function') return window[name](...args); // WebView2 바인딩 (Go)
+    if (window.smDev) return window.smDev(name, args); // 개발용 브라우저
+    throw new Error('no binding ' + name);
+  };
+  const two = (n) => String(n).padStart(2, '0');
+  const hm = (ms) => { const d = new Date(ms + 9 * 3600e3); return two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()); };
+  let state = null, clockBase = 0, clockAt = 0, installDone = null;
+
+  // ---------------- 잠금 화면 ----------------
+  let pin = '';
+  const pad = $('l-pad');
+  ['1','2','3','4','5','6','7','8','9','지움','0','확인'].forEach((k) => {
+    const b = document.createElement('button');
+    b.textContent = k;
+    b.onclick = () => key(k);
+    pad.appendChild(b);
+  });
+  function drawDots() {
+    $('l-dots').innerHTML = '';
+    const n = Math.max(4, pin.length);
+    for (let i = 0; i < n; i++) { const s = document.createElement('span'); if (i < pin.length) s.className = 'on'; $('l-dots').appendChild(s); }
+  }
+  async function key(k) {
+    if (k === '지움') pin = pin.slice(0, -1);
+    else if (k === '확인') return submitPin();
+    else if (pin.length < 8) pin += k;
+    drawDots();
+  }
+  async function submitPin() {
+    if (pin.length < 4) return setMsg('l-pin-msg', 'PIN은 4자리 이상이에요', false);
+    try {
+      const r = await call('smPin', pin);
+      setMsg('l-pin-msg', r.message, r.ok);
+    } catch (e) { setMsg('l-pin-msg', '지킴이와 연결이 안 돼요', false); }
+    pin = ''; drawDots();
+  }
+  document.addEventListener('keydown', (e) => {
+    if ($('lock').classList.contains('hide') || document.activeElement === $('l-req')) return;
+    if (/^[0-9]$/.test(e.key)) key(e.key);
+    else if (e.key === 'Backspace') key('지움');
+    else if (e.key === 'Enter') key('확인');
+  });
+  $('l-req-btn').onclick = async () => {
+    try {
+      const r = await call('smUnlockRequest', $('l-req').value);
+      setMsg('l-req-msg', r.message, r.ok);
+      if (r.ok) $('l-req').value = '';
+    } catch (e) { setMsg('l-req-msg', '지킴이와 연결이 안 돼요', false); }
+  };
+  function setMsg(id, text, ok) { const el = $(id); el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+  function renderLock(s) {
+    $('l-device').textContent = s.deviceName || 'PC';
+    $('l-mgr').textContent = s.managerName || '형';
+    $('l-sub').textContent = (s.studentName || '동생') + ', 할 일을 끝내면 풀려요.';
+    const rs = $('l-reasons'); rs.innerHTML = '';
+    for (const r of s.reasons || []) {
+      const d = document.createElement('div'); d.className = 'reason';
+      d.textContent = icon(r.type) + ' ' + r.text;
+      const sm = document.createElement('small');
+      sm.textContent = (r.since ? hm(r.since) + '부터 · ' : '') + hint(r, s);
+      d.appendChild(sm); rs.appendChild(d);
+    }
+    const tb = $('l-today'); tb.innerHTML = '';
+    for (const it of s.items || []) {
+      const row = document.createElement('div'); row.className = 'row-item' + (it.now ? ' now' : '');
+      const t = document.createElement('span'); t.className = 't'; t.textContent = it.start + '~' + it.end;
+      const n = document.createElement('span'); n.textContent = it.title + (it.proof ? ' 📸' : '');
+      row.append(t, n); tb.appendChild(row);
+    }
+    $('l-today-box').classList.toggle('hide', !(s.items || []).length);
+    $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + (s.managerName || '형') + '이(가) 풀어 주면 자동으로 풀려요.'
+                                       : '⚠️ 인터넷이 끊겨 있어요. 연결되면 형 앱과 다시 맞춰요.';
+    if (s.pinBlockedUntil > s.now) setMsg('l-pin-msg', '너무 많이 틀려서 ' + hm(s.pinBlockedUntil) + ' 이후에 넣을 수 있어요', false);
+  }
+  function icon(t) { return { manual: '✋', missing_photo: '📸', rejected: '↩️', escalated: '👀', quiz: '🧠', distraction: '🎮' }[t] || '🔒'; }
+  function hint(r, s) {
+    const m = s.managerName || '형';
+    switch (r.type) {
+      case 'missing_photo': return '태블릿 스터디메이트에서 인증 사진을 찍으면 풀려요';
+      case 'quiz': return '태블릿에서 복습 퀴즈를 풀면 풀려요';
+      case 'rejected': return '다시 하고 태블릿으로 인증해요';
+      case 'escalated': return m + '이(가) 사진을 확인하면 풀려요';
+      default: return m + '이(가) 풀어 주거나 엄마 PIN으로 풀 수 있어요';
+    }
+  }
+  setInterval(() => { if (clockBase) $('l-clock').textContent = hm(clockBase + (Date.now() - clockAt)); }, 1000);
+
+  // ---------------- 안내 ----------------
+  $('notice').onclick = () => call('smHideNotice').catch(() => {});
+  function renderNotice(n) {
+    $('notice').className = n.kind === 'block' ? 'block' : '';
+    $('n-ico').textContent = { start: '📚', soon: '⏳', end: '⏰', block: '⛔' }[n.kind] || '📚';
+    $('n-title').textContent = n.title;
+    $('n-text').textContent = n.text;
+  }
+
+  // ---------------- 설치 ----------------
+  $('s-paste').onclick = async () => {
+    try { $('s-code').value = await navigator.clipboard.readText(); } catch (e) { $('s-code').focus(); document.execCommand('paste'); }
+  };
+  $('s-install').onclick = async () => {
+    const box = $('s-msg');
+    box.className = 'muted'; box.textContent = '연결 확인하고 설치하는 중… (10초쯤)';
+    $('s-install').disabled = true;
+    try {
+      // 설치는 10초쯤 걸려서 Go 쪽이 바로 {pending:true} 를 돌려주고 끝나면 sm.installResult 를 부른다
+      const r = await new Promise((resolve, reject) => {
+        installDone = resolve;
+        call('smInstall', $('s-code').value, $('s-name').value).then((x) => { if (!x || !x.pending) resolve(x); }, reject);
+      });
+      if (!r.ok) { box.className = 'err-box'; box.textContent = r.message; return; }
+      box.textContent = '';
+      $('s-form').classList.add('hide'); $('s-installed').classList.add('hide'); $('s-done').classList.remove('hide');
+      $('s-done-name').textContent = $('s-name').value || 'PC';
+      if (r.message) { $('s-warn').className = 'warn-box'; $('s-warn').textContent = r.message; }
+    } catch (e) { box.className = 'err-box'; box.textContent = '설치 실패: ' + e; }
+    finally { $('s-install').disabled = false; }
+  };
+  $('s-reinstall').onclick = () => { $('s-form').classList.remove('hide'); $('s-code').focus(); };
+  $('s-uninstall').onclick = async () => {
+    if (!confirm('PC 지킴이를 지울까요? 형에게 알림이 가요.')) return;
+    const r = await call('smUninstall');
+    alert(r.message);
+    if (r.ok) call('smClose');
+  };
+  $('s-close').onclick = () => call('smClose');
+
+  // ---------------- Go 쪽에서 부르는 것 ----------------
+  window.sm = {
+    // mode: lock | notice | setup
+    show(mode) {
+      for (const id of ['lock', 'notice', 'setup']) $(id).classList.toggle('hide', id !== mode);
+      document.body.style.background = mode === 'notice' ? '#fff' : '';
+    },
+    render(s) {
+      state = s; clockBase = s.now; clockAt = Date.now();
+      $('l-clock').textContent = hm(s.now);
+      renderLock(s);
+      if (s.notice) renderNotice(s.notice);
+    },
+    installResult(r) { if (installDone) { installDone(r); installDone = null; } },
+    setupInfo(info) {
+      $('s-name').value = info.deviceName || info.computerName || '';
+      if (info.installed) {
+        $('s-installed').classList.remove('hide');
+        $('s-inst-name').textContent = (info.deviceName || 'PC') + (info.paired ? '' : ' (연결 안 됨)');
+        $('s-form').classList.toggle('hide', !!info.paired);
+      }
+      if (info.code) $('s-code').value = info.code;
+    },
+  };
+  drawDots();
+  if (window.smReady) window.smReady(); // 개발용
+  else if (typeof window.smLoaded === 'function') window.smLoaded();
+})();
+</script>
+</body>
+</html>

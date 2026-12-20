@@ -62,6 +62,11 @@ export interface Settings {
   ntfyTopic: string;
   ntfyPhotos: boolean;
   managerUrl: string;
+  // ---- 동생 윈도우 PC ----
+  pcBlockDuringStudy: boolean; // 공부 시간에 게임·딴짓 프로그램/사이트 막기
+  pcBlockedApps: string[]; // 실행 파일 이름 (예: steam.exe) — 공부 시간엔 바로 꺼져요
+  pcDistractingKeywords: string[]; // 창 제목에 이 말이 있으면 딴짓 (예: YouTube) — 창을 내려요
+  pcFollowTablet: boolean; // 태블릿이 (미인증·딴짓 등으로) 잠기면 PC도 같이 잠그기
 }
 
 export interface Secrets {
@@ -75,9 +80,18 @@ export interface Review {
   submissionId: string;
 }
 
+export interface ManualLock {
+  locked: boolean;
+  message: string;
+  at: number;
+}
+
 export interface Command {
   rev: number;
-  manualLock: { locked: boolean; message: string; at: number };
+  manualLock: ManualLock; // 모든 기기
+  deviceLocks: Record<string, ManualLock>; // 기기별 잠금 (key: 기기 id)
+  revoked: string[]; // 연결을 끊은 기기 id
+
   forgiveRev: number;
   reviews: Record<string, Review>; // key: `${date}_${itemId}`
   updatedAt: number;
@@ -91,6 +105,8 @@ export interface LockReason {
   title: string;
   since: number;
   message: string;
+  /** 다른 기기에서 따라온 잠금이면 그 기기 이름 (예: PC가 태블릿 잠금을 따라감) */
+  source?: string;
 }
 
 export interface Protections {
@@ -112,7 +128,50 @@ export interface ItemProgressSummary {
   distractions: number;
 }
 
+export type DeviceKind = 'android' | 'windows';
+
+/** 윈도우 PC 보호 상태 */
+export interface PcProtections {
+  service: boolean; // 지킴이 서비스(관리자 권한으로 도는 부분)
+  agent: boolean; // 화면 쪽 프로그램이 떠 있음 (로그인한 사람이 없으면 false)
+  agentKills: number; // 오늘 화면 쪽 프로그램이 강제로 꺼진 횟수
+  studentIsAdmin: boolean; // 로그인한 계정이 관리자 → 서비스를 끌 수 있음
+  webview: boolean; // 잠금 화면을 띄울 수 있음 (WebView2)
+  userName: string; // 지금 로그인한 윈도우 계정
+}
+
+export interface PcAppUsage {
+  app: string; // 실행 파일 (chrome.exe)
+  label: string; // 보기 좋은 이름 (Chrome)
+  minutes: number;
+}
+
+export interface PcWindowEvent {
+  at: number;
+  app: string;
+  label: string;
+  title: string;
+  blocked?: boolean; // 딴짓으로 막힘
+}
+
+export interface PcActivity {
+  date: string;
+  current: PcWindowEvent | null; // 지금 맨 앞 창
+  idleSec: number; // 마지막 키보드/마우스 입력 후 지난 시간
+  apps: PcAppUsage[]; // 오늘 사용 시간 많은 순
+  recent: PcWindowEvent[]; // 최근 창 바뀐 기록 (새 것 먼저)
+}
+
+export interface PcInfo {
+  protections: PcProtections;
+  activity: PcActivity;
+}
+
 export interface DeviceStatus {
+  id: string;
+  kind: DeviceKind;
+  name: string; // 기기 이름 (예: Galaxy Tab S9, 동생-PC)
+  model: string;
   lastSeen: number;
   appVersion: string;
   battery: number;
@@ -121,7 +180,8 @@ export interface DeviceStatus {
   lockReasons: LockReason[];
   pinOverrideUntil: number;
   currentItemId: string;
-  protections: Protections;
+  protections?: Protections; // 안드로이드
+  pc?: PcInfo; // 윈도우
   today: { date: string; items: Record<string, ItemProgressSummary> };
   lastCommandRev: number;
   foregroundApp: string;
@@ -184,6 +244,7 @@ export interface AppEvent {
   type: string; // lock | unlock | pin_unlock | distraction | tamper | unlock_request | schedule_submitted | protection | app_started | missed
   text: string;
   data: Record<string, unknown>;
+  deviceId?: string;
 }
 
 export const DEFAULT_DISTRACTING_APPS = [
@@ -209,6 +270,49 @@ export const DEFAULT_DISTRACTING_APPS = [
   'com.riotgames.league.wildrift',
 ];
 
+export const DEFAULT_PC_BLOCKED_APPS = [
+  'steam.exe',
+  'epicgameslauncher.exe',
+  'riotclientservices.exe',
+  'leagueclient.exe',
+  'league of legends.exe',
+  'valorant.exe',
+  'valorant-win64-shipping.exe',
+  'battle.net.exe',
+  'overwatch.exe',
+  'robloxplayerbeta.exe',
+  'minecraftlauncher.exe',
+  'minecraft.windows.exe',
+  'tslgame.exe', // 배틀그라운드
+  'fortniteclient-win64-shipping.exe',
+  'maplestory.exe',
+  'lostark.exe',
+  'discord.exe',
+];
+
+/** 창 제목(브라우저는 사이트 제목)에 들어 있으면 딴짓으로 보는 말. 대소문자 무시 */
+export const DEFAULT_PC_KEYWORDS = [
+  'YouTube',
+  '유튜브',
+  'Netflix',
+  '넷플릭스',
+  'Twitch',
+  '치지직',
+  'CHZZK',
+  'SOOP',
+  '아프리카TV',
+  'Instagram',
+  '인스타그램',
+  'TikTok',
+  '틱톡',
+  '웹툰',
+  'Webtoon',
+  'Discord',
+  'Roblox',
+  '디시인사이드',
+  'Facebook',
+];
+
 export function defaultSettings(): Settings {
   return {
     studentName: '동생',
@@ -232,6 +336,10 @@ export function defaultSettings(): Settings {
     ntfyTopic: '',
     ntfyPhotos: true,
     managerUrl: '',
+    pcBlockDuringStudy: true,
+    pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS],
+    pcDistractingKeywords: [...DEFAULT_PC_KEYWORDS],
+    pcFollowTablet: true,
   };
 }
 
@@ -239,6 +347,8 @@ export function emptyCommand(): Command {
   return {
     rev: 0,
     manualLock: { locked: false, message: '', at: 0 },
+    deviceLocks: {},
+    revoked: [],
     forgiveRev: 0,
     reviews: {},
     updatedAt: 0,

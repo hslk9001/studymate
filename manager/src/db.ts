@@ -13,6 +13,7 @@ import {
   type Firestore,
   type DocumentReference,
   getDocs,
+  deleteDoc,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
 import {
@@ -38,6 +39,14 @@ export interface LocalConfig {
 }
 
 const LS_KEY = 'studymate.config.v1';
+
+/** 다른 기기(Go, Kotlin)가 쓴 문서에는 빈 목록이 null 로 들어 있을 수 있다 */
+function normCommand(c: Partial<Command> | null): Command {
+  const d = emptyCommand();
+  const out = { ...d } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(c ?? {})) if (v !== null && v !== undefined) out[k] = v;
+  return out as unknown as Command;
+}
 
 export function loadLocalConfig(): LocalConfig | null {
   const c = safeJson<LocalConfig | null>(localStorage.getItem(LS_KEY), null);
@@ -138,13 +147,13 @@ export class Db {
 
   // ---- 명령 (잠금/해제/검토 결과). rev 가 올라가면 태블릿이 모든 걸 다시 받아간다 ----
   watchCommand(cb: (c: Command) => void) {
-    return this.watchJson<Command>('config/command', emptyCommand(), (c) => cb({ ...emptyCommand(), ...c }));
+    return this.watchJson<Command>('config/command', emptyCommand(), (c) => cb(normCommand(c)));
   }
   async bump(mutate: (c: Command) => Command | void) {
     const ref = this.ref('config/command');
     await runTransaction(this.fs, async (tx) => {
       const snap = await tx.get(ref);
-      const cur: Command = { ...emptyCommand(), ...(snap.exists() ? safeJson<Command>(snap.get('data'), emptyCommand()) : {}) };
+      const cur = normCommand(snap.exists() ? safeJson<Command>(snap.get('data'), emptyCommand()) : emptyCommand());
       const draft = structuredClone(cur);
       const next = mutate(draft) ?? draft;
       next.rev = cur.rev + 1;
@@ -160,16 +169,41 @@ export class Db {
       c.manualLock = { locked, message, at: Date.now() };
     });
   }
+  /** 기기 하나만 잠그거나 푼다. */
+  async setDeviceLock(deviceId: string, locked: boolean, message: string) {
+    await this.bump((c) => {
+      c.deviceLocks = { ...c.deviceLocks, [deviceId]: { locked, message, at: Date.now() } };
+    });
+  }
   async forgiveAll() {
     await this.bump((c) => {
       c.forgiveRev += 1;
       c.manualLock = { locked: false, message: '', at: Date.now() };
+      c.deviceLocks = {};
     });
   }
 
-  // ---- 기기 상태 (태블릿이 씀) ----
-  watchDevice(cb: (d: DeviceStatus | null) => void) {
-    return this.watchJson<DeviceStatus | null>('config/device', null, (d) => cb(d));
+  // ---- 기기 상태 (기기마다 devices/{id} 에 씀) ----
+  watchDevices(cb: (list: DeviceStatus[]) => void) {
+    return onSnapshot(collection(this.fs, `${this.base()}/devices`), (snap) => {
+      const list: DeviceStatus[] = [];
+      for (const d of snap.docs) {
+        const v = safeJson<DeviceStatus | null>(d.get('data'), null);
+        if (v) list.push({ ...v, id: v.id || d.id, kind: v.kind || 'android', name: v.name || '' });
+      }
+      // 태블릿 먼저, 그다음 PC. 같은 종류는 이름순
+      list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
+      cb(list);
+    });
+  }
+  /** 기기 연결 끊기: 그 기기는 다음 동기화 때 스스로 연결을 지운다. */
+  async removeDevice(deviceId: string) {
+    await this.bump((c) => {
+      c.revoked = [...new Set([...(c.revoked ?? []), deviceId])].slice(-50);
+      const { [deviceId]: _removed, ...rest } = c.deviceLocks;
+      c.deviceLocks = rest;
+    });
+    await deleteDoc(doc(this.fs, `${this.base()}/devices/${deviceId}`));
   }
 
   // ---- 일과표 ----
@@ -251,6 +285,7 @@ export class Db {
         at: Number(d.get('at') ?? 0),
         type: d.get('type') ?? '',
         text: d.get('text') ?? '',
+        deviceId: d.get('deviceId') ?? undefined,
         data: safeJson<Record<string, unknown>>(d.get('data'), {}),
       }));
       list.sort((a, b) => b.at - a.at);

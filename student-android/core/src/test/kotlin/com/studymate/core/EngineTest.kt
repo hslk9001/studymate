@@ -149,6 +149,21 @@ class EngineTest {
     }
 
     @Test
+    fun deviceLockOnlyLocksThatDevice() {
+        val cmd = Command(deviceLocks = mapOf("tab1" to ManualLock(true, "태블릿만", t(9, 0)), "pc1" to ManualLock(false)))
+        val mine = Engine.run(input(t(9, 10), command = cmd).copy(deviceId = "tab1"))
+        assertEquals("manual", mine.lockReasons.first().type)
+        assertEquals("태블릿만", mine.lockReasons.first().message)
+        val other = Engine.run(input(t(9, 10), command = cmd).copy(deviceId = "tab2"))
+        assertTrue(other.lockReasons.none { it.type == "manual" })
+        // 아이디가 없으면 기기별 잠금은 무시
+        assertTrue(Engine.run(input(t(9, 10), command = cmd)).lockReasons.none { it.type == "manual" })
+        // 모든 기기 잠금은 아이디와 상관없이
+        val all = Engine.run(input(t(9, 10), command = Command(manualLock = ManualLock(true, "전부"))).copy(deviceId = "tab2"))
+        assertEquals("전부", all.lockReasons.first().message)
+    }
+
+    @Test
     fun distractionLockAndForgive() {
         var p = ItemProgress(date = date, itemId = "m")
         p = Engine.recordDistraction(p, t(9, 10))!!

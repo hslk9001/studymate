@@ -24,6 +24,8 @@ data class HashRec(val hash: String, val date: String, val itemId: String, val t
 @Serializable
 data class LocalState(
     val pairing: Pairing? = null,
+    /** 이 태블릿의 id (형 앱에서 기기를 구분). 연결할 때 만든다 */
+    val deviceId: String = "",
     val setupDone: Boolean = false,
     // ---- 서버에서 받아 둔 것 (오프라인이어도 이걸로 동작) ----
     val settings: Settings = Settings(),

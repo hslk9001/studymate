@@ -28,6 +28,8 @@ object Engine {
         val progress: Map<String, ItemProgress>,
         val pinOverrideUntil: Long,
         val previousReasons: List<LockReason> = emptyList(),
+        /** 이 기기 id. command.deviceLocks 에서 이 기기 잠금을 찾는다 */
+        val deviceId: String = "",
     )
 
     data class Output(
@@ -212,8 +214,10 @@ object Engine {
             progress[key] = p
         }
 
-        if (inp.command.manualLock.locked) {
-            reasons.add(0, LockReason("manual", message = inp.command.manualLock.message))
+        val mine = inp.command.deviceLocks[inp.deviceId]?.takeIf { inp.deviceId.isNotBlank() && it.locked }
+        val manual = inp.command.manualLock.takeIf { it.locked } ?: mine
+        if (manual != null) {
+            reasons.add(0, LockReason("manual", message = manual.message))
         }
 
         val finalReasons = if (pinOverride) emptyList() else reasons.map { r ->

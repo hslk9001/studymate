@@ -1,0 +1,220 @@
+// Package model 은 형 매니저(manager/src/types.ts), 태블릿(core/Model.kt)과 같은 모양의 데이터다.
+// Firestore 문서의 data 필드(JSON 문자열)에 들어간다. 모르는 필드는 무시하고, 없는 필드는 기본값을 쓴다.
+package model
+
+import (
+	"encoding/json"
+	"regexp"
+	"strconv"
+)
+
+type ScheduleItem struct {
+	ID           string `json:"id"`
+	Start        string `json:"start"`
+	End          string `json:"end"`
+	Title        string `json:"title"`
+	Subject      string `json:"subject"`
+	Detail       string `json:"detail"`
+	Kind         string `json:"kind"` // study | rest | meal | other | quiz
+	RequirePhoto bool   `json:"requirePhoto"`
+}
+
+func (i ScheduleItem) StartMin() int { return ParseHM(i.Start) }
+func (i ScheduleItem) EndMin() int   { return ParseHM(i.End) }
+
+// IsStudy: PC에서 딴짓을 막는 시간 (공부, 퀴즈)
+func (i ScheduleItem) IsStudy() bool { return i.Kind == "study" || i.Kind == "quiz" }
+
+// NeedsProof: 끝나고 태블릿으로 인증해야 하는 일정
+func (i ScheduleItem) NeedsProof() bool {
+	return (i.RequirePhoto && i.Kind != "quiz") || i.Kind == "quiz"
+}
+
+type Schedule struct {
+	Date  string         `json:"date"`
+	Items []ScheduleItem `json:"items"`
+	Note  string         `json:"note"`
+}
+
+type Settings struct {
+	StudentName              string   `json:"studentName"`
+	ManagerName              string   `json:"managerName"`
+	RemindBeforeEndMin       int      `json:"remindBeforeEndMin"`
+	DistractionLockThreshold int      `json:"distractionLockThreshold"`
+	PinSalt                  string   `json:"pinSalt"`
+	PinHash                  string   `json:"pinHash"`
+	PinUnlockMinutes         int      `json:"pinUnlockMinutes"`
+	NtfyServer               string   `json:"ntfyServer"`
+	NtfyTopic                string   `json:"ntfyTopic"`
+	ManagerURL               string   `json:"managerUrl"`
+	PcBlockDuringStudy       bool     `json:"pcBlockDuringStudy"`
+	PcBlockedApps            []string `json:"pcBlockedApps"`
+	PcDistractingKeywords    []string `json:"pcDistractingKeywords"`
+	PcFollowTablet           bool     `json:"pcFollowTablet"`
+}
+
+// DefaultSettings 는 manager 의 defaultSettings() 와 같은 기본값 (PC에 필요한 것만).
+func DefaultSettings() Settings {
+	return Settings{
+		StudentName:              "동생",
+		ManagerName:              "형",
+		RemindBeforeEndMin:       5,
+		DistractionLockThreshold: 3,
+		PinUnlockMinutes:         60,
+		NtfyServer:               "https://ntfy.sh",
+		PcBlockDuringStudy:       true,
+		PcBlockedApps:            append([]string(nil), DefaultBlockedApps...),
+		PcDistractingKeywords:    append([]string(nil), DefaultKeywords...),
+		PcFollowTablet:           true,
+	}
+}
+
+// ParseSettings 는 없는 필드를 기본값으로 채운다 (예전 매니저가 저장한 설정도 읽을 수 있게).
+// json.Unmarshal 은 JSON에 없는 필드를 건드리지 않으므로 기본값 위에 덮어쓰면 된다.
+func ParseSettings(data string) (Settings, error) {
+	s := DefaultSettings()
+	if err := json.Unmarshal([]byte(data), &s); err != nil {
+		return DefaultSettings(), err
+	}
+	if s.PinUnlockMinutes <= 0 {
+		s.PinUnlockMinutes = 60
+	}
+	return s, nil
+}
+
+var DefaultBlockedApps = []string{
+	"steam.exe", "epicgameslauncher.exe", "riotclientservices.exe", "leagueclient.exe", "league of legends.exe",
+	"valorant.exe", "valorant-win64-shipping.exe", "battle.net.exe", "overwatch.exe", "robloxplayerbeta.exe",
+	"minecraftlauncher.exe", "minecraft.windows.exe", "tslgame.exe", "fortniteclient-win64-shipping.exe",
+	"maplestory.exe", "lostark.exe", "discord.exe",
+}
+
+var DefaultKeywords = []string{
+	"YouTube", "유튜브", "Netflix", "넷플릭스", "Twitch", "치지직", "CHZZK", "SOOP", "아프리카TV", "Instagram",
+	"인스타그램", "TikTok", "틱톡", "웹툰", "Webtoon", "Discord", "Roblox", "디시인사이드", "Facebook",
+}
+
+type Review struct {
+	Status  string `json:"status"` // approved | rejected | exempt
+	Comment string `json:"comment"`
+	At      int64  `json:"at"`
+}
+
+type ManualLock struct {
+	Locked  bool   `json:"locked"`
+	Message string `json:"message"`
+	At      int64  `json:"at"`
+}
+
+type Command struct {
+	Rev         int64                 `json:"rev"`
+	ManualLock  ManualLock            `json:"manualLock"`
+	DeviceLocks map[string]ManualLock `json:"deviceLocks"`
+	Revoked     []string              `json:"revoked"`
+	ForgiveRev  int64                 `json:"forgiveRev"`
+	Reviews     map[string]Review     `json:"reviews"`
+	UpdatedAt   int64                 `json:"updatedAt"`
+}
+
+func (c Command) IsRevoked(id string) bool {
+	for _, r := range c.Revoked {
+		if r == id {
+			return true
+		}
+	}
+	return false
+}
+
+type LockReason struct {
+	Type    string `json:"type"` // manual | missing_photo | rejected | escalated | quiz | distraction
+	ItemID  string `json:"itemId"`
+	Title   string `json:"title"`
+	Since   int64  `json:"since"`
+	Message string `json:"message"`
+	Source  string `json:"source,omitempty"`
+}
+
+type ItemProgressSummary struct {
+	State        string `json:"state"`
+	Attempts     int    `json:"attempts"`
+	LastVerdict  string `json:"lastVerdict"`
+	Distractions int    `json:"distractions"`
+}
+
+type TodaySummary struct {
+	Date  string                         `json:"date"`
+	Items map[string]ItemProgressSummary `json:"items"`
+}
+
+type PcProtections struct {
+	Service        bool   `json:"service"`
+	Agent          bool   `json:"agent"`
+	AgentKills     int    `json:"agentKills"`
+	StudentIsAdmin bool   `json:"studentIsAdmin"`
+	Webview        bool   `json:"webview"`
+	UserName       string `json:"userName"`
+}
+
+type PcAppUsage struct {
+	App     string  `json:"app"`
+	Label   string  `json:"label"`
+	Minutes float64 `json:"minutes"`
+}
+
+type PcWindowEvent struct {
+	At      int64  `json:"at"`
+	App     string `json:"app"`
+	Label   string `json:"label"`
+	Title   string `json:"title"`
+	Blocked bool   `json:"blocked,omitempty"`
+}
+
+type PcActivity struct {
+	Date    string          `json:"date"`
+	Current *PcWindowEvent  `json:"current"`
+	IdleSec int             `json:"idleSec"`
+	Apps    []PcAppUsage    `json:"apps"`
+	Recent  []PcWindowEvent `json:"recent"`
+}
+
+type PcInfo struct {
+	Protections PcProtections `json:"protections"`
+	Activity    PcActivity    `json:"activity"`
+}
+
+// DeviceStatus: devices/{id} 문서. 태블릿 것은 Protections, PC 것은 Pc 를 채운다.
+type DeviceStatus struct {
+	ID               string       `json:"id"`
+	Kind             string       `json:"kind"`
+	Name             string       `json:"name"`
+	Model            string       `json:"model"`
+	LastSeen         int64        `json:"lastSeen"`
+	AppVersion       string       `json:"appVersion"`
+	Battery          int          `json:"battery"`
+	Charging         bool         `json:"charging"`
+	Locked           bool         `json:"locked"`
+	LockReasons      []LockReason `json:"lockReasons"`
+	PinOverrideUntil int64        `json:"pinOverrideUntil"`
+	CurrentItemID    string       `json:"currentItemId"`
+	Today            TodaySummary `json:"today"`
+	LastCommandRev   int64        `json:"lastCommandRev"`
+	ForegroundApp    string       `json:"foregroundApp"`
+	ClockSkewSec     int64        `json:"clockSkewSec"`
+	Pc               *PcInfo      `json:"pc,omitempty"`
+}
+
+var hmRe = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*$`)
+
+// ParseHM "HH:MM" → 분. 형식이 틀리면 -1
+func ParseHM(v string) int {
+	m := hmRe.FindStringSubmatch(v)
+	if m == nil {
+		return -1
+	}
+	h, _ := strconv.Atoi(m[1])
+	mi, _ := strconv.Atoi(m[2])
+	if h > 24 || mi > 59 {
+		return -1
+	}
+	return h*60 + mi
+}

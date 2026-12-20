@@ -1,0 +1,369 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// x/sys 에 없는 윈도우 함수들
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+
+	pGetWindowTextW                = user32.NewProc("GetWindowTextW")
+	pGetWindowTextLengthW          = user32.NewProc("GetWindowTextLengthW")
+	pIsIconic                      = user32.NewProc("IsIconic")
+	pShowWindow                    = user32.NewProc("ShowWindow")
+	pShowWindowAsync               = user32.NewProc("ShowWindowAsync")
+	pGetWindowLongPtrW             = user32.NewProc("GetWindowLongPtrW")
+	pSetWindowLongPtrW             = user32.NewProc("SetWindowLongPtrW")
+	pSetWindowPos                  = user32.NewProc("SetWindowPos")
+	pGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
+	pGetLastInputInfo              = user32.NewProc("GetLastInputInfo")
+	pSetForegroundWindow           = user32.NewProc("SetForegroundWindow")
+	pBringWindowToTop              = user32.NewProc("BringWindowToTop")
+	pAttachThreadInput             = user32.NewProc("AttachThreadInput")
+	pGetWindow                     = user32.NewProc("GetWindow")
+	pCallWindowProcW               = user32.NewProc("CallWindowProcW")
+	pDefWindowProcW                = user32.NewProc("DefWindowProcW")
+	pSystemParametersInfoW         = user32.NewProc("SystemParametersInfoW")
+	pGetDpiForWindow               = user32.NewProc("GetDpiForWindow")
+	pSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+	pOpenClipboard                 = user32.NewProc("OpenClipboard")
+	pCloseClipboard                = user32.NewProc("CloseClipboard")
+	pGetClipboardData              = user32.NewProc("GetClipboardData")
+	pRegisterClassExW              = user32.NewProc("RegisterClassExW")
+	pCreateWindowExW               = user32.NewProc("CreateWindowExW")
+	pGetMessageW                   = user32.NewProc("GetMessageW")
+	pTranslateMessage              = user32.NewProc("TranslateMessage")
+	pDispatchMessageW              = user32.NewProc("DispatchMessageW")
+	pPostThreadMessageW            = user32.NewProc("PostThreadMessageW")
+	pBeginPaint                    = user32.NewProc("BeginPaint")
+	pEndPaint                      = user32.NewProc("EndPaint")
+	pFillRect                      = user32.NewProc("FillRect")
+	pDrawTextW                     = user32.NewProc("DrawTextW")
+	pGetClientRect                 = user32.NewProc("GetClientRect")
+	pInvalidateRect                = user32.NewProc("InvalidateRect")
+	pLoadCursorW                   = user32.NewProc("LoadCursorW")
+	pPostMessageW                  = user32.NewProc("PostMessageW")
+
+	pGlobalLock           = kernel32.NewProc("GlobalLock")
+	pGlobalUnlock         = kernel32.NewProc("GlobalUnlock")
+	pGetSystemPowerStatus = kernel32.NewProc("GetSystemPowerStatus")
+	pGetTickCount         = kernel32.NewProc("GetTickCount")
+	pAttachConsole        = kernel32.NewProc("AttachConsole")
+
+	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
+	pCreateFontW      = gdi32.NewProc("CreateFontW")
+	pSelectObject     = gdi32.NewProc("SelectObject")
+	pSetTextColor     = gdi32.NewProc("SetTextColor")
+	pSetBkMode        = gdi32.NewProc("SetBkMode")
+	pDeleteObject     = gdi32.NewProc("DeleteObject")
+)
+
+const (
+	gwlStyle    = ^uintptr(15) // -16
+	gwlExStyle  = ^uintptr(19) // -20
+	gwlpWndProc = ^uintptr(3)  // -4
+
+	wsPopup            = 0x80000000
+	wsVisible          = 0x10000000
+	wsOverlappedWindow = 0x00CF0000
+	wsExTopmost        = 0x00000008
+	wsExToolWindow     = 0x00000080
+	wsExNoActivate     = 0x08000000
+	wsExAppWindow      = 0x00040000
+
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
+	swpNoActivate   = 0x0010
+	swpFrameChanged = 0x0020
+	swpShowWindow   = 0x0040
+
+	swHide         = 0
+	swShowNormal   = 1
+	swMinimize     = 6
+	swShowNoActive = 4
+	swShow         = 5
+
+	smXVirtual  = 76
+	smYVirtual  = 77
+	smCXVirtual = 78
+	smCYVirtual = 79
+
+	spiGetWorkArea = 0x0030
+
+	wmClose           = 0x0010
+	wmQueryEndSession = 0x0011
+	wmEndSession      = 0x0016
+	wmPaint           = 0x000F
+	wmEraseBkgnd      = 0x0014
+	wmSysCommand      = 0x0112
+	wmDestroy         = 0x0002
+	wmApp             = 0x8000
+	scClose           = 0xF060
+	scMinimize        = 0xF020
+
+	gwOwner       = 4
+	cfUnicodeText = 13
+)
+
+var hwndTopmost = ^uintptr(0) // HWND_TOPMOST = -1
+
+type rect struct{ Left, Top, Right, Bottom int32 }
+
+func call(p *windows.LazyProc, a ...uintptr) uintptr {
+	r, _, _ := p.Call(a...)
+	return r
+}
+
+func windowText(h windows.HWND) string {
+	n := call(pGetWindowTextLengthW, uintptr(h))
+	if n == 0 {
+		return ""
+	}
+	if n > 512 {
+		n = 512
+	}
+	buf := make([]uint16, n+1)
+	call(pGetWindowTextW, uintptr(h), uintptr(unsafe.Pointer(&buf[0])), n+1)
+	return windows.UTF16ToString(buf)
+}
+
+func className(h windows.HWND) string {
+	buf := make([]uint16, 128)
+	n, _ := windows.GetClassName(h, &buf[0], int32(len(buf)))
+	return windows.UTF16ToString(buf[:n])
+}
+
+func windowPid(h windows.HWND) uint32 {
+	var pid uint32
+	_, _ = windows.GetWindowThreadProcessId(h, &pid)
+	return pid
+}
+
+// exeOfPid: 실행 파일 이름 (소문자, 경로 없이)
+func exeOfPid(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return ""
+	}
+	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+}
+
+func isIconic(h windows.HWND) bool { return call(pIsIconic, uintptr(h)) != 0 }
+
+func isCloaked(h windows.HWND) bool {
+	var v uint32
+	if windows.DwmGetWindowAttribute(h, windows.DWMWA_CLOAKED, unsafe.Pointer(&v), 4) != nil {
+		return false
+	}
+	return v != 0
+}
+
+func getLong(h windows.HWND, idx uintptr) uintptr { return call(pGetWindowLongPtrW, uintptr(h), idx) }
+func setLong(h windows.HWND, idx, v uintptr) uintptr {
+	return call(pSetWindowLongPtrW, uintptr(h), idx, v)
+}
+
+// idleSeconds: 마지막으로 키보드/마우스를 만진 뒤 지난 초
+func idleSeconds() int {
+	var lii struct{ Size, Time uint32 }
+	lii.Size = 8
+	if call(pGetLastInputInfo, uintptr(unsafe.Pointer(&lii))) == 0 {
+		return 0
+	}
+	now := uint32(call(pGetTickCount))
+	return int((now - lii.Time) / 1000)
+}
+
+func workArea() rect {
+	var r rect
+	call(pSystemParametersInfoW, spiGetWorkArea, 0, uintptr(unsafe.Pointer(&r)), 0)
+	return r
+}
+
+func virtualScreen() rect {
+	x := int32(call(pGetSystemMetrics, smXVirtual))
+	y := int32(call(pGetSystemMetrics, smYVirtual))
+	w := int32(call(pGetSystemMetrics, smCXVirtual))
+	h := int32(call(pGetSystemMetrics, smCYVirtual))
+	return rect{x, y, x + w, y + h}
+}
+
+func dpiScale(h windows.HWND) float64 {
+	if pGetDpiForWindow.Find() != nil {
+		return 1
+	}
+	d := call(pGetDpiForWindow, uintptr(h))
+	if d == 0 {
+		return 1
+	}
+	return float64(d) / 96
+}
+
+func setDpiAware() {
+	if pSetProcessDpiAwarenessContext.Find() == nil {
+		call(pSetProcessDpiAwarenessContext, ^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+	}
+}
+
+// battery: 배터리가 없으면 -1
+func battery() (int, bool) {
+	var s struct {
+		ACLine, Flag, Percent, SaverOn byte
+		LifeTime, FullLifeTime         uint32
+	}
+	if call(pGetSystemPowerStatus, uintptr(unsafe.Pointer(&s))) == 0 || s.Flag == 128 || s.Percent == 255 {
+		return -1, false
+	}
+	return int(s.Percent), s.ACLine == 1
+}
+
+// osName: "Windows 11 Home 24H2 (26100)"
+func osName() string {
+	v := windows.RtlGetVersion()
+	name := "Windows 10"
+	if v.MajorVersion == 10 && v.BuildNumber >= 22000 {
+		name = "Windows 11"
+	} else if v.MajorVersion != 10 {
+		name = fmt.Sprintf("Windows %d.%d", v.MajorVersion, v.MinorVersion)
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE); err == nil {
+		defer k.Close()
+		if ed, _, err := k.GetStringValue("EditionID"); err == nil {
+			switch {
+			case strings.HasPrefix(ed, "Core"):
+				name += " Home"
+			case strings.HasPrefix(ed, "Professional"):
+				name += " Pro"
+			case strings.HasPrefix(ed, "Education"):
+				name += " Education"
+			case ed != "":
+				name += " " + ed
+			}
+		}
+		if dv, _, err := k.GetStringValue("DisplayVersion"); err == nil && dv != "" {
+			name += " " + dv
+		}
+	}
+	return fmt.Sprintf("%s (%d)", name, v.BuildNumber)
+}
+
+func clipboardText() string {
+	if call(pOpenClipboard, 0) == 0 {
+		return ""
+	}
+	defer call(pCloseClipboard)
+	h := call(pGetClipboardData, cfUnicodeText)
+	if h == 0 {
+		return ""
+	}
+	p := call(pGlobalLock, h)
+	if p == 0 {
+		return ""
+	}
+	defer call(pGlobalUnlock, h)
+	// 윈도우가 준 메모리 주소 (Go 가 관리하는 메모리가 아니다)
+	return windows.UTF16PtrToString(*(**uint16)(unsafe.Pointer(&p)))
+}
+
+const (
+	mbOK            = 0x0
+	mbOKCancel      = 0x1
+	mbYesNo         = 0x4
+	mbIconError     = 0x10
+	mbIconQuestion  = 0x20
+	mbIconWarning   = 0x30
+	mbIconInfo      = 0x40
+	mbTopmost       = 0x40000
+	mbSetForeground = 0x10000
+	idOK            = 1
+	idYes           = 6
+)
+
+func msgBox(text string, flags uint32) int32 {
+	t, _ := windows.UTF16PtrFromString(text)
+	c, _ := windows.UTF16PtrFromString(serviceDisplay)
+	r, _ := windows.MessageBox(0, t, c, flags|mbTopmost|mbSetForeground)
+	return r
+}
+
+// attachConsole: 명령 프롬프트에서 selftest/version 을 부르면 그 창에 글을 쓴다 (출력을 파일로 돌렸으면 그대로 둔다)
+func attachConsole() {
+	if h, err := windows.GetStdHandle(windows.STD_OUTPUT_HANDLE); err == nil && h != 0 && h != windows.InvalidHandle {
+		if t, err := windows.GetFileType(h); err == nil && t != windows.FILE_TYPE_UNKNOWN {
+			return
+		}
+	}
+	if call(pAttachConsole, ^uintptr(0)) == 0 { // ATTACH_PARENT_PROCESS
+		return
+	}
+	if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
+		os.Stdout = f
+		os.Stderr = f
+	}
+}
+
+func isElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+// runElevated: 관리자 권한으로 나를 다시 켠다 (UAC 창). 거절하면 에러.
+func runElevated(args string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	verb, _ := windows.UTF16PtrFromString("runas")
+	file, _ := windows.UTF16PtrFromString(exe)
+	a, _ := windows.UTF16PtrFromString(args)
+	dir, _ := windows.UTF16PtrFromString(filepath.Dir(exe))
+	return windows.ShellExecute(0, verb, file, a, dir, swShowNormal)
+}
+
+// isCancelled: UAC 창에서 「아니요」를 눌렀다
+func isCancelled(err error) bool { return errors.Is(err, windows.ERROR_CANCELLED) }
+
+func dataDir() string {
+	pd := os.Getenv("ProgramData")
+	if pd == "" {
+		pd = `C:\ProgramData`
+	}
+	return filepath.Join(pd, "StudyMate")
+}
+
+func installDir() string {
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0); err == nil && p != "" {
+		return filepath.Join(p, "StudyMate")
+	}
+	return `C:\Program Files\StudyMate`
+}
+
+func userDataDir() string {
+	la := os.Getenv("LOCALAPPDATA")
+	if la == "" {
+		la = os.TempDir()
+	}
+	return filepath.Join(la, "StudyMate")
+}
+
+func hideConsoleAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+}

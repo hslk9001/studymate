@@ -103,7 +103,12 @@ data class ManualLock(val locked: Boolean = false, val message: String = "", val
 @Serializable
 data class Command(
     val rev: Long = 0,
+    /** 모든 기기 잠금 */
     val manualLock: ManualLock = ManualLock(),
+    /** 기기별 잠금 (key: 기기 id) */
+    val deviceLocks: Map<String, ManualLock> = emptyMap(),
+    /** 형이 연결을 끊은 기기 id */
+    val revoked: List<String> = emptyList(),
     val forgiveRev: Long = 0,
     val reviews: Map<String, Review> = emptyMap(),
     val updatedAt: Long = 0,
@@ -116,6 +121,8 @@ data class LockReason(
     val title: String = "",
     val since: Long = 0,
     val message: String = "",
+    /** 다른 기기에서 따라온 잠금이면 그 기기 이름 */
+    val source: String = "",
 )
 
 @Serializable
@@ -143,6 +150,10 @@ data class TodaySummary(val date: String = "", val items: Map<String, ItemProgre
 
 @Serializable
 data class DeviceStatus(
+    val id: String = "",
+    val kind: String = "android", // android | windows
+    val name: String = "",
+    val model: String = "",
     val lastSeen: Long = 0,
     val appVersion: String = "",
     val battery: Int = 0,

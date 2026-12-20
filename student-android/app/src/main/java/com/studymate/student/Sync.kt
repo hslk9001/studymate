@@ -3,6 +3,7 @@ package com.studymate.student
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.BatteryManager
 import android.util.Log
 import com.studymate.core.AppJson
@@ -13,6 +14,7 @@ import com.studymate.core.FirestoreRest
 import com.studymate.core.ItemProgress
 import com.studymate.core.ItemProgressSummary
 import com.studymate.core.LockReason
+import com.studymate.core.Pairing
 import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Secrets
@@ -66,6 +68,7 @@ object Sync {
         progress = s.progress,
         pinOverrideUntil = s.pinOverrideUntil,
         previousReasons = s.lockReasons,
+        deviceId = s.deviceId,
     )
 
     fun inputNow(s: LocalState, now: Long = Clock.now()): Engine.Input {
@@ -78,6 +81,10 @@ object Sync {
         Outbox.flush(pairing) // 먼저 보내야 방금 바꾼 일과표를 서버 것으로 덮어쓰지 않는다
         val fs = Remote.fs(pairing)
         fetch(fs, forceFetch)
+        if (Store.current.deviceId.isNotBlank() && Store.current.deviceId in Store.current.command.revoked) {
+            revoked(ctx, pairing)
+            return
+        }
 
         val now = Clock.now()
         val date = Clock.today(now)
@@ -344,7 +351,12 @@ object Sync {
         val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = bat?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val plugged = (bat?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val fg = GuardAccessibilityService.foregroundPkg
         val status = DeviceStatus(
+            id = st.deviceId,
+            kind = "android",
+            name = deviceName(ctx),
+            model = "${Build.MANUFACTURER} ${Build.MODEL} · 안드로이드 ${Build.VERSION.RELEASE}",
             lastSeen = now,
             appVersion = BuildConfig.VERSION_NAME,
             battery = if (level >= 0 && scale > 0) level * 100 / scale else 0,
@@ -356,16 +368,32 @@ object Sync {
             protections = st.protections,
             today = today,
             lastCommandRev = st.command.rev,
-            foregroundApp = GuardAccessibilityService.foregroundPkg,
+            foregroundApp = if (fg.isBlank() || fg == ctx.packageName) "" else Policy.appLabel(ctx, fg),
             clockSkewSec = Clock.skewSec(),
         )
         try {
-            fs.setJson("config/device", status, now = now)
+            fs.setJson("devices/${st.deviceId}", status, now = now)
             Store.update { it.copy(lastStatusAt = now, lastStatusKey = key) }
         } catch (e: IOException) {
             // 다음 틱에 다시
         }
     }
+
+    /** 형이 매니저에서 이 기기 연결을 끊었다: 잠금·차단을 멈추고 연결 화면으로 돌아간다. */
+    private fun revoked(ctx: Context, pairing: Pairing) {
+        Remote.event("unpaired", "형이 이 태블릿 연결을 끊었어요")
+        try {
+            Outbox.flush(pairing)
+        } catch (_: Exception) {
+        }
+        Protect.setSuspended(ctx, Store.current.suspended, false)
+        Store.wipe()
+        ctx.stopService(Intent(ctx, GuardService::class.java))
+    }
+
+    private fun deviceName(ctx: Context): String =
+        android.provider.Settings.Global.getString(ctx.contentResolver, "device_name")?.takeIf { it.isNotBlank() }
+            ?: "${Build.MODEL} 태블릿"
 
     fun photoFile(name: String): File? = name.takeIf { it.isNotBlank() }?.let { File(Store.photosDir, it) }?.takeIf { it.exists() }
 }
