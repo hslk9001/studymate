@@ -1,6 +1,7 @@
 package com.studymate.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubjectsTest {
@@ -26,5 +27,14 @@ class SubjectsTest {
         assertEquals("none", Subjects.applyDefaults(study("한국사", photo = false), 3).quiz.mode)
         // 형이 직접 넣은 문제는 건드리지 않는다
         assertEquals("manual", Subjects.applyDefaults(study("수학").copy(quiz = QuizSpec(mode = "manual")), 3).quiz.mode)
+    }
+
+    @Test
+    fun qnaAutoAiNightWindow() {
+        val s = Settings()
+        assertTrue(s.qnaAutoNow(22)); assertTrue(s.qnaAutoNow(23)); assertTrue(s.qnaAutoNow(0)); assertTrue(s.qnaAutoNow(7))
+        assertTrue(!s.qnaAutoNow(8)); assertTrue(!s.qnaAutoNow(12)); assertTrue(!s.qnaAutoNow(21))
+        assertTrue(Settings(qnaAutoAi = true).qnaAutoNow(12))
+        assertTrue(!Settings(qnaAutoNight = false).qnaAutoNow(23))
     }
 }

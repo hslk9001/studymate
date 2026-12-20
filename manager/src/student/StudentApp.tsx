@@ -11,6 +11,7 @@ import { ntfySend } from '../ntfy';
 import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 import {
   defaultSettings,
+  qnaAutoAiNow,
   emptyCommand,
   emptyQuiz,
   type Kind,
@@ -761,7 +762,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
     setBusy(false);
     ctx.toast(`보냈어요! ${s.managerName}이(가) 답하면 여기에 떠요.`);
     const key = ctx.secrets[s.provider === 'gemini' ? 'geminiApiKey' : 'claudeApiKey'];
-    if (s.qnaAutoAi && key) {
+    if (qnaAutoAiNow(s) && key) {
       try {
         const ans = await draftAnswer(aiConfig(s, ctx.secrets), { question: q.text, subject, photo: photo || undefined, guide: s });
         if (ans) await ctx.db.saveQuestion({ ...q, hasPhoto: !!photo, answers: [{ text: ans, at: Date.now(), by: 'ai' }], status: 'answered' });

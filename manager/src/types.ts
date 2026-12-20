@@ -83,6 +83,10 @@ export interface Settings {
   // ---- 질문하기 (Q&A) ----
   /** 학생이 질문하면 AI가 바로 먼저 답해 주기 (형은 나중에 덧붙일 수 있음) */
   qnaAutoAi: boolean;
+  /** 밤에는 (qnaAutoAi 를 꺼 둬도) AI가 먼저 바로 답하기. 기본 켜짐, 밤 22시~아침 8시 (한국 시간) */
+  qnaAutoNight: boolean;
+  qnaNightStart: number; // 0~23
+  qnaNightEnd: number; // 0~23
   /** AI가 질문에 답할 때 따를 공통 지침 (형이 적음) */
   qnaGuide: string;
   /** 과목별 지침. 키: 국어·수학·영어·탐구·한국사·기타 */
@@ -390,6 +394,9 @@ export function defaultSettings(): Settings {
     pcAllowedKeywords: [],
     pcFollowTablet: true,
     qnaAutoAi: false,
+    qnaAutoNight: true,
+    qnaNightStart: 22,
+    qnaNightEnd: 8,
     qnaGuide: '',
     qnaGuides: {},
   };
@@ -504,4 +511,20 @@ export interface Question {
   status: 'open' | 'answered' | 'closed';
   /** 학생이 마지막으로 답을 본 시각 */
   studentSeenAt: number;
+}
+
+/** 지금 한국 시간의 시(0~23) */
+export function seoulHour(now = Date.now()): number {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hour12: false }).format(now)) % 24;
+}
+
+/** 이 질문에 AI가 먼저 바로 답할까: 항상 켜 뒀거나, 밤 시간(기본 22시~8시)이거나 */
+export function qnaAutoAiNow(s: Pick<Settings, 'qnaAutoAi' | 'qnaAutoNight' | 'qnaNightStart' | 'qnaNightEnd'>, now = Date.now()): boolean {
+  if (s.qnaAutoAi) return true;
+  if (s.qnaAutoNight === false) return false;
+  const start = s.qnaNightStart ?? 22;
+  const end = s.qnaNightEnd ?? 8;
+  const h = seoulHour(now);
+  if (start === end) return false;
+  return start < end ? h >= start && h < end : h >= start || h < end;
 }

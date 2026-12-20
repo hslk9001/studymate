@@ -8,6 +8,7 @@ import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
 import com.studymate.core.QnaAnswer
 import com.studymate.core.Question
+import com.studymate.core.qnaAutoNow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,7 +95,7 @@ object Qna {
             tags = listOf("question"),
         )
         Store.current.pairing?.let { p -> scope.launch { runCatching { Outbox.flush(p) } } }
-        if (st.settings.qnaAutoAi && Remote.hasAi(st)) scope.launch { autoAnswer(q, b64) }
+        if (st.settings.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st)) scope.launch { autoAnswer(q, b64) }
         q
     }
 

@@ -102,6 +102,10 @@ data class Settings(
     val managerUrl: String = "",
     /** 학생이 질문하면 AI가 먼저 바로 답하기 */
     val qnaAutoAi: Boolean = false,
+    /** 밤에는 qnaAutoAi 를 꺼 둬도 AI가 먼저 바로 답한다 (기본 22시~8시, 한국 시간) */
+    val qnaAutoNight: Boolean = true,
+    val qnaNightStart: Int = 22,
+    val qnaNightEnd: Int = 8,
     /** AI가 질문에 답할 때 따를 형의 공통 지침 · 과목별 지침(키: 국어·수학·영어·탐구·한국사·기타) */
     val qnaGuide: String = "",
     val qnaGuides: Map<String, String> = emptyMap(),
@@ -328,3 +332,11 @@ fun parseHm(v: String): Int {
 }
 
 fun hm(min: Int): String = "%02d:%02d".format(min / 60, min % 60)
+
+/** 지금 이 질문에 AI가 먼저 바로 답할까: 항상 켜 뒀거나, 밤 시간(기본 22시~8시)이거나. [hour] 는 한국 시간의 시(0~23). */
+fun Settings.qnaAutoNow(hour: Int): Boolean {
+    if (qnaAutoAi) return true
+    if (!qnaAutoNight || qnaNightStart == qnaNightEnd) return false
+    return if (qnaNightStart < qnaNightEnd) hour in qnaNightStart until qnaNightEnd
+    else hour >= qnaNightStart || hour < qnaNightEnd
+}

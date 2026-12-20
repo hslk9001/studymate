@@ -392,8 +392,25 @@ function RulesSection() {
         </div>
         <label class="toggle">
           <input type="checkbox" checked={s.qnaAutoAi} onChange={(e) => set({ qnaAutoAi: (e.target as HTMLInputElement).checked })} />
-          ❓ 질문이 오면 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
+          ❓ 질문이 오면 항상 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
         </label>
+        <label class="toggle">
+          <input type="checkbox" checked={s.qnaAutoNight !== false} onChange={(e) => set({ qnaAutoNight: (e.target as HTMLInputElement).checked })} />
+          🌙 밤에는 AI가 먼저 바로 답하기 (형이 자는 시간)
+        </label>
+        {s.qnaAutoNight !== false && (
+          <div class="row wrap">
+            <label>
+              시작 (시)
+              <input type="number" min={0} max={23} value={s.qnaNightStart ?? 22} onInput={num('qnaNightStart')} />
+            </label>
+            <label>
+              끝 (시)
+              <input type="number" min={0} max={23} value={s.qnaNightEnd ?? 8} onInput={num('qnaNightEnd')} />
+            </label>
+            <span class="muted small">한국 시간. 기본은 밤 22시 ~ 아침 8시예요.</span>
+          </div>
+        )}
       </section>
 
       <section class="card">

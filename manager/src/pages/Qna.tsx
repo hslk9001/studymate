@@ -41,8 +41,11 @@ export function Qna() {
               }
             }}
           />
-          🤖 질문이 오면 AI가 먼저 바로 답하기
+          🤖 질문이 오면 항상 AI가 먼저 바로 답하기
         </label>
+        {!settings.qnaAutoAi && settings.qnaAutoNight !== false && (
+          <p class="muted small">🌙 지금은 꺼 둬도 밤 {settings.qnaNightStart ?? 22}시 ~ 아침 {settings.qnaNightEnd ?? 8}시에는 AI가 먼저 답해요. (설정 → 질문 답변에서 바꿔요)</p>
+        )}
       </div>
       {list.length === 0 && (
         <div class="card muted">
