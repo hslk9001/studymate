@@ -44,7 +44,9 @@ export function Dashboard() {
   const unlockReqs = events.filter((e) => e.type === 'unlock_request' && Date.now() - e.at < 3 * 3600_000);
   const items = sortItems(schedule?.items ?? []);
   // 일정 진행 상황은 태블릿이 계산한다. 딴짓 횟수는 모든 기기를 더한다.
-  const tablet = devices.find((d) => d.kind === 'android' && d.today?.date === today);
+  // 일정 진행은 태블릿 → 학생 웹 → PC 순서로 믿는다
+  const tablet =
+    devices.find((d) => d.kind === 'android' && d.today?.date === today) ?? devices.find((d) => d.kind === 'web' && d.today?.date === today);
   const deviceToday: Record<string, ItemProgressSummary> = tablet?.today.items ?? {};
   const distractionsOf = (itemId: string) =>
     devices.reduce((n, d) => n + (d.today?.date === today ? d.today.items[itemId]?.distractions ?? 0 : 0), 0);

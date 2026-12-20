@@ -1,57 +1,111 @@
 import { useState } from 'preact/hooks';
-import { Db, parseFirebaseSnippet, parsePairingCode, type LocalConfig } from '../db';
-import { defaultSettings } from '../types';
+import type { User } from 'firebase/auth';
+import { Db, Hub, migrateLegacy, parseFirebaseSnippet, parseHubCode, parsePairingCode, type HubConfig } from '../db';
+import {
+  type DeviceMode,
+  type GlobalSettings,
+  type PersonKind,
+  type Secrets,
+  defaultGlobal,
+  MODE_HELP,
+  MODE_LABEL,
+  PERSON_KIND_LABEL,
+} from '../types';
 import { randomId, sha256Hex } from '../util';
-import { testKey } from '../ai';
 import { RULES_TEXT } from '../rules';
+import { AiFields } from './AiFields';
+import type { FbConfig } from '../auth';
 
-export function Setup({ onConnected }: { onConnected: (c: LocalConfig) => void }) {
-  const [mode, setMode] = useState<'new' | 'join'>('new');
+type Toast = (m: string, k?: 'ok' | 'err') => void;
+type Step = 'start' | 'firebase' | 'global' | 'code' | 'google';
+
+const loadAuth = () => import('../auth');
+
+async function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+
+/** Firebase 프로젝트에 쓰기·읽기가 되는지 확인 */
+async function checkFirebase(fb: FbConfig) {
+  const db = new Db({ projectId: fb.projectId, apiKey: fb.apiKey, fid: randomId(28) });
+  try {
+    await withTimeout(db.selfTest(), 15000, '시간 초과 (Firestore 데이터베이스를 만들었는지 확인)');
+  } finally {
+    await db.close().catch(() => {});
+  }
+}
+
+export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: string) => void; toast: Toast }) {
+  const [step, setStep] = useState<Step>('start');
+  const [after, setAfter] = useState<'global' | 'google'>('global');
+  const [fb, setFb] = useState<FbConfig | null>(null);
   const [snippet, setSnippet] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [rulesHint, setRulesHint] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [hubs, setHubs] = useState<{ hubId: string; label: string; at: number }[] | null>(null);
 
-  async function tryConnect(c: LocalConfig) {
+  async function run(fn: () => Promise<void>) {
     setBusy(true);
     setErr('');
     setRulesHint(false);
-    const db = new Db(c);
     try {
-      await Promise.race([
-        db.selfTest(),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('시간 초과 (Firestore 데이터베이스를 만들었는지 확인)')), 15000)),
-      ]);
-      await db.close();
-      onConnected(c);
+      await fn();
     } catch (e) {
-      await db.close().catch(() => {});
       const msg = (e as Error).message || String(e);
       setErr(msg);
-      if (/permission|insufficient/i.test(msg)) setRulesHint(true);
+      if (/permission|insufficient|규칙/i.test(msg)) setRulesHint(true);
     } finally {
       setBusy(false);
     }
   }
 
+  async function googleFlow(c: FbConfig) {
+    const auth = await loadAuth();
+    const u = (await auth.currentUser(c)) ?? (await auth.googleSignIn(c));
+    setUser(u);
+    setHubs((await auth.readLinks(c, u.uid)).hubs);
+  }
+
+  /** Firebase 설정이 필요한 단계로 간다. 빌드에 들어 있으면 붙여넣기를 건너뛴다 */
+  async function needFirebase(next: 'global' | 'google') {
+    setAfter(next);
+    const baked = (await loadAuth()).bakedFirebase();
+    if (!baked) return setStep('firebase');
+    await run(async () => {
+      await checkFirebase(baked);
+      setFb(baked);
+      setStep(next);
+      if (next === 'google') await googleFlow(baked);
+    });
+  }
+
   return (
     <div class="setup">
-      <h1>📘 스터디 매니저 시작하기</h1>
-      <p class="muted">
-        동생 태블릿과 이 아이패드가 같은 Firebase 프로젝트를 통해 연결돼요. 처음이면 README의 「1. Firebase 만들기」를
-        먼저 따라 해 주세요.
-      </p>
-      <div class="seg">
-        <button class={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>
-          처음 설정
-        </button>
-        <button class={mode === 'join' ? 'on' : ''} onClick={() => setMode('join')}>
-          연결 코드로 접속
-        </button>
-      </div>
+      <h1>📘 스터디 매니저</h1>
+      {step === 'start' && (
+        <>
+          <p class="muted">가족이나 과외 학생의 일과표·인증 사진·질문을 한곳에서 관리해요.</p>
+          <div class="choice-list">
+            <button class="choice big" onClick={() => needFirebase('global')} disabled={busy}>
+              <b>✨ 처음 시작하기</b>
+              <span class="muted small">Firebase 프로젝트를 연결하고 형 공간을 새로 만들어요 (README 「1. Firebase 만들기」 먼저)</span>
+            </button>
+            <button class="choice big" onClick={() => needFirebase('google')} disabled={busy}>
+              <b>🔐 구글 계정으로 되찾기</b>
+              <span class="muted small">다른 기기에서 구글 계정에 저장해 둔 사람 목록을 불러와요</span>
+            </button>
+            <button class="choice big" onClick={() => setStep('code')} disabled={busy}>
+              <b>🔗 매니저 코드로 접속</b>
+              <span class="muted small">다른 매니저 기기의 「사람 관리 → 다른 매니저 기기 연결」 코드 (SMH1.…)</span>
+            </button>
+          </div>
+        </>
+      )}
 
-      {mode === 'new' ? (
+      {step === 'firebase' && (
         <div class="card">
           <h3>Firebase 설정 붙여넣기</h3>
           <p class="muted small">
@@ -63,82 +117,161 @@ export function Setup({ onConnected }: { onConnected: (c: LocalConfig) => void }
             value={snippet}
             onInput={(e) => setSnippet((e.target as HTMLTextAreaElement).value)}
           />
-          <button
-            class="btn primary"
-            disabled={busy}
-            onClick={() => {
-              const p = parseFirebaseSnippet(snippet);
-              if (!p) return setErr('apiKey 와 projectId 를 찾지 못했어요. firebaseConfig 전체를 붙여넣어 주세요.');
-              tryConnect({ ...p, fid: randomId(28) });
-            }}
-          >
-            {busy ? '확인 중…' : '연결하기'}
-          </button>
+          <div class="row">
+            <button
+              class="btn primary"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const p = parseFirebaseSnippet(snippet);
+                  if (!p) throw new Error('apiKey 와 projectId 를 찾지 못했어요. firebaseConfig 전체를 붙여넣어 주세요.');
+                  await checkFirebase(p);
+                  setFb(p);
+                  setStep(after);
+                  if (after === 'google') await googleFlow(p);
+                })
+              }
+            >
+              {busy ? '확인 중…' : '다음'}
+            </button>
+            <button class="btn ghost" onClick={() => setStep('start')}>
+              뒤로
+            </button>
+          </div>
         </div>
-      ) : (
+      )}
+
+      {step === 'global' && fb && <GlobalSetup fb={fb} toast={toast} onDone={onReady} onBack={() => setStep('start')} />}
+
+      {step === 'google' && fb && (
         <div class="card">
-          <h3>연결 코드</h3>
-          <p class="muted small">다른 기기의 스터디 매니저 → 설정 → 「연결 코드 복사」로 받은 SM1. 으로 시작하는 코드예요.</p>
+          <h3>🔐 구글 계정의 사람 목록</h3>
+          {user && <p class="muted small">로그인: {user.email}</p>}
+          {busy && <p class="muted">불러오는 중…</p>}
+          {hubs && hubs.length === 0 && (
+            <div class="alert">이 계정에 저장된 사람 목록이 없어요. 원래 쓰던 기기에서 「사람 관리 → 구글 계정에 저장」을 눌러 주세요.</div>
+          )}
+          <div class="choice-list">
+            {(hubs ?? []).map((h) => (
+              <button
+                key={h.hubId}
+                class="choice"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const cfg: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: h.hubId };
+                    const hub = new Hub(cfg);
+                    try {
+                      await hub.readPeople();
+                    } finally {
+                      await hub.close();
+                    }
+                    onReady(cfg);
+                  })
+                }
+              >
+                <b>{h.label || '내 사람 목록'}</b>
+                <span class="muted small">{new Date(h.at).toLocaleDateString('ko-KR')} 저장</span>
+              </button>
+            ))}
+          </div>
+          <div class="row">
+            {!user && (
+              <button class="btn primary" disabled={busy} onClick={() => run(() => googleFlow(fb))}>
+                구글로 로그인
+              </button>
+            )}
+            <button class="btn ghost" onClick={() => setStep('start')}>
+              뒤로
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'code' && (
+        <div class="card">
+          <h3>매니저 코드</h3>
+          <p class="muted small">SMH1. 로 시작하는 코드예요. (예전 버전의 SM1. 연결 코드도 돼요 — 그 사람이 첫 번째 사람이 돼요.)</p>
           <textarea rows={4} value={code} onInput={(e) => setCode((e.target as HTMLTextAreaElement).value)} />
-          <button
-            class="btn primary"
-            disabled={busy}
-            onClick={() => {
-              const c = parsePairingCode(code);
-              if (!c) return setErr('코드 형식이 맞지 않아요.');
-              tryConnect(c);
-            }}
-          >
-            {busy ? '확인 중…' : '접속하기'}
-          </button>
+          <div class="row">
+            <button
+              class="btn primary"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const h = parseHubCode(code);
+                  if (h) {
+                    await checkFirebase(h);
+                    const hub = new Hub(h);
+                    try {
+                      await withTimeout(hub.readPeople(), 15000, '시간 초과');
+                    } finally {
+                      await hub.close();
+                    }
+                    return onReady(h);
+                  }
+                  const old = parsePairingCode(code);
+                  if (!old) throw new Error('코드 형식이 맞지 않아요.');
+                  await checkFirebase(old);
+                  onReady(await migrateLegacy(old), old.fid);
+                })
+              }
+            >
+              {busy ? '확인 중…' : '접속하기'}
+            </button>
+            <button class="btn ghost" onClick={() => setStep('start')}>
+              뒤로
+            </button>
+          </div>
         </div>
       )}
 
       {err && <div class="alert err">⚠️ {err}</div>}
-      {rulesHint && (
-        <div class="card">
-          <h3>Firestore 보안 규칙을 바꿔 주세요</h3>
-          <p class="small">Firebase 콘솔 → Firestore Database → 규칙 탭에 아래 내용을 붙여넣고 「게시」를 누른 다음 다시 연결하세요.</p>
-          <pre class="code">{RULES_TEXT}</pre>
-          <button class="btn" onClick={() => navigator.clipboard.writeText(RULES_TEXT)}>
-            규칙 복사
-          </button>
-        </div>
-      )}
+      {rulesHint && <RulesHelp />}
     </div>
   );
 }
 
-export function FirstSettings({
-  db,
-  onCancel,
-  toast,
-}: {
-  db: Db;
-  onCancel: () => void;
-  toast: (m: string, k?: 'ok' | 'err') => void;
-}) {
-  const [studentName, setStudentName] = useState('동생');
-  const [managerName, setManagerName] = useState('형');
-  const [key, setKey] = useState('');
-  const [pin, setPin] = useState('');
+export function RulesHelp() {
+  return (
+    <div class="card">
+      <h3>Firestore 보안 규칙을 바꿔 주세요</h3>
+      <p class="small">Firebase 콘솔 → Firestore Database → 규칙 탭에 아래 내용을 붙여넣고 「게시」를 누른 다음 다시 해 보세요.</p>
+      <pre class="code">{RULES_TEXT}</pre>
+      <button class="btn" onClick={() => navigator.clipboard.writeText(RULES_TEXT)}>
+        규칙 복사
+      </button>
+    </div>
+  );
+}
+
+/** 처음 시작: 형 이름, AI 고르기 → 형 공간 만들기 */
+function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast; onDone: (h: HubConfig) => void; onBack: () => void }) {
+  const [g, setG] = useState<GlobalSettings>(() => ({
+    ...defaultGlobal(),
+    ntfyTopic: `studymate-${randomId(18).toLowerCase()}`,
+    managerUrl: location.origin + location.pathname,
+  }));
+  const [sec, setSec] = useState<Secrets>({ claudeApiKey: '', geminiApiKey: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  async function save() {
-    if (!/^\d{4,8}$/.test(pin)) return setMsg('엄마용 PIN은 숫자 4~8자리로 정해 주세요.');
+  async function create() {
+    const key = g.provider === 'gemini' ? sec.geminiApiKey : sec.claudeApiKey;
+    if (!key?.trim() && !confirm('AI 키 없이 시작할까요? 사진 판정·일과표 읽기·퀴즈가 안 돼요. (나중에 설정에서 넣을 수 있어요)')) return;
     setBusy(true);
+    setMsg('');
     try {
-      const s = defaultSettings();
-      s.studentName = studentName.trim() || '동생';
-      s.managerName = managerName.trim() || '형';
-      s.pinSalt = randomId(12);
-      s.pinHash = await sha256Hex(s.pinSalt + pin);
-      s.ntfyTopic = `studymate-${randomId(18).toLowerCase()}`;
-      s.managerUrl = location.origin + location.pathname;
-      await db.saveSecrets({ claudeApiKey: key.trim() });
-      await db.saveSettings(s);
-      toast('설정을 저장했어요');
+      const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28) };
+      const hub = new Hub(h);
+      try {
+        await hub.db.writeJson('config/global', { ...g, managerName: g.managerName.trim() || '형' });
+        await hub.db.writeJson('config/secrets', { claudeApiKey: sec.claudeApiKey.trim(), geminiApiKey: (sec.geminiApiKey ?? '').trim() });
+        await hub.savePeople([]);
+      } finally {
+        await hub.close();
+      }
+      onDone(h);
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
@@ -147,59 +280,147 @@ export function FirstSettings({
   }
 
   return (
-    <div class="setup">
-      <h1>기본 설정</h1>
-      <div class="card form">
-        <label>
-          동생 이름(호칭)
-          <input value={studentName} onInput={(e) => setStudentName((e.target as HTMLInputElement).value)} />
-        </label>
-        <label>
-          동생이 나를 부르는 호칭
-          <input value={managerName} onInput={(e) => setManagerName((e.target as HTMLInputElement).value)} />
-        </label>
-        <label>
-          Claude API 키 <span class="muted small">(console.anthropic.com → API Keys, sk-ant- 로 시작)</span>
-          <input type="password" value={key} placeholder="sk-ant-..." onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
-        </label>
-        <div class="row">
+    <div class="card form">
+      <h3>기본 설정</h3>
+      <label>
+        학생들이 나를 부르는 호칭
+        <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
+      </label>
+      <h4>🤖 AI</h4>
+      <AiFields g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
+      {msg && <div class="alert err">{msg}</div>}
+      <div class="row">
+        <button class="btn primary" disabled={busy} onClick={create}>
+          {busy ? '만드는 중…' : '다음: 학생 추가'}
+        </button>
+        <button class="btn ghost" onClick={onBack}>
+          뒤로
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 사람 추가 폼 (처음 시작 화면과 「사람 관리」에서 같이 쓴다) */
+export function PersonForm({
+  hub,
+  toast,
+  onAdded,
+  onCancel,
+  submitLabel = '추가',
+}: {
+  hub: Hub;
+  toast: Toast;
+  onAdded: (id: string) => void;
+  onCancel?: () => void;
+  submitLabel?: string;
+}) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<PersonKind>('family');
+  const [mode, setMode] = useState<DeviceMode>('strong');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function add() {
+    if (!name.trim()) return toast('이름을 넣어 주세요', 'err');
+    if (pin && !/^\d{4,8}$/.test(pin)) return toast('PIN은 숫자 4~8자리예요', 'err');
+    setBusy(true);
+    try {
+      const p = await hub.addPerson(name, kind, mode);
+      if (pin) {
+        const d = hub.person(p.id);
+        const salt = randomId(12);
+        const s = await d.readJson<Record<string, unknown>>('config/settings', {});
+        await d.writeJson('config/settings', { ...s, pinSalt: salt, pinHash: await sha256Hex(salt + pin) });
+        await d.bump((c) => c);
+      }
+      toast(`${p.name} 추가했어요`);
+      setName('');
+      setPin('');
+      onAdded(p.id);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="form">
+      <label>
+        이름(호칭)
+        <input value={name} placeholder={kind === 'family' ? '예: 동생' : '예: 김민수'} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+      </label>
+      <div class="seg">
+        {(Object.keys(PERSON_KIND_LABEL) as PersonKind[]).map((k) => (
           <button
-            class="btn"
-            disabled={!key || busy}
-            onClick={async () => {
-              setBusy(true);
-              setMsg('');
-              try {
-                setMsg('✅ ' + (await testKey(key.trim(), defaultSettings().model)));
-              } catch (e) {
-                setMsg('⚠️ ' + (e as Error).message);
-              } finally {
-                setBusy(false);
-              }
+            key={k}
+            type="button"
+            class={kind === k ? 'on' : ''}
+            onClick={() => {
+              setKind(k);
+              setMode(k === 'tutee' ? 'tutor' : 'strong');
             }}
           >
-            키 테스트
+            {k === 'tutee' ? '🎓' : '🏠'} {PERSON_KIND_LABEL[k]}
           </button>
+        ))}
+      </div>
+      <div>
+        <div class="label">
+          새 기기의 기본 관리 강도 <span class="muted small">(기기마다 나중에 바꿀 수 있어요)</span>
         </div>
-        <label>
-          엄마용 긴급 해제 PIN <span class="muted small">(숫자 4~8자리. 태블릿에서 이 PIN을 넣으면 잠금이 잠시 풀려요)</span>
-          <input
-            inputMode="numeric"
-            type="password"
-            value={pin}
-            onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))}
-          />
-        </label>
-        {msg && <div class="alert">{msg}</div>}
-        <div class="row">
-          <button class="btn primary" disabled={busy} onClick={save}>
-            저장하고 시작
-          </button>
-          <button class="btn ghost" onClick={onCancel}>
-            처음으로
-          </button>
+        <div class="choice-grid">
+          {(Object.keys(MODE_LABEL) as DeviceMode[]).map((m) => (
+            <button key={m} type="button" class={`choice ${mode === m ? 'on' : ''}`} onClick={() => setMode(m)}>
+              <b>{MODE_LABEL[m]}</b>
+              <span class="muted small">{MODE_HELP[m]}</span>
+            </button>
+          ))}
         </div>
       </div>
+      {mode === 'strong' && (
+        <label>
+          보호자 긴급 해제 PIN <span class="muted small">(숫자 4~8자리 · 잠긴 기기에서 이 PIN을 넣으면 잠시 풀려요 · 나중에 넣어도 돼요)</span>
+          <input inputMode="numeric" type="password" value={pin} onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))} />
+        </label>
+      )}
+      <div class="row">
+        <button class="btn primary" disabled={busy} onClick={add}>
+          {busy ? '추가하는 중…' : submitLabel}
+        </button>
+        {onCancel && (
+          <button class="btn ghost" onClick={onCancel}>
+            취소
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function FirstPerson({
+  hub,
+  toast,
+  onAdded,
+  onCancel,
+}: {
+  hub: Hub;
+  global: GlobalSettings;
+  toast: Toast;
+  onAdded: (id: string) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div class="setup">
+      <h1>첫 학생 추가</h1>
+      <p class="muted">관리할 사람을 추가해요. 가족(동생)은 「강하게」, 과외 학생은 「과외용」이 기본이에요.</p>
+      <div class="card">
+        <PersonForm hub={hub} toast={toast} onAdded={onAdded} submitLabel="추가하고 시작" />
+      </div>
+      <button class="btn ghost" onClick={onCancel}>
+        처음으로
+      </button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { useApp, isOnline, deviceIcon, deviceLabel } from '../state';
-import { type AiAppVerdict, type DeviceStatus, type LockReason, type PcActivity, type Settings, DEFAULT_DISTRACTING_APPS } from '../types';
+import { useApp, isOnline, deviceIcon, deviceLabel, canMonitor } from '../state';
+import { type AiAppVerdict, type Command, type DeviceMode, type DeviceStatus, type LockReason, type PcActivity, type Settings, DEFAULT_DISTRACTING_APPS, MODE_LABEL, MODE_HELP } from '../types';
 import { agoLabel, dateKey, timeLabel } from '../util';
 
 export const LOCK_LABEL: Record<LockReason['type'], string> = {
@@ -111,21 +111,56 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
   );
 }
 
+/** 이 기기의 관리 강도: 형이 정한 값 → 기기가 알려 준 값 → 강하게 */
+export function modeOf(d: DeviceStatus, c: Command): DeviceMode {
+  if (d.kind === 'web') return 'tutor';
+  return c.deviceModes?.[d.id] ?? d.mode ?? 'strong';
+}
+
+export function ModeSelect({ d }: { d: DeviceStatus }) {
+  const { db, command, toast } = useApp();
+  const mode = modeOf(d, command);
+  if (!canMonitor(d)) return <span class="chip">{MODE_LABEL.tutor} 고정</span>;
+  return (
+    <label class="mode-select">
+      <select
+        value={mode}
+        onChange={async (e) => {
+          const m = (e.target as HTMLSelectElement).value as DeviceMode;
+          try {
+            await db.setDeviceMode(d.id, m);
+            toast(`${deviceLabel(d)} → ${MODE_LABEL[m]}`);
+          } catch (err) {
+            toast((err as Error).message, 'err');
+          }
+        }}
+      >
+        {(Object.keys(MODE_LABEL) as DeviceMode[]).map((m) => (
+          <option key={m} value={m}>
+            {MODE_LABEL[m]}
+          </option>
+        ))}
+      </select>
+      {d.mode && d.mode !== mode && <span class="muted small"> (기기에 곧 반영돼요)</span>}
+    </label>
+  );
+}
+
 /** 기기별 보호 기능 경고 */
-export function deviceWarnings(d: DeviceStatus): string[] {
+export function deviceWarnings(d: DeviceStatus, mode: DeviceMode = 'strong'): string[] {
   const w: string[] = [];
   const name = d.kind === 'windows' ? 'PC' : '태블릿';
   if (d.kind === 'android' && d.protections) {
     const p = d.protections;
-    if (!p.accessibility) w.push('접근성 서비스 꺼짐 (잠금/딴짓 차단이 동작 안 함)');
-    if (!p.deviceAdmin) w.push('기기 관리자 해제됨 (앱 삭제 가능)');
-    if (!p.overlay) w.push('"다른 앱 위에 표시" 권한 꺼짐');
+    if (mode !== 'tutor' && !p.accessibility) w.push('접근성 서비스 꺼짐 (잠금/딴짓 차단이 동작 안 함)');
+    if (mode === 'strong' && !p.deviceAdmin) w.push('기기 관리자 해제됨 (앱 삭제 가능)');
+    if (mode !== 'tutor' && !p.overlay) w.push('"다른 앱 위에 표시" 권한 꺼짐');
     if (!p.notifications) w.push('알림 꺼짐');
     if (!p.exactAlarm) w.push('정확한 알람 권한 꺼짐 (알림이 늦을 수 있음)');
     if (!p.batteryOptIgnored) w.push('배터리 최적화 예외 아님 (앱이 꺼질 수 있음)');
     if (p.autoTime === false) w.push('자동 날짜/시간 꺼짐 (앱은 서버 시간으로 보정해요)');
   }
-  if (d.kind === 'windows' && d.pc) {
+  if (d.kind === 'windows' && d.pc && mode !== 'tutor') {
     const p = d.pc.protections;
     if (p.studentIsAdmin) w.push(`지금 계정(${p.userName || '?'})이 관리자예요 → 지킴이를 끌 수 있어요. 동생 계정은 「표준 사용자」로 바꿔 주세요.`);
     if (!p.agent && p.userName) w.push('화면 쪽 지킴이가 안 떠 있어요');
@@ -155,20 +190,21 @@ export function DevicesCard() {
   }
 
   const anyLocked = devices.some((d) => d.locked);
+  const lockable = devices.filter((d) => modeOf(d, command) === 'strong');
   const pendingAll = command.manualLock.locked && devices.some((d) => isOnline(d) && !d.locked);
 
   return (
     <section class={`card lockcard ${anyLocked ? 'is-locked' : ''}`}>
       <div class="card-head">
         <h3>{settings.studentName} 기기</h3>
-        <button class="btn ghost small" onClick={() => go('settings')}>
-          기기 연결
+        <button class="btn ghost small" onClick={() => go('settings', { section: 'devices' })}>
+          ＋ 기기 연결
         </button>
       </div>
 
       {devices.length === 0 && (
         <div class="alert">
-          아직 연결된 기기가 없어요. <a onClick={() => go('settings')}>설정 → 기기 연결</a>에서 태블릿 QR이나 PC 연결 코드를 보여 주세요.
+          아직 연결된 기기가 없어요. <a onClick={() => go('settings', { section: 'devices' })}>설정 → 기기</a>에서 연결 QR이나 코드를 보여 주세요.
         </div>
       )}
 
@@ -178,6 +214,7 @@ export function DevicesCard() {
         ))}
       </div>
 
+      {lockable.length > 0 && (
       <div class="lock-actions">
         <input
           placeholder={`잠금 화면에 보일 말 (예: ${settings.studentName}, 영어 단어 다시 해)`}
@@ -195,8 +232,10 @@ export function DevicesCard() {
         {pendingAll && <div class="alert small">잠금 명령을 보냈어요. 기기가 받으면(최대 30초) 잠겨요.</div>}
         <p class="muted small">
           「잠금 모두 풀기」는 형이 건 잠금과 자동 잠금(미인증·딴짓)을 모든 기기에서 한 번에 풀어요. 이미 지난 일정의 인증은 면제 처리돼요.
+          잠금은 「🔒 강하게」 기기에만 걸려요.
         </p>
       </div>
+      )}
     </section>
   );
 }
@@ -217,7 +256,8 @@ function DeviceRow({
   const online = isOnline(d);
   const label = deviceLabel(d);
   const myLock = command.deviceLocks?.[d.id];
-  const warnings = deviceWarnings(d);
+  const mode = modeOf(d, command);
+  const warnings = deviceWarnings(d, mode);
   const status = d.locked ? '🔒 잠김' : online ? '🟢 사용 중' : '⚪ 꺼짐/연결 안 됨';
 
   return (
@@ -238,7 +278,7 @@ function DeviceRow({
           </div>
         </div>
         <div class="row">
-          {myLock?.locked ? (
+          {mode !== 'strong' ? null : myLock?.locked ? (
             <button class="btn small" disabled={busy} onClick={() => act(() => db.setDeviceLock(d.id, false, ''), `${label} 잠금을 풀었어요`)}>
               🔓 이 기기 풀기
             </button>
@@ -248,6 +288,11 @@ function DeviceRow({
             </button>
           )}
         </div>
+      </div>
+
+      <div class="row wrap small">
+        <ModeSelect d={d} />
+        <span class="muted small">{MODE_HELP[mode]}</span>
       </div>
 
       {d.pinOverrideUntil > Date.now() && (
@@ -267,15 +312,15 @@ function DeviceRow({
         </ul>
       )}
 
-      {d.kind === 'android' && online && d.foregroundApp && !d.locked && (
+      {d.kind === 'android' && mode !== 'tutor' && online && d.foregroundApp && !d.locked && (
         <div class="now-app">
           지금 화면: <b>{d.foregroundApp}</b>
         </div>
       )}
 
-      {d.kind === 'windows' && d.pc && <PcActivityView a={d.pc.activity} online={online} open={open} setOpen={setOpen} />}
+      {d.kind === 'windows' && mode !== 'tutor' && d.pc && <PcActivityView a={d.pc.activity} online={online} open={open} setOpen={setOpen} />}
 
-      <AiAppsView d={d} />
+      {mode !== 'tutor' && <AiAppsView d={d} />}
 
       {warnings.length > 0 && (
         <div class="alert err small">

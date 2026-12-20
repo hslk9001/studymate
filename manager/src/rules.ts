@@ -2,10 +2,26 @@
 export const RULES_TEXT = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // families/{가족 비밀 id}/... 아래만 쓸 수 있다.
-    // 가족 id 는 28자리 무작위 문자열이라 모르면 접근할 수 없고, 목록 조회는 막혀 있다.
+    // families/{비밀 공간 id}/... : 사람(학생)마다, 그리고 형(사람 목록)마다 하나씩 있는 공간.
+    // id 는 28자리 무작위 문자열이라 모르면 접근할 수 없고, 공간 목록은 볼 수 없다.
     match /families/{fid}/{col}/{docId} {
       allow read, write: if fid.size() >= 24;
+    }
+
+    // users/{구글 로그인 uid} : 내 계정에 저장한 사람 목록 링크. 본인만.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // invites/{학생 구글 메일} : 형이 만든 초대. 그 메일로 로그인한 학생과 만든 형만 읽을 수 있다.
+    match /invites/{email} {
+      allow get: if request.auth != null
+        && ((request.auth.token.email_verified == true && request.auth.token.email.lower() == email)
+          || resource.data.owner == request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
     }
   }
 }`;

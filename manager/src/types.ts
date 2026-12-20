@@ -62,7 +62,10 @@ export interface Settings {
   /** 목록에 없는 앱·프로그램·사이트를 AI가 오락인지 판단 (앱마다 한 번, 결과는 기기에 저장) */
   aiAppCheck: boolean;
   defaultQuizCount: number;
-  model: string;
+  /** AI 회사: Claude 또는 제미나이 */
+  provider: AiProvider;
+  model: string; // Claude 모델
+  geminiModel: string;
   pinSalt: string;
   pinHash: string; // sha256(salt + pin) hex, 엄마용 긴급 해제
   pinUnlockMinutes: number;
@@ -77,10 +80,14 @@ export interface Settings {
   pcAllowedApps: string[]; // 언제나 허용할 프로그램 (실행 파일 이름)
   pcAllowedKeywords: string[]; // 창 제목에 이 말이 있으면 막지 않음 (딴짓 키워드·AI 판단보다 우선)
   pcFollowTablet: boolean; // 태블릿이 (미인증·딴짓 등으로) 잠기면 PC도 같이 잠그기
+  // ---- 질문하기 (Q&A) ----
+  /** 학생이 질문하면 AI가 바로 먼저 답해 주기 (형은 나중에 덧붙일 수 있음) */
+  qnaAutoAi: boolean;
 }
 
 export interface Secrets {
   claudeApiKey: string;
+  geminiApiKey?: string;
 }
 
 export interface Review {
@@ -101,6 +108,8 @@ export interface Command {
   manualLock: ManualLock; // 모든 기기
   deviceLocks: Record<string, ManualLock>; // 기기별 잠금 (key: 기기 id)
   revoked: string[]; // 연결을 끊은 기기 id
+  /** 기기별 관리 강도 (key: 기기 id). 없으면 연결 코드에 들어 있던 값 */
+  deviceModes: Record<string, DeviceMode>;
 
   forgiveRev: number;
   reviews: Record<string, Review>; // key: `${date}_${itemId}`
@@ -138,7 +147,7 @@ export interface ItemProgressSummary {
   distractions: number;
 }
 
-export type DeviceKind = 'android' | 'windows';
+export type DeviceKind = 'android' | 'windows' | 'web';
 
 /** 윈도우 PC 보호 상태 */
 export interface PcProtections {
@@ -211,6 +220,8 @@ export interface DeviceStatus {
   clockSkewSec?: number;
   /** AI가 판단한 앱/사이트 (최근 것 먼저) */
   aiApps?: AiAppVerdict[];
+  /** 이 기기가 지금 쓰는 관리 강도 */
+  mode?: DeviceMode;
 }
 
 export interface AiVerdict {
@@ -354,7 +365,9 @@ export function defaultSettings(): Settings {
     allowedApps: [],
     aiAppCheck: true,
     defaultQuizCount: 3,
+    provider: 'claude',
     model: 'claude-opus-5-5',
+    geminiModel: DEFAULT_GEMINI_MODEL,
     pinSalt: '',
     pinHash: '',
     pinUnlockMinutes: 60,
@@ -368,6 +381,7 @@ export function defaultSettings(): Settings {
     pcAllowedApps: [],
     pcAllowedKeywords: [],
     pcFollowTablet: true,
+    qnaAutoAi: false,
   };
 }
 
@@ -377,6 +391,7 @@ export function emptyCommand(): Command {
     manualLock: { locked: false, message: '', at: 0 },
     deviceLocks: {},
     revoked: [],
+    deviceModes: {},
     forgiveRev: 0,
     reviews: {},
     updatedAt: 0,
@@ -398,3 +413,85 @@ export const KIND_LABEL: Record<Kind, string> = {
 };
 
 export const SUBJECTS = ['국어', '수학', '영어', '과학', '사회', '한국사', '기타'];
+
+// ---------------------------------------------------------------- 여러 사람 · 관리 강도 · AI 회사
+
+/** 기기 관리 강도. strong: 잠금 포함 / weak: 경고·보고만 (잠금 없음) / tutor: 일정·사진·퀴즈·Q&A만 */
+export type DeviceMode = 'strong' | 'weak' | 'tutor';
+export const MODE_LABEL: Record<DeviceMode, string> = {
+  strong: '🔒 강하게 (잠금 포함)',
+  weak: '⚠️ 약하게 (경고·보고만)',
+  tutor: '📚 과외용 (일정·사진·Q&A만)',
+};
+export const MODE_HELP: Record<DeviceMode, string> = {
+  strong: '오락 앱을 막고, 인증을 안 하거나 경고를 무시하면 기기를 잠가요.',
+  weak: '오락 앱을 열면 경고하고 형에게 보고해요. 기기를 잠그지는 않아요.',
+  tutor: '앱 감시·잠금 없이 일정 알림, 사진 인증, 복습 퀴즈, 질문하기만 해요.',
+};
+
+export type PersonKind = 'family' | 'tutee';
+export const PERSON_KIND_LABEL: Record<PersonKind, string> = { family: '가족', tutee: '과외 학생' };
+
+/** 관리하는 사람 한 명. id 는 그 사람 데이터가 있는 비밀 공간 id (families/{id}) */
+export interface Person {
+  id: string;
+  name: string;
+  kind: PersonKind;
+  /** 새 기기를 연결할 때 기본 관리 강도 */
+  defaultMode: DeviceMode;
+  /** 구글 로그인 초대를 보낸 메일 (없으면 '') */
+  email?: string;
+  createdAt: number;
+}
+
+export type AiProvider = 'claude' | 'gemini';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+
+/** 모든 사람에게 같이 쓰는 설정 (형 이름, AI, 알림). 바꾸면 모든 사람의 설정에 복사된다 */
+export interface GlobalSettings {
+  managerName: string;
+  provider: AiProvider;
+  model: string;
+  geminiModel: string;
+  ntfyServer: string;
+  ntfyTopic: string;
+  ntfyPhotos: boolean;
+  managerUrl: string;
+}
+export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'managerUrl'];
+
+export function pickGlobal(s: Settings): GlobalSettings {
+  const out = {} as Record<string, unknown>;
+  for (const k of GLOBAL_KEYS) out[k] = s[k];
+  return out as unknown as GlobalSettings;
+}
+
+export function defaultGlobal(): GlobalSettings {
+  return pickGlobal(defaultSettings());
+}
+
+// ---------------------------------------------------------------- Q&A (과외 질문)
+
+export interface QnaAnswer {
+  text: string;
+  at: number;
+  by: 'manager' | 'ai';
+}
+
+/**
+ * 학생이 보낸 질문. families/{id}/qna/{질문 id} (data = 이 JSON, createdAt, status)
+ * 사진은 무거워서 따로 둔다: families/{id}/qnaPhotos/{질문 id} (photo = base64 jpeg)
+ */
+export interface Question {
+  id: string;
+  text: string;
+  hasPhoto: boolean;
+  subject: string;
+  createdAt: number;
+  deviceId: string;
+  /** 형이나 AI의 답 (여러 번 이어질 수 있음) */
+  answers: QnaAnswer[];
+  status: 'open' | 'answered' | 'closed';
+  /** 학생이 마지막으로 답을 본 시각 */
+  studentSeenAt: number;
+}

@@ -8,6 +8,8 @@ import {
   onSnapshot,
   query,
   where,
+  orderBy,
+  limit,
   runTransaction,
   updateDoc,
   type Firestore,
@@ -19,6 +21,13 @@ import {
 import {
   type AppEvent,
   type Command,
+  type DeviceMode,
+  type GlobalSettings,
+  type Person,
+  type Question,
+  type QnaAnswer,
+  GLOBAL_KEYS,
+  defaultGlobal,
   type DeviceStatus,
   type Schedule,
   type Secrets,
@@ -31,7 +40,7 @@ import {
   emptyQuiz,
   emptyCommand,
 } from './types';
-import { addDays, b64urlDecode, b64urlEncode, safeJson } from './util';
+import { addDays, b64urlDecode, b64urlEncode, randomId, safeJson } from './util';
 
 export interface LocalConfig {
   projectId: string;
@@ -59,21 +68,192 @@ export function saveLocalConfig(c: LocalConfig | null) {
   else localStorage.removeItem(LS_KEY);
 }
 
-/** 동생 태블릿/다른 기기에 넘겨줄 연결 코드. Firebase 프로젝트 정보 + 가족 비밀 id. */
-export function pairingCode(c: LocalConfig): string {
-  return 'SM1.' + b64urlEncode(JSON.stringify({ p: c.projectId, k: c.apiKey, f: c.fid }));
+/**
+ * 학생 기기(태블릿·PC·학생 웹)에 넘겨줄 연결 코드. Firebase 프로젝트 정보 + 그 사람의 비밀 공간 id + 관리 강도.
+ * 학생 기기는 자기 공간만 알기 때문에 다른 학생의 기록은 볼 수 없다.
+ */
+export function pairingCode(c: LocalConfig, mode?: DeviceMode, name?: string): string {
+  return 'SM1.' + b64urlEncode(JSON.stringify({ p: c.projectId, k: c.apiKey, f: c.fid, ...(mode ? { m: mode } : {}), ...(name ? { n: name } : {}) }));
 }
 
-export function parsePairingCode(code: string): LocalConfig | null {
+export function parsePairingCode(code: string): (LocalConfig & { mode?: DeviceMode; name?: string }) | null {
   const t = code.trim();
   if (!t.startsWith('SM1.')) return null;
   try {
     const o = JSON.parse(b64urlDecode(t.slice(4)));
-    if (o.p && o.k && o.f) return { projectId: o.p, apiKey: o.k, fid: o.f };
+    if (o.p && o.k && o.f) return { projectId: o.p, apiKey: o.k, fid: o.f, mode: o.m, name: o.n };
   } catch {
     /* fallthrough */
   }
   return null;
+}
+
+// ---------------------------------------------------------------- 형(매니저) 공간: 사람 목록과 공통 설정
+
+/** 매니저 기기가 기억하는 것: Firebase 프로젝트 + 형 공간(사람 목록) id */
+export interface HubConfig {
+  projectId: string;
+  apiKey: string;
+  hubId: string;
+}
+
+const HUB_KEY = 'studymate.hub.v1';
+const PERSON_KEY = 'studymate.person.v1';
+
+export function loadHubConfig(): HubConfig | null {
+  const c = safeJson<HubConfig | null>(localStorage.getItem(HUB_KEY), null);
+  return c && c.projectId && c.apiKey && c.hubId ? c : null;
+}
+export function saveHubConfig(c: HubConfig | null) {
+  if (c) localStorage.setItem(HUB_KEY, JSON.stringify(c));
+  else {
+    localStorage.removeItem(HUB_KEY);
+    localStorage.removeItem(PERSON_KEY);
+  }
+}
+export function loadSelectedPerson(): string {
+  return localStorage.getItem(PERSON_KEY) ?? '';
+}
+export function saveSelectedPerson(id: string) {
+  if (id) localStorage.setItem(PERSON_KEY, id);
+  else localStorage.removeItem(PERSON_KEY);
+}
+
+/** 다른 매니저 기기(엄마 아이폰 등)로 같은 사람 목록에 들어가는 코드 */
+export function hubCode(h: HubConfig): string {
+  return 'SMH1.' + b64urlEncode(JSON.stringify({ p: h.projectId, k: h.apiKey, h: h.hubId }));
+}
+export function parseHubCode(code: string): HubConfig | null {
+  const t = code.trim();
+  if (!t.startsWith('SMH1.')) return null;
+  try {
+    const o = JSON.parse(b64urlDecode(t.slice(5)));
+    if (o.p && o.k && o.h) return { projectId: o.p, apiKey: o.k, hubId: o.h };
+  } catch {
+    /* fallthrough */
+  }
+  return null;
+}
+
+export class Hub {
+  readonly db: Db;
+  private dbs = new Map<string, Db>();
+
+  constructor(readonly cfg: HubConfig) {
+    this.db = new Db({ projectId: cfg.projectId, apiKey: cfg.apiKey, fid: cfg.hubId });
+  }
+
+  /** 사람 한 명의 공간 */
+  person(id: string): Db {
+    let d = this.dbs.get(id);
+    if (!d) {
+      d = new Db({ projectId: this.cfg.projectId, apiKey: this.cfg.apiKey, fid: id });
+      this.dbs.set(id, d);
+    }
+    return d;
+  }
+
+  async close() {
+    for (const d of this.dbs.values()) await d.close().catch(() => {});
+    this.dbs.clear();
+    await this.db.close();
+  }
+
+  watchPeople(cb: (list: Person[], exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
+    return this.db.watchJson<{ people: Person[] }>('config/people', { people: [] }, (v, ex) => cb(v.people ?? [], ex), onErr);
+  }
+  async readPeople(): Promise<Person[]> {
+    return (await this.db.readJson<{ people: Person[] }>('config/people', { people: [] })).people ?? [];
+  }
+  async savePeople(people: Person[]) {
+    await this.db.writeJson('config/people', { people });
+  }
+
+  watchGlobal(cb: (g: GlobalSettings) => void): Unsub {
+    return this.db.watchJson<GlobalSettings>('config/global', defaultGlobal(), (g) => cb({ ...defaultGlobal(), ...g }));
+  }
+  async readGlobal(): Promise<GlobalSettings> {
+    return { ...defaultGlobal(), ...(await this.db.readJson<Partial<GlobalSettings>>('config/global', {})) };
+  }
+  watchSecrets(cb: (s: Secrets) => void): Unsub {
+    return this.db.watchJson<Secrets>('config/secrets', { claudeApiKey: '' }, cb);
+  }
+  readSecrets(): Promise<Secrets> {
+    return this.db.readSecrets();
+  }
+
+  /** 공통 설정·키를 저장하고 모든 사람 공간에 복사한다 (기기는 자기 공간만 읽으므로) */
+  async saveGlobal(g: GlobalSettings, secrets?: Secrets) {
+    await this.db.writeJson('config/global', g);
+    if (secrets) await this.db.writeJson('config/secrets', secrets);
+    const people = await this.readPeople();
+    const sec = secrets ?? (await this.readSecrets());
+    await Promise.all(people.map((p) => this.pushGlobal(p.id, g, sec)));
+  }
+
+  async pushGlobal(personId: string, g?: GlobalSettings, sec?: Secrets) {
+    const d = this.person(personId);
+    const glob = g ?? (await this.readGlobal());
+    const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
+    for (const k of GLOBAL_KEYS) (s as unknown as Record<string, unknown>)[k] = glob[k];
+    await d.writeJson('config/settings', s);
+    await d.writeJson('config/secrets', sec ?? (await this.readSecrets()));
+    await d.bump((c) => c);
+  }
+
+  /** 새 사람: 비밀 공간을 만들고 기본 규칙 + 공통 설정을 넣는다 */
+  async addPerson(name: string, kind: Person['kind'], defaultMode: DeviceMode, base?: Partial<Settings>): Promise<Person> {
+    const p: Person = { id: randomId(28), name: name.trim() || '학생', kind, defaultMode, createdAt: Date.now() };
+    const d = this.person(p.id);
+    const s: Settings = { ...defaultSettings(), ...(base ?? {}), studentName: p.name };
+    // 과외 학생은 기본으로 잠금 없이, PIN 없이 시작
+    if (kind === 'tutee') s.pcFollowTablet = false;
+    await d.writeJson('config/settings', s);
+    await this.savePeople([...(await this.readPeople()), p]);
+    await this.pushGlobal(p.id);
+    return p;
+  }
+
+  async updatePerson(id: string, patch: Partial<Omit<Person, 'id'>>) {
+    const list = await this.readPeople();
+    await this.savePeople(list.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    if (patch.name) {
+      const d = this.person(id);
+      const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
+      await d.writeJson('config/settings', { ...s, studentName: patch.name });
+      await d.bump((c) => c);
+    }
+  }
+
+  /** 목록에서만 뺀다 (기록은 남는다). 그 사람 기기는 모두 연결을 끊는다 */
+  async removePerson(id: string) {
+    const d = this.person(id);
+    const devs = await d.listDeviceIds();
+    for (const dev of devs) await d.removeDevice(dev).catch(() => {});
+    await this.savePeople((await this.readPeople()).filter((p) => p.id !== id));
+  }
+}
+
+/**
+ * 예전(사람 한 명) 매니저 → 사람 목록 매니저로 옮기기.
+ * 예전 가족 공간은 그대로 첫 번째 사람이 된다. 동생 기기는 다시 연결할 필요가 없다.
+ */
+export async function migrateLegacy(old: LocalConfig): Promise<HubConfig> {
+  const hub: HubConfig = { projectId: old.projectId, apiKey: old.apiKey, hubId: randomId(28) };
+  const h = new Hub(hub);
+  try {
+    const d = h.person(old.fid);
+    const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
+    const sec = await d.readSecrets();
+    const g = { ...defaultGlobal() } as Record<string, unknown>;
+    for (const k of GLOBAL_KEYS) g[k] = s[k];
+    await h.db.writeJson('config/global', g);
+    await h.db.writeJson('config/secrets', sec);
+    await h.savePeople([{ id: old.fid, name: s.studentName || '동생', kind: 'family', defaultMode: 'strong', createdAt: Date.now() }]);
+  } finally {
+    await h.close();
+  }
+  return hub;
 }
 
 /** Firebase 콘솔에서 복사한 firebaseConfig 덩어리에서 apiKey, projectId만 뽑는다. */
@@ -85,23 +265,56 @@ export function parseFirebaseSnippet(text: string): { apiKey: string; projectId:
 
 type Unsub = () => void;
 
-export class Db {
-  readonly fs: Firestore;
-  private app: FirebaseApp;
+// 같은 Firebase 프로젝트의 공간(사람)들은 Firestore 연결 하나를 같이 쓴다.
+// 사람마다 따로 열면 연결이 너무 많아져서 브라우저가 기다리게 된다.
+interface SharedFs {
+  app: FirebaseApp;
+  fs: Firestore;
+  refs: number;
+}
+const sharedFs = new Map<string, SharedFs>();
+let appSeq = 0;
 
-  constructor(readonly cfg: LocalConfig) {
-    this.app = initializeApp({ apiKey: cfg.apiKey, projectId: cfg.projectId }, `studymate-${cfg.fid}`);
-    this.fs = getFirestore(this.app);
+function acquireFs(cfg: { projectId: string; apiKey: string }): SharedFs {
+  const key = `${cfg.projectId}|${cfg.apiKey}`;
+  let s = sharedFs.get(key);
+  if (!s) {
+    const app = initializeApp({ apiKey: cfg.apiKey, projectId: cfg.projectId }, `studymate-${++appSeq}`);
+    const fs = getFirestore(app);
     // 개발/테스트용: localStorage 에 'studymate.emulator' = 'localhost:8080' 이면 로컬 에뮬레이터에 붙는다
     const emu = localStorage.getItem('studymate.emulator');
     if (emu) {
       const [host, port] = emu.split(':');
-      connectFirestoreEmulator(this.fs, host, Number(port));
+      connectFirestoreEmulator(fs, host, Number(port));
     }
+    s = { app, fs, refs: 0 };
+    sharedFs.set(key, s);
+  }
+  s.refs++;
+  return s;
+}
+
+async function releaseFs(cfg: { projectId: string; apiKey: string }) {
+  const key = `${cfg.projectId}|${cfg.apiKey}`;
+  const s = sharedFs.get(key);
+  if (!s) return;
+  if (--s.refs > 0) return;
+  sharedFs.delete(key);
+  await deleteApp(s.app);
+}
+
+export class Db {
+  readonly fs: Firestore;
+  private closed = false;
+
+  constructor(readonly cfg: LocalConfig) {
+    this.fs = acquireFs(cfg).fs;
   }
 
   async close() {
-    await deleteApp(this.app);
+    if (this.closed) return;
+    this.closed = true;
+    await releaseFs(this.cfg);
   }
 
   private base() {
@@ -196,6 +409,15 @@ export class Db {
       list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
       cb(list);
     });
+  }
+  async setDeviceMode(deviceId: string, mode: DeviceMode) {
+    await this.bump((c) => {
+      c.deviceModes = { ...(c.deviceModes ?? {}), [deviceId]: mode };
+    });
+  }
+  async listDeviceIds(): Promise<string[]> {
+    const snap = await getDocs(collection(this.fs, `${this.base()}/devices`));
+    return snap.docs.map((d) => d.id);
   }
   /** 기기 연결 끊기: 그 기기는 다음 동기화 때 스스로 연결을 지운다. */
   async removeDevice(deviceId: string) {
@@ -294,6 +516,39 @@ export class Db {
     });
   }
 
+  // ---- Q&A ----
+  watchQuestions(cb: (list: Question[]) => void, max = 60) {
+    const q = query(collection(this.fs, `${this.base()}/qna`), orderBy('createdAt', 'desc'), limit(max));
+    return onSnapshot(q, (snap) => {
+      const list = snap.docs
+        .map((d) => normQuestion(safeJson<Partial<Question> | null>(d.get('data'), null), d.id))
+        .filter((x): x is Question => !!x);
+      list.sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    });
+  }
+  async saveQuestion(q: Question, photo?: string) {
+    if (photo) await setDoc(doc(this.fs, `${this.base()}/qnaPhotos/${q.id}`), { photo, createdAt: q.createdAt });
+    await setDoc(doc(this.fs, `${this.base()}/qna/${q.id}`), {
+      data: JSON.stringify({ ...q, hasPhoto: q.hasPhoto || !!photo }),
+      status: q.status,
+      createdAt: q.createdAt,
+      updatedAt: Date.now(),
+    });
+  }
+  async readQuestionPhoto(id: string): Promise<string> {
+    const snap = await getDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`));
+    return snap.exists() ? String(snap.get('photo') ?? '') : '';
+  }
+  async answerQuestion(q: Question, a: QnaAnswer, close = false) {
+    await this.saveQuestion({ ...q, answers: [...q.answers, a], status: close ? 'closed' : 'answered' });
+    await this.bump((c) => c);
+  }
+  async deleteQuestion(id: string) {
+    await deleteDoc(doc(this.fs, `${this.base()}/qna/${id}`));
+    await deleteDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`)).catch(() => {});
+  }
+
   /** 처음 연결할 때 Firestore 규칙/권한이 맞는지 확인 (쓰기→읽기). */
   async selfTest(): Promise<void> {
     await setDoc(this.ref('config/ping'), { at: Date.now() });
@@ -312,5 +567,20 @@ function normSchedule(s: Schedule | null): Schedule | null {
   return {
     ...s,
     items: (s.items ?? []).map((it) => ({ ...it, criteria: it.criteria ?? '', detail: it.detail ?? '', subject: it.subject ?? '', quiz: it.quiz ?? emptyQuiz() })),
+  };
+}
+
+function normQuestion(q: Partial<Question> | null, id: string): Question | null {
+  if (!q) return null;
+  return {
+    id: q.id || id,
+    text: q.text ?? '',
+    hasPhoto: !!q.hasPhoto,
+    subject: q.subject ?? '',
+    createdAt: Number(q.createdAt ?? 0),
+    deviceId: q.deviceId ?? '',
+    answers: q.answers ?? [],
+    status: q.status ?? 'open',
+    studentSeenAt: Number(q.studentSeenAt ?? 0),
   };
 }

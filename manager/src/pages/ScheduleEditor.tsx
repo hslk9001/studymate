@@ -3,7 +3,7 @@ import { useApp } from '../state';
 import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz, isFocusKind } from '../types';
 import { addDays, dateLabel, fileToJpegBase64, normalizeTime, randomId, sortItems, toMinutes } from '../util';
 import { DateNav, Modal, Spinner } from '../components';
-import { generateQuiz, parseSchedulePhoto } from '../ai';
+import { generateQuiz, parseSchedulePhoto, aiConfig } from '../ai';
 import { GROUP_LABEL, applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 
 function newItem(prev?: ScheduleItem): ScheduleItem {
@@ -90,9 +90,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
     setBusy('AI가 일과표를 읽는 중… (10~30초)');
     try {
       const b64 = await fileToJpegBase64(file);
-      const res = await parseSchedulePhoto({
-        apiKey: secrets.claudeApiKey,
-        model: settings.model,
+      const res = await parseSchedulePhoto(aiConfig(settings, secrets), {
         jpegBase64: b64,
         date,
         quizCount: settings.defaultQuizCount,
@@ -334,9 +332,7 @@ function ItemModal({
                   .join(' / '),
             }
           : it;
-      const qs = await generateQuiz({
-        apiKey: secrets.claudeApiKey,
-        model: settings.model,
+      const qs = await generateQuiz(aiConfig(settings, secrets), {
         item: target,
         count: it.quiz.count || settings.defaultQuizCount,
       });
