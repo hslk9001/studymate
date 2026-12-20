@@ -75,7 +75,7 @@ export interface Settings {
   pcBlockedApps: string[]; // 실행 파일 이름 (예: steam.exe) — 공부 시간엔 바로 꺼져요
   pcDistractingKeywords: string[]; // 창 제목에 이 말이 있으면 딴짓 (예: YouTube) — 창을 내려요
   pcAllowedApps: string[]; // 언제나 허용할 프로그램 (실행 파일 이름)
-  pcAllowedKeywords: string[]; // 창 제목에 이 말이 있으면 막지 않음 (AI 판단보다 우선, 딴짓 키워드보다는 뒤)
+  pcAllowedKeywords: string[]; // 창 제목에 이 말이 있으면 막지 않음 (딴짓 키워드·AI 판단보다 우선)
   pcFollowTablet: boolean; // 태블릿이 (미인증·딴짓 등으로) 잠기면 PC도 같이 잠그기
 }
 
