@@ -1965,3 +1965,33 @@ button.stat:active {
   font-weight: 650;
   margin: 4px 0 6px;
 }
+
+/* ---------------------------------------------------------------- 요일 고르기 */
+.dow-pick {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.dow {
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+.dow.sun {
+  color: var(--bad);
+}
+.dow.sat {
+  color: var(--info);
+}
+.dow.on {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 4px 12px var(--primary-ring);
+}

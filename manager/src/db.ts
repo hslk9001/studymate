@@ -454,6 +454,15 @@ export class Db {
     await this.writeJson(`schedules/${s.date}`, s, { date: s.date, source: s.source });
     await this.bump((c) => c);
   }
+  /** 여러 날 일과표를 한 번에 (기기에 알리는 bump 는 한 번만) */
+  async saveSchedules(list: Schedule[]) {
+    const now = Date.now();
+    for (const s of list) {
+      s.updatedAt = now;
+      await this.writeJson(`schedules/${s.date}`, s, { date: s.date, source: s.source });
+    }
+    if (list.length) await this.bump((c) => c);
+  }
   async deleteScheduleItemsForDate(date: string) {
     await this.writeJson(`schedules/${date}`, {
       date,

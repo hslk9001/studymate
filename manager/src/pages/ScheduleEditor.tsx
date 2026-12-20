@@ -50,7 +50,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
   const [busy, setBusy] = useState('');
   const [uncertain, setUncertain] = useState<string[]>([]);
   const [editing, setEditing] = useState<ScheduleItem | null>(null);
-  const [repeatDays, setRepeatDays] = useState(0);
+  const [repeatOpen, setRepeatOpen] = useState(false);
   const [copyFrom, setCopyFrom] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const dirtyRef = useRef(false);
@@ -106,27 +106,56 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
     }
   }
 
-  async function save() {
+  function cleaned(): ScheduleItem[] | null {
     const sorted = sortItems(items.map((it) => ({ ...it, start: normalizeTime(it.start), end: normalizeTime(it.end) })));
     const errs = validate(sorted);
-    if (errs.length) return toast(errs[0], 'err');
+    if (errs.length) {
+      toast(errs[0], 'err');
+      return null;
+    }
+    return sorted;
+  }
+
+  async function save() {
+    const sorted = cleaned();
+    if (!sorted) return;
     setBusy('저장 중…');
     try {
-      const dates = [date, ...Array.from({ length: repeatDays }, (_, i) => addDays(date, i + 1))];
-      for (const d of dates) {
-        const s: Schedule = {
-          date: d,
-          items: d === date ? sorted : sorted.map((it) => ({ ...it, id: randomId(8) })),
-          note,
-          source: 'manager',
-          paperSubmissionId: d === date ? (remote?.paperSubmissionId ?? '') : '',
-          updatedAt: Date.now(),
-        };
-        await db.saveSchedule(s);
-      }
+      await db.saveSchedule({ date, items: sorted, note, source: 'manager', paperSubmissionId: remote?.paperSubmissionId ?? '', updatedAt: Date.now() });
       setDirty(false);
       setItems(sorted);
-      toast(dates.length > 1 ? `${dates.length}일치 일과표를 저장했어요` : '저장했어요. 태블릿에 곧 반영돼요.');
+      toast('저장했어요. 태블릿에 곧 반영돼요.');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  /** 지금 일과표를 고른 날들에도 넣는다 (이 날도 같이 저장) */
+  async function applyTo(dates: string[], skipExisting: boolean): Promise<void> {
+    const sorted = cleaned();
+    if (!sorted) return;
+    setBusy('여러 날에 넣는 중…');
+    try {
+      const targets: string[] = [];
+      for (const d of dates) {
+        if (skipExisting) {
+          const ex = await db.readSchedule(d);
+          if (ex && ex.items.length > 0) continue;
+        }
+        targets.push(d);
+      }
+      const list: Schedule[] = [
+        { date, items: sorted, note, source: 'manager', paperSubmissionId: remote?.paperSubmissionId ?? '', updatedAt: Date.now() },
+        ...targets.map((d) => ({ date: d, items: sorted.map((it) => ({ ...it, id: randomId(8) })), note, source: 'manager' as const, paperSubmissionId: '', updatedAt: Date.now() })),
+      ];
+      await db.saveSchedules(list);
+      setDirty(false);
+      setItems(sorted);
+      setRepeatOpen(false);
+      const skipped = dates.length - targets.length;
+      toast(`${targets.length}일에 넣었어요${skipped ? ` (일과표가 있던 ${skipped}일은 건너뜀)` : ''}`);
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -266,21 +295,15 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
       </section>
 
       <div class="savebar">
-        <label>
-          같은 일과표를 다음
-          <select value={repeatDays} onChange={(e) => setRepeatDays(Number((e.target as HTMLSelectElement).value))}>
-            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          일에도 적용
-        </label>
-        <button class="btn primary" disabled={!!busy || (!dirty && repeatDays === 0)} onClick={save}>
+        <button class="btn ghost" disabled={!!busy || items.length === 0} onClick={() => setRepeatOpen(true)}>
+          🔁 다른 날에도 넣기
+        </button>
+        <button class="btn primary" disabled={!!busy || !dirty} onClick={save}>
           {dirty ? '💾 저장' : '저장됨'}
         </button>
       </div>
+
+      {repeatOpen && <RepeatModal date={date} busy={!!busy} onClose={() => setRepeatOpen(false)} onApply={applyTo} />}
 
       {editing && (
         <ItemModal
@@ -294,6 +317,88 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
         />
       )}
     </div>
+  );
+}
+
+const DOW_LABEL = ['일', '월', '화', '수', '목', '금', '토'];
+const dowOf = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+};
+
+/** 요일 반복: 고른 요일마다 몇 주 동안 같은 일과표를 넣는다 */
+function RepeatModal({
+  date,
+  busy,
+  onClose,
+  onApply,
+}: {
+  date: string;
+  busy: boolean;
+  onClose: () => void;
+  onApply: (dates: string[], skipExisting: boolean) => Promise<void>;
+}) {
+  const [days, setDays] = useState<Set<number>>(() => new Set([dowOf(date)]));
+  const [weeks, setWeeks] = useState(4);
+  const [skip, setSkip] = useState(true);
+  const toggle = (d: number) => {
+    const next = new Set(days);
+    if (next.has(d)) next.delete(d);
+    else next.add(d);
+    setDays(next);
+  };
+  const preset = (list: number[]) => setDays(new Set(list));
+  const targets = Array.from({ length: weeks * 7 }, (_, i) => addDays(date, i + 1)).filter((d) => days.has(dowOf(d)));
+  const md = (k: string) => `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}`;
+  return (
+    <Modal onClose={onClose}>
+      <h3>🔁 다른 날에도 넣기</h3>
+      <p class="muted small">지금 일과표({md(date)} {DOW_LABEL[dowOf(date)]})를 고른 요일마다 넣어요. 학교 가는 날처럼 매주 같은 일정에 좋아요.</p>
+      <div class="label">요일</div>
+      <div class="dow-pick">
+        {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+          <button key={d} type="button" class={`dow ${days.has(d) ? 'on' : ''} ${d === 0 ? 'sun' : d === 6 ? 'sat' : ''}`} onClick={() => toggle(d)}>
+            {DOW_LABEL[d]}
+          </button>
+        ))}
+      </div>
+      <div class="row wrap" style={{ margin: '8px 0 14px' }}>
+        <button type="button" class="btn ghost small" onClick={() => preset([1, 2, 3, 4, 5])}>
+          평일
+        </button>
+        <button type="button" class="btn ghost small" onClick={() => preset([0, 6])}>
+          주말
+        </button>
+        <button type="button" class="btn ghost small" onClick={() => preset([0, 1, 2, 3, 4, 5, 6])}>
+          매일
+        </button>
+      </div>
+      <label class="block">
+        기간
+        <select value={weeks} onChange={(e) => setWeeks(Number((e.target as HTMLSelectElement).value))}>
+          {[1, 2, 3, 4, 6, 8].map((w) => (
+            <option key={w} value={w}>
+              앞으로 {w}주
+            </option>
+          ))}
+        </select>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" checked={skip} onChange={(e) => setSkip((e.target as HTMLInputElement).checked)} />
+        이미 일과표가 있는 날은 건너뛰기
+      </label>
+      <p class="small muted">
+        {targets.length === 0 ? '요일을 골라 주세요.' : `${targets.length}일: ${targets.slice(0, 10).map((d) => `${md(d)}(${DOW_LABEL[dowOf(d)]})`).join(', ')}${targets.length > 10 ? ' …' : ''}`}
+      </p>
+      <div class="row">
+        <button class="btn primary" disabled={busy || targets.length === 0} onClick={() => onApply(targets, skip)}>
+          {busy ? '넣는 중…' : `${targets.length}일에 넣기`}
+        </button>
+        <button class="btn ghost" onClick={onClose}>
+          취소
+        </button>
+      </div>
+    </Modal>
   );
 }
 
