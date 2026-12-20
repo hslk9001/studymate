@@ -631,6 +631,7 @@ export async function weeklyReview(ai: AiConfig, opts: { studentName: string; ma
     'summary: 2~3문장 요약. good: 잘한 점 2~3개. improve: 아쉬운 점 1~3개. next_week: 다음 주에 해 볼 구체적인 제안 2~3개 (일과표·과목 배분·쉬는 시간 등).',
     `message_to_student: ${opts.studentName}에게 보낼 따뜻하고 짧은 한마디 (반말, 1~2문장, 잔소리보다 응원).`,
     '기록이 거의 없으면 그렇다고 솔직히 말하고, 없는 사실을 지어내지 마.',
+    'upcomingExams 가 있으면 남은 날짜에 맞춰 다음 주 제안에 반영해 (예: 시험 과목 비중 늘리기, 복습 퀴즈·오답 노트 다시 보기).',
   ].join('\n');
   return structured(ai, system, [{ text: JSON.stringify(opts.report) }], WeeklyOut, 'low');
 }

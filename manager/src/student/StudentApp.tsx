@@ -29,7 +29,7 @@ import {
   type Submission,
   type SubmissionStatus,
 } from '../types';
-import { addDays, dateKey, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes } from '../util';
+import { addDays, dateKey, ddayLabel, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes, upcomingExams } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -370,8 +370,18 @@ function Today({ ctx, current, onPhoto, onQuiz, onDisconnect }: { ctx: Ctx2; cur
         {v.action === 'quiz' ? '🧠 복습 문제 풀기' : v.action === 'retake' ? '📸 다시 찍기' : '📸 인증 사진 찍기'}
       </button>
     );
+  const exams = upcomingExams(s.exams, ctx.date).slice(0, 3);
   return (
     <>
+      {exams.length > 0 && (
+        <div class="exam-strip">
+          {exams.map((e) => (
+            <div class={`exam-pill ${e.left <= 7 ? 'soon' : ''}`} key={e.id}>
+              <b>{ddayLabel(e.left)}</b> {e.name}
+            </div>
+          ))}
+        </div>
+      )}
       {current && (
         <section class="card now-card">
           <div class="row">

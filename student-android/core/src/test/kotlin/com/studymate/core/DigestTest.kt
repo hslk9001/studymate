@@ -58,6 +58,26 @@ class DigestTest {
     }
 
     @Test
+    fun examsCountdown() {
+        val today = java.time.LocalDate.parse(day)
+        val exams = listOf(
+            Exam("1", "기말고사", "2027-01-23"),
+            Exam("2", "단원평가", "2027-01-11"),
+            Exam("3", "지난 시험", "2027-01-05"),
+            Exam("4", "", "2027-01-20"),
+            Exam("5", "날짜 틀림", "1월 30일"),
+            Exam("6", "모의고사", "2027-06-01"),
+        )
+        val up = Exams.upcoming(exams, today)
+        assertEquals(listOf("단원평가", "기말고사", "모의고사"), up.map { it.name })
+        assertEquals(listOf("D-day", "D-12"), up.take(2).map { it.label })
+        val m = Digest.build(day, "민수", sch, emptyMap(), emptyMap(), exams = up)!!
+        // 60일 넘게 남은 시험은 하루 정리에 안 넣는다
+        assertTrue(m.body, m.body.contains("🎯 단원평가 D-day · 기말고사 D-12"))
+        assertFalse(m.body, m.body.contains("모의고사"))
+    }
+
+    @Test
     fun quietDayIsLowPriorityAndTutorModeSkipsApps() {
         val states = mapOf("a" to "done", "b" to "done", "d" to "done", "e" to "done")
         val m = Digest.build(day, "민수", sch, states, emptyMap())!!

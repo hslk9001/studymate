@@ -2003,3 +2003,66 @@ button.stat:active {
   color: var(--on-primary);
   box-shadow: 0 4px 12px var(--primary-ring);
 }
+
+/* ---------------------------------------------------------------- 시험 D-day */
+.exam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.exam {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.exam-d {
+  font-weight: 800;
+  color: var(--primary);
+  min-width: 62px;
+  font-variant-numeric: tabular-nums;
+}
+.exam.soon .exam-d {
+  color: var(--bad);
+}
+.exam-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.exam-form {
+  margin-top: 10px;
+}
+.exam-form input {
+  flex: 1;
+  min-width: 150px;
+  margin: 0;
+}
+.exam-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.exam-pill {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 8px 14px;
+  box-shadow: var(--shadow-sm);
+  font-size: 0.95rem;
+}
+.exam-pill b {
+  color: var(--primary);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.exam-pill.soon {
+  border-color: color-mix(in srgb, var(--bad) 35%, var(--line));
+}
+.exam-pill.soon b {
+  color: var(--bad);
+}

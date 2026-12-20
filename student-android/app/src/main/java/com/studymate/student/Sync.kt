@@ -11,6 +11,7 @@ import com.studymate.core.Command
 import com.studymate.core.DeviceStatus
 import com.studymate.core.Digest
 import com.studymate.core.Engine
+import com.studymate.core.Exams
 import com.studymate.core.FirestoreRest
 import com.studymate.core.ItemProgress
 import com.studymate.core.ItemProgressSummary
@@ -149,7 +150,8 @@ object Sync {
         try {
             if (fs.get("digests/$dk") == null) {
                 fs.set("digests/$dk", mapOf("by" to st.deviceId), mapOf("at" to now))
-                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR)
+                val exams = Exams.upcoming(st.settings.exams, LocalDate.parse(dk))
+                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams)
                 if (msg != null) Remote.push(msg.title, msg.body, msg.priority, listOf("bar_chart"))
             }
             Store.update { it.copy(digestSentDate = dk) }

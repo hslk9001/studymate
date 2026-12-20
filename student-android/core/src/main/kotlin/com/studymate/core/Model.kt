@@ -60,6 +60,9 @@ data class ScheduleItem(
 }
 
 @Serializable
+data class Exam(val id: String = "", val name: String = "", val date: String = "")
+
+@Serializable
 data class Schedule(
     val date: String = "",
     val items: List<ScheduleItem> = emptyList(),
@@ -114,6 +117,8 @@ data class Settings(
     val qnaGuides: Map<String, String> = emptyMap(),
     /** 그날 마지막 일정이 끝나고 30분 뒤 형에게 「오늘 정리」 알림 (태블릿이 보냄) */
     val dailyDigest: Boolean = true,
+    /** 다가오는 시험 (첫 화면에 D-day 로 보인다) */
+    val exams: List<Exam> = emptyList(),
 )
 
 const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"

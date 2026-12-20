@@ -96,6 +96,14 @@ export interface Settings {
   qnaGuide: string;
   /** 과목별 지침. 키: 국어·수학·영어·탐구·한국사·기타 */
   qnaGuides: Record<string, string>;
+  /** 다가오는 시험 (학생 화면에 D-day 로 보인다) */
+  exams: Exam[];
+}
+
+export interface Exam {
+  id: string;
+  name: string;
+  date: string; // YYYY-MM-DD
 }
 
 /** 질문 답변 가이드를 적을 수 있는 과목 (학생이 질문할 때 고르는 칩과 같다) */
@@ -408,6 +416,7 @@ export function defaultSettings(): Settings {
     qnaNightEnd: 8,
     qnaGuide: '',
     qnaGuides: {},
+    exams: [],
   };
 }
 

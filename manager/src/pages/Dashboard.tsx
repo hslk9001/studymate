@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, deviceIcon } from '../state';
-import type { AppEvent, ItemProgressSummary, Schedule, ScheduleItem, Submission } from '../types';
+import type { AppEvent, Exam, ItemProgressSummary, Schedule, ScheduleItem, Submission } from '../types';
 import { KIND_LABEL } from '../types';
-import { dateKey, dateLabel, timeLabel, toMinutes, sortItems } from '../util';
+import { dateKey, dateLabel, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { DevicesCard } from './Devices';
 
@@ -84,6 +84,8 @@ export function Dashboard() {
         />
       )}
 
+      <ExamsCard />
+
       <DevicesCard />
 
       {/* 확인 필요 */}
@@ -157,6 +159,74 @@ export function Dashboard() {
         </ul>
       </section>
     </div>
+  );
+}
+
+/** 다가오는 시험: 넣으면 학생 화면에 D-day 로 보인다 */
+function ExamsCard() {
+  const { db, settings, toast, person } = useApp();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [date, setDate] = useState('');
+  const list = upcomingExams(settings.exams);
+  const save = async (exams: Exam[], ok: string) => {
+    try {
+      await db.saveSettings({ ...settings, exams });
+      toast(ok);
+      return true;
+    } catch (e) {
+      toast((e as Error).message, 'err');
+      return false;
+    }
+  };
+  const add = async () => {
+    if (!name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('시험 이름과 날짜를 넣어 주세요', 'err');
+    if (daysUntil(date) < 0) return toast('오늘이나 그 뒤 날짜를 골라 주세요', 'err');
+    // 지난 시험은 이참에 정리한다
+    const keep = (settings.exams ?? []).filter((e) => daysUntil(e.date) >= 0);
+    if (await save([...keep, { id: randomId(8), name: name.trim().slice(0, 30), date }], `넣었어요. ${person?.name ?? '학생'} 화면에 ${ddayLabel(daysUntil(date))} 로 보여요`)) {
+      setName('');
+      setDate('');
+      setOpen(false);
+    }
+  };
+  return (
+    <section class="card exams-card">
+      <div class="card-head">
+        <h3>🎯 다가오는 시험</h3>
+        <button class="btn ghost small" onClick={() => setOpen(!open)}>
+          {open ? '닫기' : '＋ 시험 넣기'}
+        </button>
+      </div>
+      {list.length === 0 && !open && <div class="muted small">시험 날짜를 넣으면 학생 태블릿·아이폰 첫 화면에 「기말고사 D-12」처럼 보이고, 하루 정리·주간 리포트에도 들어가요.</div>}
+      {list.length > 0 && (
+        <div class="exam-list">
+          {list.map((e) => (
+            <div class={`exam ${e.left <= 7 ? 'soon' : ''}`} key={e.id}>
+              <span class="exam-d">{ddayLabel(e.left)}</span>
+              <span class="exam-name">{e.name}</span>
+              <span class="muted small">{mdLabel(e.date)}</span>
+              <button
+                class="btn ghost small"
+                aria-label={`${e.name} 지우기`}
+                onClick={() => confirm(`「${e.name}」 시험을 지울까요?`) && save((settings.exams ?? []).filter((x) => x.id !== e.id), '지웠어요')}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div class="row wrap exam-form">
+          <input placeholder="예) 기말고사, 수학 단원평가" value={name} maxLength={30} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <input type="date" value={date} min={dateKey()} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+          <button class="btn primary" onClick={add}>
+            넣기
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

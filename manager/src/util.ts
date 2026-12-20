@@ -120,3 +120,27 @@ export function safeJson<T>(text: unknown, fallback: T): T {
     return fallback;
   }
 }
+
+/** 오늘부터 그 날까지 며칠 남았나 (지났으면 음수) */
+export function daysUntil(key: string, today: string = dateKey()): number {
+  const [y1, m1, d1] = today.split('-').map(Number);
+  const [y2, m2, d2] = key.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
+}
+
+export const ddayLabel = (n: number) => (n === 0 ? 'D-day' : n > 0 ? `D-${n}` : `D+${-n}`);
+
+/** 오늘 이후 시험만, 가까운 순 */
+export function upcomingExams<T extends { date: string; name: string }>(exams: T[] | undefined, today: string = dateKey()): (T & { left: number })[] {
+  return (exams ?? [])
+    .filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.name.trim())
+    .map((e) => ({ ...e, left: daysUntil(e.date, today) }))
+    .filter((e) => e.left >= 0)
+    .sort((a, b) => a.left - b.left);
+}
+
+/** "2027-01-12" → "1/12" */
+export function mdLabel(key: string): string {
+  const [, m, d] = key.split('-').map(Number);
+  return `${m}/${d}`;
+}

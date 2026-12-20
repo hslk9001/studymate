@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Engine
+import com.studymate.core.Exams
 import com.studymate.core.progressKey
 import com.studymate.student.Updater
 import com.studymate.student.Clock
@@ -103,6 +104,27 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                     Text("${today.format(DATE_FMT)} · ${Clock.hhmm(now)}", fontSize = 17.sp, color = C.Muted)
                 }
                 TextButton({ pinFor = true }) { Text("⚙️", fontSize = 26.sp) }
+            }
+
+            // ---- 시험 D-day ----
+            val exams = Exams.upcoming(s.exams, today).take(3)
+            if (exams.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    exams.forEach { e ->
+                        val soon = e.left <= 7
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (soon) C.BadSoft else Color.White)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("🎯 ${e.label}", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = if (soon) C.Bad else C.Primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(e.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
 
             // ---- 새 버전 ----

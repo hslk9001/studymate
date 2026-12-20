@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
-import { addDays, dateKey, randomId, sortItems, toMinutes } from '../util';
+import { addDays, dateKey, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 
 type Lite = Omit<Submission, 'photo'>;
@@ -192,6 +192,8 @@ export function Report() {
         quiz: { count: r.quizCount, correct: r.quizScore, total: r.quizTotal, wrongQuestions: r.wrong.slice(0, 8).map((w) => `${w.subject || w.title}: ${w.q.q}`) },
         photo: { aiRejected: r.aiRejected, flaggedSuspicious: r.flagged },
         questionsAsked: r.questions,
+        wrongReviewedAndKnown: r.wrong.filter((w) => known.has(w.key)).length,
+        upcomingExams: upcomingExams(settings.exams, addDays(start, 7)).map((e) => ({ name: e.name, date: e.date, daysLeftFromNextMonday: e.left })),
       };
       const out = await weeklyReview(aiConfig(global, hubSecrets, 'report'), { studentName: person.name, managerName: settings.managerName || '형', report: payload });
       setReview(out);
