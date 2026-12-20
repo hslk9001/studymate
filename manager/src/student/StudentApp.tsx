@@ -1179,7 +1179,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
           </p>
         )}
         {problem && (title || subject) && <div class="small bad-text">{problem}</div>}
-        <div class="row wrap">
+        <div class="row wrap plan-actions">
           {onDelete &&
             (sure ? (
               <button class="btn danger" onClick={onDelete}>

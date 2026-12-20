@@ -124,3 +124,60 @@ div.center {
   opacity: 0.5;
   pointer-events: none;
 }
+/* 아이폰: 일정 창이 화면 밖으로 삐져나오거나 저장 버튼이 사파리 아래 막대에 가려지지 않게 */
+.student .modal-bg,
+.modal-bg {
+  padding: 16px 12px calc(110px + env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.modal {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.plan-form,
+.plan-form label,
+.plan-form .row {
+  min-width: 0;
+  max-width: 100%;
+}
+.plan-form .row > label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.plan-form input,
+.plan-form input[type='time'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+  display: block;
+}
+.plan-form input[type='time']::-webkit-date-and-time-value {
+  text-align: left;
+}
+.plan-form input[type='checkbox'] {
+  width: 22px;
+  -webkit-appearance: auto;
+  appearance: auto;
+  display: inline-block;
+}
+.plan-actions {
+  position: sticky;
+  bottom: -4px;
+  background: #fff;
+  padding: 10px 0 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.plan-form input[type='time'] {
+  padding-left: 10px;
+  padding-right: 6px;
+  font-size: 15px;
+}
+.plan-form input[type='time']::-webkit-calendar-picker-indicator {
+  display: none;
+}
