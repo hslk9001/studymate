@@ -66,6 +66,7 @@ class GuardAccessibilityService : AccessibilityService() {
             bringBack("")
             return
         }
+        if (!st.monitors) return // 과외용: 앱을 보지 않는다
         val focus = Policy.activeFocus(st, now) ?: return
         val why = Policy.distractingWhy(ctx, st, pkg)
         if (why != null) {

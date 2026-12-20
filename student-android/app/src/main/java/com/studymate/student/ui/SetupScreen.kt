@@ -34,7 +34,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.studymate.student.Updater
+import com.studymate.core.Modes
 import com.studymate.student.Protect
+import com.studymate.student.Store
 
 private fun open(ctx: Context, i: Intent) {
     try {
@@ -58,7 +60,12 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     var showSkip by remember { mutableStateOf(false) }
 
-    val required = p.notifications && camOk && p.accessibility && p.overlay && p.deviceAdmin
+    val mode = Store.current.mode
+    val strong = mode == Modes.STRONG
+    val monitors = mode != Modes.TUTOR
+    val required = camOk && Protect.requiredOk(p, mode)
+    var n = 0
+    fun num() = "${++n}. "
     Column(
         Modifier
             .fillMaxSize()
@@ -67,36 +74,40 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (firstTime) "처음 설정" else "보호 기능 설정", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Text(if (firstTime) "처음 설정" else "권한 설정", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Section(container = C.PrimarySoft) {
+                Text("이 기기 관리 방식: ${Modes.label(mode)}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.Primary)
+                Text(Modes.help(mode) + " (${Store.current.settings.managerName}이(가) 매니저 앱에서 바꿀 수 있어요)", fontSize = 15.sp)
+            }
             Text(
-                "아래 항목을 차례대로 켜 주세요. 형(또는 엄마)이 같이 해 주면 좋아요. " +
-                    "켜 둔 기능을 나중에 끄면 형에게 알림이 가요.",
+                "아래 항목을 차례대로 켜 주세요." + if (monitors) " 켜 둔 기능을 나중에 끄면 ${Store.current.settings.managerName}에게 알림이 가요." else "",
                 fontSize = 16.sp, color = C.Muted,
             )
             Step(
-                "1. 알림 허용", "일정 시작·끝, 인증 재촉 알림을 받아요.", p.notifications,
+                num() + "알림 허용", "일정 시작·끝, 인증 재촉 알림을 받아요.", p.notifications,
             ) {
                 if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else open(ctx, Protect.appDetails(ctx))
             }
-            Step("2. 카메라 허용", "공부 인증 사진과 종이 일과표를 찍어요.", camOk) {
+            Step(num() + "카메라 허용", "공부 인증 사진과 종이 일과표를 찍어요.", camOk) {
                 camLauncher.launch(Manifest.permission.CAMERA)
             }
-            Step(
-                "3. 다른 앱 위에 표시", "잠겼을 때 잠금 화면을 바로 띄우려면 필요해요. 목록에서 「스터디메이트」를 찾아 켜 주세요.", p.overlay,
+            if (monitors) Step(
+                num() + "다른 앱 위에 표시", (if (strong) "잠겼을 때 잠금 화면을" else "딴짓 경고 화면을") + " 바로 띄우려면 필요해요. 목록에서 「스터디메이트」를 찾아 켜 주세요.", p.overlay,
             ) { open(ctx, Protect.overlaySettings(ctx)) }
-            Step(
-                "4. 접근성 서비스 켜기",
+            if (monitors) Step(
+                num() + "접근성 서비스 켜기",
                 "설정 → 접근성 → 설치된 앱(또는 설치된 서비스) → 「스터디메이트 지킴이」 → 켜기.\n" +
                     "켜기가 회색으로 막혀 있으면: 아래 「앱 정보」 → 오른쪽 위 ⋮ → 「제한된 설정 허용」을 누른 뒤 다시 해 보세요.",
                 p.accessibility,
                 extra = { TextButton({ open(ctx, Protect.appDetails(ctx)) }) { Text("앱 정보 열기") } },
             ) { open(ctx, Protect.accessibilitySettings()) }
-            Step(
-                "5. 기기 관리자 켜기", "켜 두면 스터디메이트를 함부로 지울 수 없어요.", p.deviceAdmin,
+            if (strong) Step(
+                num() + "기기 관리자 켜기", "켜 두면 스터디메이트를 함부로 지울 수 없어요.", p.deviceAdmin,
             ) { open(ctx, Protect.adminRequest(ctx)) }
+            val needN = n
             Step(
-                "6. 배터리 최적화 제외", "앱이 꺼지지 않고 제때 알림을 보내요. 「허용」을 눌러 주세요.\n" +
+                num() + "배터리 최적화 제외", "앱이 꺼지지 않고 제때 알림을 보내요. 「허용」을 눌러 주세요.\n" +
                     "삼성 태블릿이면 설정 → 배터리 → 백그라운드 사용 제한 → 「절전 예외 앱」에도 스터디메이트를 추가해 주세요.",
                 p.batteryOptIgnored, optional = true,
             ) { open(ctx, Protect.batterySettings(ctx)) }
@@ -107,7 +118,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
                 ) { open(ctx, Updater.permissionIntent(ctx)) }
             }
             if (!p.exactAlarm) {
-                Step("7. 알람 및 리마인더 허용", "정확한 시간에 알림을 보내요.", p.exactAlarm, optional = true) {
+                Step(num() + "알람 및 리마인더 허용", "정확한 시간에 알림을 보내요.", p.exactAlarm, optional = true) {
                     open(ctx, Protect.exactAlarmSettings(ctx))
                 }
             }
@@ -116,7 +127,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
                     open(ctx, Protect.dateSettings())
                 }
             }
-            Section(title = if (p.deviceOwner) "✅ 강력 잠금 모드 켜짐" else "(선택) 강력 잠금 모드", container = if (p.deviceOwner) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
+            if (strong) Section(title = if (p.deviceOwner) "✅ 강력 잠금 모드 켜짐" else "(선택) 강력 잠금 모드", container = if (p.deviceOwner) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
                 Text(
                     if (p.deviceOwner) "잠기면 홈·최근 앱 버튼까지 막히고, 공부 시간엔 딴짓 앱이 아예 실행되지 않아요."
                     else "컴퓨터에 연결해서 한 번 설정하면, 잠겼을 때 홈 버튼까지 막는 더 강한 잠금을 쓸 수 있어요. 방법은 설명서(README)의 「강력 잠금」을 보세요.",
@@ -126,9 +137,9 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
             if (required) {
                 BigButton(if (firstTime) "시작하기" else "확인", onDone, Modifier.fillMaxWidth(), color = C.Ok)
             } else {
-                Alert("필수 항목(1~5)을 모두 켜야 시작할 수 있어요.")
+                Alert("필수 항목(1~$needN)을 모두 켜야 시작할 수 있어요.")
                 if (showSkip) {
-                    Alert("일부를 건너뛰면 잠금·딴짓 차단이 제대로 안 될 수 있고, 형 앱에 경고가 떠요.", fg = C.Bad, bg = C.BadSoft)
+                    Alert(if (monitors) "일부를 건너뛰면 딴짓 경고가 제대로 안 될 수 있고, 형 앱에 경고가 떠요." else "알림을 안 켜면 일정 시작·끝을 놓칠 수 있어요.", fg = C.Bad, bg = C.BadSoft)
                     SoftButton("그래도 시작", onDone)
                 } else {
                     TextButton({ showSkip = true }) { Text("기기에서 안 되는 항목이 있나요?") }

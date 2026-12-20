@@ -39,7 +39,7 @@ object AppJudge {
     }
 
     private fun judge(ctx: Context, pkg: String) {
-        val claude = Remote.claude() ?: return
+        val claude = Remote.ai() ?: return
         val now = Clock.now()
         val day = Clock.today(now).toString()
         var allowed = false

@@ -21,6 +21,8 @@ type Pairing struct {
 	ProjectID string `json:"projectId"`
 	APIKey    string `json:"apiKey"`
 	FID       string `json:"fid"`
+	Mode      string `json:"mode,omitempty"` // 연결 코드에 들어 있던 관리 강도
+	Name      string `json:"name,omitempty"`
 }
 
 func ParsePairing(code string) (Pairing, bool) {
@@ -42,11 +44,19 @@ func ParsePairing(code string) (Pairing, bool) {
 		P string `json:"p"`
 		K string `json:"k"`
 		F string `json:"f"`
+		M string `json:"m"`
+		N string `json:"n"`
 	}
 	if json.Unmarshal(raw, &o) != nil || o.P == "" || o.K == "" || len(o.F) < 24 {
 		return Pairing{}, false
 	}
-	return Pairing{ProjectID: o.P, APIKey: o.K, FID: o.F}, true
+	m := o.M
+	switch m {
+	case "strong", "weak", "tutor":
+	default:
+		m = ""
+	}
+	return Pairing{ProjectID: o.P, APIKey: o.K, FID: o.F, Mode: m, Name: o.N}, true
 }
 
 type HTTPError struct {

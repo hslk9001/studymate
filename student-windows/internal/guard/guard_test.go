@@ -706,3 +706,70 @@ func TestAIClientRequestShape(t *testing.T) {
 		t.Fatalf("페이지 제목을 보낸다: %s", b)
 	}
 }
+
+func TestWeakModeWarnsAndReportsButNeverLocks(t *testing.T) {
+	now := at(9, 10)
+	g, p := newTestGuard(t, &now)
+	g.st.Command.DeviceModes = map[string]string{"pc1": "weak"}
+	rep := Report{Foreground: &WindowInfo{Hwnd: 1, Exe: "chrome.exe", Title: "영상 - YouTube - Chrome"}, Windows: []WindowInfo{{Hwnd: 1, Exe: "chrome.exe", Title: "영상 - YouTube - Chrome"}}}
+	for i := 0; i < 4; i++ {
+		res := g.HandleReport(rep)
+		if len(res.Minimize) != 1 {
+			t.Fatalf("약하게도 오락 창은 내린다: %v", res.Minimize)
+		}
+		now = now.Add(31 * time.Second)
+	}
+	g.Enforce()
+	if g.State().Locked {
+		t.Fatal("약하게는 잠그지 않는다")
+	}
+	if len(g.st.SoftReasons) == 0 || g.st.SoftReasons[0].Type != "distraction" {
+		t.Fatalf("잠갔을 이유는 형한테 알릴 것으로 남는다: %+v", g.st.SoftReasons)
+	}
+	if !strings.Contains(g.notice.Title, "알렸어요") {
+		t.Fatalf("경고 화면에 잠금 대신 알림: %+v", g.notice)
+	}
+	reports, pushes := 0, 0
+	for _, op := range g.st.Outbox {
+		if op.Strings["type"] == "report" {
+			reports++
+		}
+		if op.Ntfy != nil && strings.Contains(op.Ntfy.Title, "알림") {
+			pushes++
+		}
+		if op.Strings["type"] == "lock" {
+			t.Fatal("잠금 기록이 있으면 안 됨")
+		}
+	}
+	if reports != 1 || pushes != 1 {
+		t.Fatalf("형한테 한 번 알린다: %d %d", reports, pushes)
+	}
+	st, _ := g.statusLocked()
+	if st.Mode != "weak" || st.Locked {
+		t.Fatalf("상태에 관리 강도가 들어간다: %+v", st.Mode)
+	}
+	// 수업 끝나고 인증 안 해도 잠그지 않는다
+	now = at(10, 40)
+	g.Enforce()
+	if g.State().Locked {
+		t.Fatal("인증을 안 해도 약하게는 안 잠근다")
+	}
+	_ = p
+}
+
+func TestTutorModeDoesNotWatch(t *testing.T) {
+	now := at(9, 10)
+	g, p := newTestGuard(t, &now)
+	g.cfg.Pairing.Mode = "tutor"
+	p.running = []string{"steam.exe"}
+	g.st.Settings.PcBlockedApps = []string{"steam.exe"}
+	res := g.HandleReport(Report{Foreground: &WindowInfo{Hwnd: 1, Exe: "chrome.exe", Title: "영상 - YouTube - Chrome"}, Windows: []WindowInfo{{Hwnd: 1, Exe: "chrome.exe", Title: "영상 - YouTube - Chrome"}}})
+	g.Enforce()
+	if len(res.Minimize) != 0 || len(p.killed) != 0 || g.st.Distractions["2026-03-02_m"] != 0 {
+		t.Fatalf("과외용은 막지도 세지도 않는다: %v %v", res.Minimize, p.killed)
+	}
+	st, _ := g.statusLocked()
+	if st.Pc.Activity.Current != nil || st.ForegroundApp != "" || st.Mode != "tutor" {
+		t.Fatalf("과외용은 활동을 보내지 않는다: %+v", st.Pc.Activity)
+	}
+}

@@ -311,4 +311,39 @@ class EngineTest {
         assertEquals("13:05", normalizeHm("13:5"))
         assertEquals("15:00", normalizeHm("15시"))
     }
+
+    @Test
+    fun weakAndTutorModesNeverLockButReport() {
+        val cmd = Command(manualLock = ManualLock(true, "잠가", t(9, 0)))
+        var p = Engine.run(input(t(9, 1)).copy(mode = Modes.WEAK)).progress
+        p = Engine.run(input(t(10, 30), p).copy(mode = Modes.WEAK)).progress
+        val end = Engine.run(input(t(10, 30), emptyMap()).copy(mode = Modes.WEAK))
+        assertTrue(end.actions.none { it.text.contains("잠겨") })
+        val o = Engine.run(input(t(10, 40), p, command = cmd).copy(mode = Modes.WEAK))
+        assertFalse(o.locked)
+        assertEquals(listOf("missing_photo"), o.softReasons.map { it.type }) // 형이 건 잠금은 약하게에선 무시
+        assertEquals("missed", o.states["m"])
+
+        // 딴짓: 약하게는 기준 횟수에 보고, 과외용은 세지 않는다
+        var d = ItemProgress(date = date, itemId = "m")
+        repeat(3) { i -> d = Engine.recordDistraction(d, t(9, 10 + i))!! }
+        val weak = Engine.run(input(t(9, 14), mapOf(key("m") to d)).copy(mode = Modes.WEAK))
+        assertFalse(weak.locked)
+        assertEquals("distraction", weak.softReasons.single().type)
+        val tutor = Engine.run(input(t(9, 14), mapOf(key("m") to d)).copy(mode = Modes.TUTOR))
+        assertTrue(tutor.softReasons.isEmpty())
+        // 강하게는 그대로 잠금
+        assertEquals("distraction", Engine.run(input(t(9, 14), mapOf(key("m") to d))).lockReasons.single().type)
+    }
+
+    @Test
+    fun pairingCodeCarriesModeAndName() {
+        val json = """{"p":"proj","k":"key","f":"abcdefghijklmnopqrstuvwxyz12","m":"tutor","n":"김과외"}"""
+        val code = "SM1." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
+        val p = Pairing.parse(code)!!
+        assertEquals("tutor", p.mode)
+        assertEquals("김과외", p.name)
+        val old = Pairing.parse("SM1." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("""{"p":"a","k":"b","f":"abcdefghijklmnopqrstuvwxyz12","m":"bogus"}""".toByteArray()))!!
+        assertEquals("", old.mode)
+    }
 }

@@ -30,6 +30,8 @@ object Engine {
         val previousReasons: List<LockReason> = emptyList(),
         /** 이 기기 id. command.deviceLocks 에서 이 기기 잠금을 찾는다 */
         val deviceId: String = "",
+        /** 관리 강도: strong 만 잠근다. weak·tutor 는 잠글 일을 softReasons 로 알려 주기만 한다 */
+        val mode: String = Modes.STRONG,
     )
 
     data class Output(
@@ -41,6 +43,8 @@ object Engine {
         val currentItem: ScheduleItem?,
         val activeStudyItem: ScheduleItem?,
         val pinOverride: Boolean,
+        /** 약하게·과외용: 강하게였다면 잠갔을 이유 (형에게 보고만 한다) */
+        val softReasons: List<LockReason> = emptyList(),
     ) {
         val locked: Boolean get() = lockReasons.isNotEmpty()
     }
@@ -88,6 +92,8 @@ object Engine {
 
     fun run(inp: Input): Output {
         val s = inp.settings
+        val strong = inp.mode == Modes.STRONG
+        val lockWord = if (strong) "태블릿이 잠겨요" else "${s.managerName}에게 알려요"
         val nowMin = ((inp.now - inp.dayStart) / MIN).toInt()
         val items = (inp.schedule?.takeIf { it.date == inp.date }?.items ?: emptyList())
             .filter { it.startMin >= 0 && it.endMin > it.startMin }
@@ -154,7 +160,11 @@ object Engine {
                     actions += NotifyAction(
                         NotifyKind.END_REQUIRED, item.id,
                         if (ev.photoSatisfied) "🧠 ${item.title} 복습 퀴즈를 풀어요" else "📸 ${item.title} 끝! 인증 사진을 찍어요",
-                        if (s.graceMinutes > 0) "${s.graceMinutes}분 안에 안 하면 태블릿이 잠겨요." else "인증할 때까지 태블릿이 잠겨요.",
+                        when {
+                            s.graceMinutes > 0 -> "${s.graceMinutes}분 안에 안 하면 $lockWord."
+                            strong -> "인증할 때까지 태블릿이 잠겨요."
+                            else -> "지금 인증해 주세요. 안 하면 $lockWord."
+                        },
                         openApp = true,
                     )
                     p = p.copy(lastNagAt = inp.now)
@@ -178,7 +188,7 @@ object Engine {
                     actions += NotifyAction(
                         NotifyKind.NAG, item.id,
                         "⚠️ ${item.title} 인증 안 했어요",
-                        "${left}분 뒤에 태블릿이 잠겨요. 지금 찍어 주세요.",
+                        if (strong) "${left}분 뒤에 태블릿이 잠겨요. 지금 찍어 주세요." else "${left}분 안에 찍어 주세요. 안 하면 ${s.managerName}에게 알려요.",
                         openApp = true,
                     )
                     p = p.copy(lastNagAt = inp.now)
@@ -200,11 +210,12 @@ object Engine {
                         reasons += LockReason(if (ev.photoSatisfied) "quiz" else "missing_photo", item.id, item.title)
                 }
             }
-            if (distractionLocks(s, p.distractions) && !p.forgiven) {
+            if (inp.mode != Modes.TUTOR && distractionLocks(s, p.distractions) && !p.forgiven) {
                 val app = p.lastDistractionApp.takeIf { it.isNotBlank() }?.let { "($it 등) " } ?: ""
                 reasons += LockReason(
                     "distraction", item.id, item.title,
-                    message = "${item.title} 시간에 오락 앱${app}을 ${p.distractions}번 열려고 했어요. 경고를 ${p.distractions - 1}번 받고도 또 열어서 잠겼어요.",
+                    message = "${item.title} 시간에 오락 앱${app}을 ${p.distractions}번 열려고 했어요. 경고를 ${p.distractions - 1}번 받고도 또 열었어요" +
+                        if (strong) " (잠김)." else ".",
                 )
             }
 
@@ -217,19 +228,21 @@ object Engine {
 
         val mine = inp.command.deviceLocks[inp.deviceId]?.takeIf { inp.deviceId.isNotBlank() && it.locked }
         val manual = inp.command.manualLock.takeIf { it.locked } ?: mine
-        if (manual != null) {
+        if (manual != null && strong) {
             reasons.add(0, LockReason("manual", message = manual.message))
         }
 
-        val finalReasons = if (pinOverride) emptyList() else reasons.map { r ->
+        val stamped = reasons.map { r ->
             val prev = inp.previousReasons.firstOrNull { it.type == r.type && it.itemId == r.itemId }
             r.copy(since = prev?.since ?: inp.now)
         }
+        val finalReasons = if (pinOverride || !strong) emptyList() else stamped
+        val soft = if (strong) emptyList() else stamped
         val futureWakes = wakes.filter { it > inp.now + 1000 }
         val fallback = inp.now + 15 * MIN
         val nextWake = (futureWakes.minOrNull() ?: fallback).coerceAtMost(fallback)
 
-        return Output(progress, states, finalReasons, actions, nextWake, current, activeStudy, pinOverride)
+        return Output(progress, states, finalReasons, actions, nextWake, current, activeStudy, pinOverride, soft)
     }
 
     /** 형이 「잠금 모두 풀기」를 누르거나 엄마 PIN이 들어왔을 때: 이미 지난 미인증 일정과 딴짓 기록을 용서한다. */

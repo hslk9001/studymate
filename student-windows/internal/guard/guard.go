@@ -81,6 +81,8 @@ type State struct {
 	PinFailures     int                `json:"pinFailures"`
 	PinBlockedUntil int64              `json:"pinBlockedUntil"`
 	Reasons         []model.LockReason `json:"reasons"`
+	SoftReasons     []model.LockReason `json:"softReasons"`
+	AppliedMode     string             `json:"appliedMode"`
 	UnlockReqAt     int64              `json:"unlockRequestAt"`
 	Outbox          []outOp            `json:"outbox"`
 	Noticed         map[string]bool    `json:"noticed"`
@@ -351,7 +353,11 @@ func (g *Guard) fetch(ctx context.Context) {
 			if found, err := fs.GetJSON(ctx, "config/secrets", &sec); err == nil {
 				g.mu.Lock()
 				if found {
-					g.apiKey = strings.TrimSpace(sec.ClaudeAPIKey)
+					if g.st.Settings.Provider == "gemini" {
+						g.apiKey = strings.TrimSpace(sec.GeminiAPIKey)
+					} else {
+						g.apiKey = strings.TrimSpace(sec.ClaudeAPIKey)
+					}
 				} else {
 					g.apiKey = ""
 				}
@@ -453,6 +459,33 @@ func (g *Guard) policyInput() policy.Input {
 	}
 }
 
+// Mode: 이 PC 관리 강도. 형이 매니저에서 정한 값 → 연결 코드 → 강하게
+func (g *Guard) Mode() string {
+	if m := model.NormMode(g.st.Command.DeviceModes[g.cfg.DeviceID]); m != "" {
+		return m
+	}
+	if m := model.NormMode(g.cfg.Pairing.Mode); m != "" {
+		return m
+	}
+	return model.ModeStrong
+}
+
+// decide: 정책 판단에 관리 강도를 얹는다. 약하게·과외용은 잠그지 않고(Soft 로 옮김), 과외용은 오락도 막지 않는다
+func (g *Guard) decide() policy.Output {
+	in := g.policyInput()
+	out := policy.Decide(in)
+	mode := g.Mode()
+	if mode != model.ModeStrong {
+		out.Soft = out.Reasons
+		out.Reasons = nil
+		out.Locked = false
+	}
+	if mode == model.ModeTutor {
+		out.Focus = nil
+	}
+	return out
+}
+
 func (g *Guard) decideLocked() policy.Output {
 	// 형이 「잠금 모두 풀기」를 누르면 딴짓 기록을 용서한다
 	if g.st.Command.ForgiveRev > g.st.ForgiveSeen {
@@ -460,7 +493,33 @@ func (g *Guard) decideLocked() policy.Output {
 		g.st.DistractionWhat = map[string]string{}
 		g.st.ForgiveSeen = g.st.Command.ForgiveRev
 	}
-	out := policy.Decide(g.policyInput())
+	out := g.decide()
+	if mode := g.Mode(); mode != g.st.AppliedMode {
+		if g.st.AppliedMode != "" && g.cfg.Paired() {
+			g.eventLocked("mode", "💻 관리 방식: "+model.ModeLabel(g.st.AppliedMode)+" → "+model.ModeLabel(mode), nil)
+			g.noticeID++
+			g.notice = &Notice{ID: g.noticeID, At: g.now().UnixMilli(), Kind: "start", Title: "관리 방식이 바뀌었어요", Text: model.ModeLabel(mode)}
+		}
+		g.st.AppliedMode = mode
+	}
+	if g.cfg.Paired() {
+		prev := map[string]bool{}
+		for _, r := range g.st.SoftReasons {
+			prev[r.Type+":"+r.ItemID] = true
+		}
+		var added []string
+		for _, r := range out.Soft {
+			if !prev[r.Type+":"+r.ItemID] {
+				added = append(added, policy.Describe(r, g.st.Settings))
+			}
+		}
+		if len(added) > 0 {
+			text := strings.Join(added, " / ")
+			g.eventLocked("report", "💻 "+text, map[string]any{"mode": g.Mode()})
+			g.pushLocked(remote.NtfyMsg{Title: "📣 " + g.deviceName() + " 알림", Message: text, Tags: []string{"bell"}, Priority: 3})
+		}
+	}
+	g.st.SoftReasons = out.Soft
 	wasLocked := len(g.st.Reasons) > 0
 	if g.cfg.Paired() && !policy.SameReasons(out.Reasons, g.st.Reasons) {
 		switch {
@@ -501,7 +560,8 @@ func (g *Guard) protectionsLocked() {
 func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 	now := g.now()
 	date := policy.DateKey(now)
-	out := policy.Decide(g.policyInput())
+	out := g.decide()
+	tutor := g.Mode() == model.ModeTutor
 	s := g.plat.Session()
 	bat, charging := g.plat.Battery()
 	items := map[string]model.ItemProgressSummary{}
@@ -513,6 +573,9 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		}
 	}
 	act := g.st.Activity.Snapshot(now)
+	if tutor {
+		act = model.PcActivity{} // 과외용: 무엇을 하는지 보내지 않는다
+	}
 	cur := ""
 	if out.Current != nil {
 		cur = out.Current.ID
@@ -529,6 +592,7 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		Today: model.TodaySummary{Date: date, Items: items}, LastCommandRev: g.st.Command.Rev, ForegroundApp: fg,
 		ClockSkewSec: g.clock.SkewSec(),
 		AiApps:       g.aiListLocked(),
+		Mode:         g.Mode(),
 		Pc: &model.PcInfo{
 			Protections: model.PcProtections{
 				Service: true, Agent: agentAlive, AgentKills: g.st.AgentKills, StudentIsAdmin: s.LoggedOn && s.IsAdmin,
@@ -538,7 +602,7 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		},
 	}
 	// 바뀌었을 때 바로 올릴지 판단하는 열쇠 (활동은 1분마다 올라가니 맨 앞 프로그램만 넣는다)
-	b, _ := json.Marshal([]any{out.Locked, out.Reasons, g.st.PinOverride, cur, items, st.Pc.Protections, g.st.Command.Rev, fg, len(st.AiApps), aiLatest(st.AiApps)})
+	b, _ := json.Marshal([]any{out.Locked, out.Reasons, out.Soft, st.Mode, g.st.PinOverride, cur, items, st.Pc.Protections, g.st.Command.Rev, fg, len(st.AiApps), aiLatest(st.AiApps)})
 	return st, string(b)
 }
 
@@ -618,21 +682,30 @@ func (g *Guard) noticesLocked(out policy.Output) {
 		// 지난 지 2분이 넘은 안내는 띄우지 않는다 (PC를 늦게 켰을 때 한꺼번에 뜨지 않게)
 		switch {
 		case nowMin >= st && nowMin < st+2:
-			show(date+"_"+it.ID+"_s", "start", "▶ "+it.Title+" 시작", fmt.Sprintf("%s까지예요.%s", it.End, studyHint(it, g.st.Settings)))
+			show(date+"_"+it.ID+"_s", "start", "▶ "+it.Title+" 시작", fmt.Sprintf("%s까지예요.%s", it.End, studyHint(it, g.st.Settings, g.Mode())))
 		case g.st.Settings.RemindBeforeEndMin > 0 && soon > st && nowMin >= soon && nowMin < soon+2:
 			show(date+"_"+it.ID+"_r", "soon", "⏳ "+it.Title+" 곧 끝나요", fmt.Sprintf("%d분 남았어요.", en-nowMin))
 		case nowMin >= en && nowMin < en+2:
 			text := "수고했어요!"
 			if it.NeedsProof() {
-				text = "태블릿 스터디메이트로 인증해 주세요. 안 하면 잠겨요."
+				text = "태블릿 스터디메이트로 인증해 주세요."
+				if g.Mode() == model.ModeStrong {
+					text += " 안 하면 잠겨요."
+				}
 			}
 			show(date+"_"+it.ID+"_e", "end", "⏰ "+it.Title+" 끝", text)
 		}
 	}
 }
 
-func studyHint(it model.ScheduleItem, s model.Settings) string {
+func studyHint(it model.ScheduleItem, s model.Settings, mode string) string {
+	if mode == model.ModeTutor {
+		return ""
+	}
 	if it.IsFocus() && s.PcBlockDuringStudy {
+		if w := policy.WarningsBeforeLock(s); w > 0 && mode == model.ModeWeak {
+			return fmt.Sprintf(" 쉬는 시간이 아니라서 게임·유튜브 같은 오락은 막혀요 (경고 %d번 뒤 %s한테 알림).", w, s.ManagerName)
+		}
 		if w := policy.WarningsBeforeLock(s); w > 0 {
 			return fmt.Sprintf(" 쉬는 시간이 아니라서 게임·유튜브 같은 오락은 막혀요 (경고 %d번 뒤 잠금).", w)
 		}
@@ -657,8 +730,11 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	n := g.st.Distractions[key]
 	locks := policy.DistractionLocks(s, n)
 	warns := policy.WarningsBeforeLock(s)
+	strong := g.Mode() == model.ModeStrong
 	var step string
 	switch {
+	case locks && !strong:
+		step = fmt.Sprintf("📣 %d번째라 %s한테 알림 (잠금 없음)", n, s.ManagerName)
 	case locks:
 		step = fmt.Sprintf("🔒 %d번째라 잠금", n)
 	case warns < 0:
@@ -671,7 +747,7 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 		tag = " · 🤖 AI 판단"
 	}
 	data := map[string]any{"itemId": item.ID, "what": what, "count": n, "why": why}
-	if locks {
+	if locks && strong {
 		data["locked"] = true
 	} else {
 		data["warn"] = n
@@ -681,7 +757,14 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	g.noticeID++
 	nt := &Notice{ID: g.noticeID, At: now.UnixMilli(), Kind: "warn"}
 	left := s.DistractionLockThreshold - n
+	then := "PC가 잠기고 " + s.ManagerName + "한테 알림이 가요"
+	if !strong {
+		then = s.ManagerName + "한테 알림이 가요"
+	}
 	switch {
+	case locks && !strong:
+		nt.Title = fmt.Sprintf("%d번째라 %s한테 알렸어요", n, s.ManagerName)
+		nt.Text = "지금은 「" + item.Title + "」 시간이에요. " + what + "은(는) 쉬는 시간에 해요."
 	case locks:
 		nt.Kind = "block"
 		nt.Title = fmt.Sprintf("%d번째라 PC가 잠겨요", n)
@@ -692,9 +775,9 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	default:
 		nt.Title = fmt.Sprintf("경고 %d/%d — 지금은 「%s」 시간 (~%s)", n, warns, item.Title, item.End)
 		if left == 1 {
-			nt.Text = what + "은(는) 쉬는 시간에 해요. 한 번 더 하면 PC가 잠기고 " + s.ManagerName + "한테 알림이 가요."
+			nt.Text = what + "은(는) 쉬는 시간에 해요. 한 번 더 하면 " + then + "."
 		} else {
-			nt.Text = fmt.Sprintf("%s은(는) 쉬는 시간에 해요. 앞으로 %d번 더 하면 PC가 잠기고 %s한테 알림이 가요.", what, left, s.ManagerName)
+			nt.Text = fmt.Sprintf("%s은(는) 쉬는 시간에 해요. 앞으로 %d번 더 하면 %s.", what, left, then)
 		}
 	}
 	g.notice = nt
@@ -737,7 +820,7 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 	if !g.cfg.Paired() {
 		return ReportResult{}
 	}
-	out := policy.Decide(g.policyInput())
+	out := g.decide()
 	s := g.st.Settings
 	res := ReportResult{Minimize: []uint64{}}
 	fgBlocked := false
@@ -758,6 +841,9 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 		if r.Foreground != nil && !fgBlocked {
 			g.maybeClassifyLocked(s, *r.Foreground, now)
 		}
+	}
+	if g.Mode() == model.ModeTutor {
+		return res // 과외용: 화면 활동을 기록하지 않는다
 	}
 	if r.Foreground != nil {
 		g.st.Activity.Observe(now, r.Foreground.Exe, r.Foreground.Title, r.IdleSec, fgBlocked)
@@ -819,7 +905,7 @@ func (g *Guard) State() AgentState {
 	if !st.Paired {
 		return st
 	}
-	out := policy.Decide(g.policyInput())
+	out := g.decide()
 	nowMin := policy.MinuteOfDay(now)
 	s := g.st.Settings
 	st.DeviceName, st.StudentName, st.ManagerName = g.deviceName(), s.StudentName, s.ManagerName

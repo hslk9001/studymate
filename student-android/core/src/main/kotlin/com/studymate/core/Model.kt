@@ -89,7 +89,10 @@ data class Settings(
     /** 목록에 없는 앱을 AI가 오락인지 판단 */
     val aiAppCheck: Boolean = true,
     val defaultQuizCount: Int = 3,
+    /** AI 회사: claude | gemini */
+    val provider: String = "claude",
     val model: String = "claude-opus-5-5",
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val pinSalt: String = "",
     val pinHash: String = "",
     val pinUnlockMinutes: Int = 60,
@@ -97,10 +100,33 @@ data class Settings(
     val ntfyTopic: String = "",
     val ntfyPhotos: Boolean = true,
     val managerUrl: String = "",
+    /** 학생이 질문하면 AI가 먼저 바로 답하기 */
+    val qnaAutoAi: Boolean = false,
 )
 
+const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+
 @Serializable
-data class Secrets(val claudeApiKey: String = "")
+data class Secrets(val claudeApiKey: String = "", val geminiApiKey: String = "")
+
+/** 기기 관리 강도. strong: 잠금 포함 / weak: 경고·보고만 / tutor: 일정·사진·퀴즈·질문만 (앱 감시 없음) */
+object Modes {
+    const val STRONG = "strong"
+    const val WEAK = "weak"
+    const val TUTOR = "tutor"
+    val ALL = setOf(STRONG, WEAK, TUTOR)
+    fun norm(m: String?): String? = m?.takeIf { it in ALL }
+    fun label(m: String): String = when (m) {
+        WEAK -> "⚠️ 약하게 (경고·보고만)"
+        TUTOR -> "📚 과외용 (일정·사진·질문)"
+        else -> "🔒 강하게 (잠금 포함)"
+    }
+    fun help(m: String): String = when (m) {
+        WEAK -> "딴짓하거나 할 일을 안 하면 경고하고 알려요. 잠그지는 않아요."
+        TUTOR -> "일정 알림, 인증 사진, 복습 문제, 질문만 해요. 앱은 보지 않아요."
+        else -> "할 일을 안 하거나 딴짓을 계속하면 태블릿이 잠겨요."
+    }
+}
 
 @Serializable
 data class Review(
@@ -122,6 +148,8 @@ data class Command(
     val deviceLocks: Map<String, ManualLock> = emptyMap(),
     /** 형이 연결을 끊은 기기 id */
     val revoked: List<String> = emptyList(),
+    /** 기기별 관리 강도 (key: 기기 id). 없으면 연결 코드에 들어 있던 값 */
+    val deviceModes: Map<String, String> = emptyMap(),
     val forgiveRev: Long = 0,
     val reviews: Map<String, Review> = emptyMap(),
     val updatedAt: Long = 0,
@@ -182,6 +210,26 @@ data class DeviceStatus(
     val clockSkewSec: Long = 0,
     /** AI가 판단한 앱 (최근 것 먼저) */
     val aiApps: List<AiAppVerdict> = emptyList(),
+    /** 지금 쓰는 관리 강도 */
+    val mode: String = Modes.STRONG,
+)
+
+// ---- 질문하기 (Q&A). families/{id}/qna/{질문 id}, 사진은 qnaPhotos/{질문 id} ----
+
+@Serializable
+data class QnaAnswer(val text: String = "", val at: Long = 0, val by: String = "manager") // manager | ai
+
+@Serializable
+data class Question(
+    val id: String = "",
+    val text: String = "",
+    val hasPhoto: Boolean = false,
+    val subject: String = "",
+    val createdAt: Long = 0,
+    val deviceId: String = "",
+    val answers: List<QnaAnswer> = emptyList(),
+    val status: String = "open", // open | answered | closed
+    val studentSeenAt: Long = 0,
 )
 
 /** 목록에 없던 앱을 AI가 오락인지 판단한 결과. types.ts 의 AiAppVerdict */

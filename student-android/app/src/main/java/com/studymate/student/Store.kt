@@ -7,6 +7,8 @@ import com.studymate.core.AppJson
 import com.studymate.core.Command
 import com.studymate.core.ItemProgress
 import com.studymate.core.LockReason
+import com.studymate.core.Modes
+import com.studymate.core.Question
 import com.studymate.core.Pairing
 import com.studymate.core.Protections
 import com.studymate.core.Schedule
@@ -74,7 +76,23 @@ data class LocalState(
     /** 받을 수 있는 새 버전 이름. 없으면 "" */
     val updateAvailable: String = "",
     val updateError: String = "",
-)
+    // ---- 관리 강도 · 질문 ----
+    /** 약하게·과외용에서 강하게였다면 잠갔을 이유 (형에게 보고만) */
+    val softReasons: List<LockReason> = emptyList(),
+    /** 마지막으로 적용한 관리 강도 (바뀌면 알림) */
+    val appliedMode: String = "",
+    /** 내 질문들 (최근 것 먼저) */
+    val questions: List<Question> = emptyList(),
+    val questionsFetchedAt: Long = 0,
+    /** 질문마다 내가 읽은 답 개수 */
+    val qnaSeen: Map<String, Int> = emptyMap(),
+) {
+    /** 이 기기의 관리 강도: 형이 정한 값 → 연결 코드 → 강하게 */
+    val mode: String get() = Modes.norm(command.deviceModes[deviceId]) ?: Modes.norm(pairing?.mode) ?: Modes.STRONG
+    val strong: Boolean get() = mode == Modes.STRONG
+    /** 앱 감시(딴짓 경고)를 하는지 */
+    val monitors: Boolean get() = mode != Modes.TUTOR
+}
 
 object Store {
     private const val TAG = "StudyMate.Store"

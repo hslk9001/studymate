@@ -28,7 +28,7 @@ class NetworkTest {
         val server = MockWebServer()
         server.enqueue(claudeReply("""{"verdict":"retake","score":20,"summary":"빈 노트","reasons":["풀이 없음"],"student_feedback":"풀이가 보이게 찍어줘","manager_note":""}"""))
         server.start()
-        val c = Claude("sk-test", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
+        val c = Ai("sk-test", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
         val item = ScheduleItem(id = "m", start = "09:00", end = "10:30", title = "수학 쎈", subject = "수학", detail = "p.30", requirePhoto = true, criteria = "풀이 과정")
         val v = c.judgePhoto(item, "QUJD", Settings(strictness = "strict"), 2, "더 가까이", "10:31", DuplicateInfo("old", 3))
         assertEquals("retake", v.verdict)
@@ -62,7 +62,7 @@ class NetworkTest {
         server.enqueue(claudeReply("""{"questions":[{"type":"mc","q":"apple?","choices":["사과","배","감","귤"],"answer":"사과","explanation":"."},{"type":"short","q":"2+2?","choices":[],"answer":"4","explanation":""}]}"""))
         server.enqueue(claudeReply("""{"results":[{"correct":true,"feedback":"좋아"},{"correct":false,"feedback":"정답은 4야"}]}"""))
         server.start()
-        val c = Claude("sk-test", "claude-haiku-5-5", server.url("/").toString().trimEnd('/'))
+        val c = Ai("sk-test", "claude-haiku-5-5", server.url("/").toString().trimEnd('/'))
         val qs = c.generateQuiz(ScheduleItem(title = "영어", subject = "영어"), 2, listOf("QUJD"))
         assertEquals(2, qs.size)
         assertEquals(4, qs[0].choices.size)
@@ -83,7 +83,7 @@ class NetworkTest {
         server.enqueue(claudeReply("""{"items":[{"start":"13:00","end":"15:00","title":"과학","subject":"과학","detail":"","kind":"study","require_photo":true},{"start":"9:00","end":"10:30","title":"수학","subject":"수학","detail":"p.3","kind":"study","require_photo":true},{"start":"bad","end":"x","title":"?","subject":"","detail":"","kind":"rest","require_photo":false}],"note":"n","uncertain":[]}"""))
         server.start()
         var n = 0
-        val r = Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).parseSchedule("QUJD", "2026-12-21", 3) { "id${n++}" }
+        val r = Ai("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).parseSchedule("QUJD", "2026-12-21", 3) { "id${n++}" }
         assertEquals(listOf("09:00", "13:00"), r.items.map { it.start })
         assertEquals("none", r.items[0].quiz.mode) // 수학: 복습 퀴즈 없음
         assertEquals("auto", r.items[1].quiz.mode) // 과학: 개념 페이지로 복습 퀴즈
@@ -96,7 +96,7 @@ class NetworkTest {
         server.enqueue(claudeReply("""{"entertainment":true,"category":"game","label":"브롤스타즈","site":"","reason":"모바일 대전 게임이에요"}"""))
         server.enqueue(claudeReply("""{"entertainment":false,"category":"weird","label":"","site":"","reason":"사전 앱"}"""))
         server.start()
-        val c = Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
+        val c = Ai("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
         val v = c.classifyApp("com.supercell.brawlstars", "Brawl Stars", "game", 123L)
         assertTrue(v.entertainment)
         assertEquals("game", v.category)
@@ -123,7 +123,7 @@ class NetworkTest {
         ))
         server.start()
         try {
-            Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).generateQuiz(ScheduleItem(title = "x"), 1, emptyList())
+            Ai("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).generateQuiz(ScheduleItem(title = "x"), 1, emptyList())
             throw AssertionError("expected refusal")
         } catch (e: AiException) {
             assertTrue(e.message!!.contains("처리하지"))
@@ -178,5 +178,72 @@ class NetworkTest {
         } catch (e: FirestoreException) {
             assertEquals(403, e.code)
         }
+    }
+
+    @Test
+    fun geminiRequestShapeAndParsing() {
+        val server = MockWebServer()
+        val inner = """{"answer":"근의 공식을 써 봐"}"""
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json").setBody(
+                """{"candidates":[{"content":{"parts":[{"text":"생각","thought":true},{"text":${AppJson.encodeToString(kotlinx.serialization.serializer<String>(), inner)}}]},"finishReason":"STOP"}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":{"message":"quota"}}"""))
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"finishReason":"SAFETY"}]}"""))
+        server.start()
+        val ai = Ai("AIzaKEY", "gemini-test", server.url("/").toString().trimEnd('/'), provider = "gemini")
+        assertEquals("근의 공식을 써 봐", ai.answerQuestion("x^2-5x+6=0", "수학", "QUJD"))
+        val req = server.takeRequest()
+        assertEquals("/v1beta/models/gemini-test:generateContent", req.path)
+        assertEquals("AIzaKEY", req.getHeader("x-goog-api-key"))
+        val body = AppJson.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertTrue(body["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content.contains("tutor"))
+        val parts = body["contents"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray
+        assertEquals("image/jpeg", parts[0].jsonObject["inlineData"]!!.jsonObject["mimeType"]!!.jsonPrimitive.content)
+        assertTrue(parts[1].jsonObject["text"]!!.jsonPrimitive.content.contains("과목: 수학"))
+        val gc = body["generationConfig"]!!.jsonObject
+        assertEquals("application/json", gc["responseMimeType"]!!.jsonPrimitive.content)
+        assertEquals("object", gc["responseJsonSchema"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        val e1 = runCatching { ai.answerQuestion("a", "", null) }.exceptionOrNull()
+        assertTrue(e1 is AiException && e1.message!!.contains("한도"))
+        val e2 = runCatching { ai.answerQuestion("a", "", null) }.exceptionOrNull()
+        assertTrue(e2 is AiException && e2.message!!.contains("처리하지 않았어요"))
+        server.shutdown()
+    }
+
+    @Test
+    fun aiOfPicksProvider() {
+        assertEquals(null, Ai.of(Settings(provider = "gemini"), Secrets(claudeApiKey = "sk")))
+        assertEquals("gemini", Ai.of(Settings(provider = "gemini"), Secrets(geminiApiKey = "AIza"))!!.provider)
+        assertEquals("claude", Ai.of(Settings(), Secrets(claudeApiKey = "sk"))!!.provider)
+    }
+
+    @Test
+    fun googleLoginExchangesTokenAndReadsInvite() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"idToken":"FBTOKEN","email":"Kid@Example.com","emailVerified":true,"localId":"u1"}"""))
+        val inv = AppJson.encodeToString(Invite(fid = "f".repeat(28), name = "김과외", mode = "tutor", managerName = "형"))
+        server.enqueue(MockResponse().setBody("""{"fields":{"owner":{"stringValue":"o"},"data":{"stringValue":${AppJson.encodeToString(kotlinx.serialization.serializer<String>(), inv)}}}}"""))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"OPERATION_NOT_ALLOWED"}}"""))
+        server.start()
+        val base = server.url("/").toString().trimEnd('/')
+        val g = GoogleLogin("proj", "APIKEY", authBase = base, firestoreBase = base)
+        val s = g.signIn("GOOGLE.JWT")
+        val r1 = server.takeRequest()
+        assertEquals("/v1/accounts:signInWithIdp?key=APIKEY", r1.path)
+        val b1 = AppJson.parseToJsonElement(r1.body.readUtf8()).jsonObject
+        assertEquals("id_token=GOOGLE.JWT&providerId=google.com", b1["postBody"]!!.jsonPrimitive.content)
+        val i = g.invite(s)!!
+        val r2 = server.takeRequest()
+        assertEquals("/v1/projects/proj/databases/(default)/documents/invites/kid@example.com", r2.path)
+        assertEquals("Bearer FBTOKEN", r2.getHeader("Authorization"))
+        val p = g.pairing(i)
+        assertEquals("tutor", p.mode)
+        assertEquals("김과외", p.name)
+        assertEquals("APIKEY", p.apiKey)
+        val e = runCatching { g.signIn("x") }.exceptionOrNull()
+        assertTrue(e is LoginException && e.message!!.contains("꺼져"))
+        server.shutdown()
     }
 }

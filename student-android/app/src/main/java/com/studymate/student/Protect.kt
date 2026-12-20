@@ -41,7 +41,12 @@ object Protect {
         )
     }
 
-    fun requiredOk(p: Protections) = p.accessibility && p.deviceAdmin && p.overlay && p.notifications
+    /** 관리 강도마다 꼭 필요한 권한. 강하게: 전부 / 약하게: 앱 감시·경고 화면·알림 / 과외용: 알림만 */
+    fun requiredOk(p: Protections, mode: String = com.studymate.core.Modes.STRONG) = when (mode) {
+        com.studymate.core.Modes.TUTOR -> p.notifications
+        com.studymate.core.Modes.WEAK -> p.accessibility && p.overlay && p.notifications
+        else -> p.accessibility && p.deviceAdmin && p.overlay && p.notifications
+    }
 
     fun accessibilityOn(ctx: Context): Boolean {
         val me = ComponentName(ctx, GuardAccessibilityService::class.java)
@@ -202,7 +207,7 @@ object Policy {
     /** 목록에 없는 앱이라 AI에게 물어봐야 하는지 */
     fun needsAiCheck(ctx: Context, st: LocalState, pkg: String): Boolean {
         val s = st.settings
-        if (!s.blockDistractions || !s.aiAppCheck || st.secrets.claudeApiKey.isBlank()) return false
+        if (!s.blockDistractions || !s.aiAppCheck || !Remote.hasAi(st)) return false
         if (pkg in st.aiApps || pkg in s.allowedApps || pkg in distractingList(st)) return false
         if (isAlwaysAllowed(ctx, pkg) || isSettings(pkg) || pkg in homePackages(ctx)) return false
         // 아이콘이 있는(직접 여는) 앱만. 시스템 창·위젯·알림 패널 같은 건 묻지 않는다

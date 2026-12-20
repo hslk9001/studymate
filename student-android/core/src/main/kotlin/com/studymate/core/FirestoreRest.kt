@@ -16,7 +16,15 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 @kotlinx.serialization.Serializable
-data class Pairing(val projectId: String, val apiKey: String, val fid: String) {
+data class Pairing(
+    val projectId: String,
+    val apiKey: String,
+    val fid: String,
+    /** 연결 코드에 들어 있던 관리 강도 (strong | weak | tutor). 비면 strong */
+    val mode: String = "",
+    /** 형이 정한 이 사람 이름 */
+    val name: String = "",
+) {
     companion object {
         /** 관리 앱의 연결 코드 "SM1.<base64url(json)>" 를 읽는다. */
         fun parse(code: String): Pairing? {
@@ -28,7 +36,9 @@ data class Pairing(val projectId: String, val apiKey: String, val fid: String) {
                 val p = o["p"]?.jsonPrimitive?.content ?: return null
                 val k = o["k"]?.jsonPrimitive?.content ?: return null
                 val f = o["f"]?.jsonPrimitive?.content ?: return null
-                if (p.isBlank() || k.isBlank() || f.length < 24) null else Pairing(p, k, f)
+                val m = Modes.norm(o["m"]?.jsonPrimitive?.content) ?: ""
+                val n = o["n"]?.jsonPrimitive?.content ?: ""
+                if (p.isBlank() || k.isBlank() || f.length < 24) null else Pairing(p, k, f, m, n)
             } catch (e: IllegalArgumentException) {
                 null
             } catch (e: kotlinx.serialization.SerializationException) {
@@ -97,8 +107,36 @@ class FirestoreRest(
         }
     }
 
-    private fun parseDoc(body: String): FsDoc {
-        val fields = AppJson.parseToJsonElement(body).jsonObject["fields"]?.jsonObject ?: JsonObject(emptyMap())
+    /** 컬렉션에서 orderField 가 큰 것부터 limit 개 (문서 id 와 함께) */
+    fun listRecent(collection: String, orderField: String, limit: Int): List<Pair<String, FsDoc>> {
+        val body = buildJsonObject {
+            put("structuredQuery", buildJsonObject {
+                put("from", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject { put("collectionId", collection) })))
+                put("orderBy", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject {
+                    put("field", buildJsonObject { put("fieldPath", orderField) })
+                    put("direction", "DESCENDING")
+                })))
+                put("limit", limit)
+            })
+        }.toString()
+        val u = "$root:runQuery".toHttpUrl().newBuilder().addQueryParameter("key", pairing.apiKey).build()
+        val req = Request.Builder().url(u).post(body.toRequestBody(JSON_TYPE)).build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string() ?: ""
+            if (!res.isSuccessful) throw FirestoreException("QUERY $collection → ${res.code} ${text.take(200)}", res.code)
+            val arr = AppJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+            return arr.mapNotNull { el ->
+                val d = el.jsonObject["document"]?.jsonObject ?: return@mapNotNull null
+                val name = d["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                name.substringAfterLast('/') to parseFields(d["fields"]?.jsonObject)
+            }
+        }
+    }
+
+    private fun parseDoc(body: String): FsDoc = parseFields(AppJson.parseToJsonElement(body).jsonObject["fields"]?.jsonObject)
+
+    private fun parseFields(f: JsonObject?): FsDoc {
+        val fields = f ?: JsonObject(emptyMap())
         val strings = mutableMapOf<String, String>()
         val ints = mutableMapOf<String, Long>()
         for ((k, v) in fields) {

@@ -61,11 +61,42 @@ type Settings struct {
 	PcAllowedKeywords        []string `json:"pcAllowedKeywords"`
 	AiAppCheck               bool     `json:"aiAppCheck"`
 	Model                    string   `json:"model"`
+	Provider                 string   `json:"provider"` // claude | gemini
+	GeminiModel              string   `json:"geminiModel"`
 }
 
 type Secrets struct {
 	ClaudeAPIKey string `json:"claudeApiKey"`
+	GeminiAPIKey string `json:"geminiApiKey"`
 }
+
+// 기기 관리 강도 (매니저 types.ts 의 DeviceMode)
+const (
+	ModeStrong = "strong" // 잠금 포함
+	ModeWeak   = "weak"   // 경고·보고만
+	ModeTutor  = "tutor"  // 일정 안내만 (프로그램을 보지 않는다)
+)
+
+// NormMode: 아는 값이면 그대로, 아니면 ""
+func NormMode(m string) string {
+	switch m {
+	case ModeStrong, ModeWeak, ModeTutor:
+		return m
+	}
+	return ""
+}
+
+func ModeLabel(m string) string {
+	switch m {
+	case ModeWeak:
+		return "⚠️ 약하게 (경고·보고만)"
+	case ModeTutor:
+		return "📚 과외용 (일정 안내만)"
+	}
+	return "🔒 강하게 (잠금 포함)"
+}
+
+const DefaultGeminiModel = "gemini-3.8-flash"
 
 // AiAppVerdict: 목록에 없던 프로그램/사이트를 AI가 판단한 결과 (types.ts 와 같은 모양)
 type AiAppVerdict struct {
@@ -141,6 +172,7 @@ type Command struct {
 	ManualLock  ManualLock            `json:"manualLock"`
 	DeviceLocks map[string]ManualLock `json:"deviceLocks"`
 	Revoked     []string              `json:"revoked"`
+	DeviceModes map[string]string     `json:"deviceModes"`
 	ForgiveRev  int64                 `json:"forgiveRev"`
 	Reviews     map[string]Review     `json:"reviews"`
 	UpdatedAt   int64                 `json:"updatedAt"`
@@ -232,6 +264,7 @@ type DeviceStatus struct {
 	ClockSkewSec     int64          `json:"clockSkewSec"`
 	Pc               *PcInfo        `json:"pc,omitempty"`
 	AiApps           []AiAppVerdict `json:"aiApps,omitempty"`
+	Mode             string         `json:"mode"`
 }
 
 var hmRe = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*$`)

@@ -3,7 +3,7 @@ package com.studymate.student
 import android.util.Base64
 import android.util.Log
 import com.studymate.core.AppJson
-import com.studymate.core.Claude
+import com.studymate.core.Ai
 import com.studymate.core.FirestoreException
 import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
@@ -90,7 +90,7 @@ object Outbox {
     }
 }
 
-/** 서버(Firestore, ntfy, Claude)와 주고받는 것들. */
+/** 서버(Firestore, ntfy, AI)와 주고받는 것들. */
 object Remote {
     val http: OkHttpClient = FirestoreRest.defaultHttp.newBuilder()
         .addNetworkInterceptor { chain ->
@@ -104,24 +104,24 @@ object Remote {
 
     fun fs(p: Pairing) = FirestoreRest(p, http)
 
-    private var claudeKey = ""
-    private var claudeModel = ""
-    private var claude: Claude? = null
+    private var aiKey = ""
+    private var ai: Ai? = null
 
-    /** API 키가 없으면 null */
+    /** 형이 고른 AI (Claude 또는 제미나이). API 키가 없으면 null */
     @Synchronized
-    fun claude(): Claude? {
+    fun ai(): Ai? {
         val st = Store.current
-        val key = st.secrets.claudeApiKey.trim()
-        if (key.isBlank()) return null
-        val model = st.settings.model.ifBlank { "claude-opus-5-5" }
-        if (claude == null || key != claudeKey || model != claudeModel) {
-            claude = Claude(key, model)
-            claudeKey = key
-            claudeModel = model
+        val k = listOf(st.settings.provider, st.settings.model, st.settings.geminiModel, st.secrets.claudeApiKey, st.secrets.geminiApiKey).joinToString("|")
+        if (ai == null || k != aiKey) {
+            ai = Ai.of(st.settings, st.secrets, http)
+            aiKey = k
         }
-        return claude
+        return ai
     }
+
+    /** AI 키가 있는지 */
+    fun hasAi(st: LocalState = Store.current): Boolean =
+        (if (st.settings.provider == "gemini") st.secrets.geminiApiKey else st.secrets.claudeApiKey).isNotBlank()
 
     // ---- 보내기 (전부 대기열을 거친다) ----
 

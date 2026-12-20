@@ -32,6 +32,10 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
         // 자동 업데이트 주소. CI(GitHub Actions)가 저장소 이름을 넣어 준다. 비어 있으면 자동 업데이트 안 함
         val repo = System.getenv("GITHUB_REPOSITORY").orEmpty()
+        // 구글 로그인: CI 가 저장소 변수(Variables)에서 넣어 준다. 비어 있으면 연결 코드로만 연결
+        buildConfigField("String", "FIREBASE_API_KEY", "\"" + System.getenv("FIREBASE_API_KEY").orEmpty() + "\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"" + System.getenv("FIREBASE_PROJECT_ID").orEmpty() + "\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"" + System.getenv("GOOGLE_WEB_CLIENT_ID").orEmpty() + "\"")
         buildConfigField("String", "UPDATE_BASE", "\"" + (if (repo.isBlank()) "" else "https://github.com/$repo/releases/download/student-app/") + "\"")
     }
 
@@ -102,4 +106,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
 }

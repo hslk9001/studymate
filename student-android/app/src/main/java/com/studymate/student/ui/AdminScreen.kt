@@ -1,5 +1,8 @@
 package com.studymate.student.ui
 
+import com.studymate.core.Modes
+import com.studymate.student.Remote
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,7 +70,8 @@ fun AdminScreen(nav: Nav) {
                 Text("가족 ID: ${p?.fid?.take(6) ?: "-"}…", fontSize = 15.sp)
                 Text("마지막 동기화: ${if (st.lastSyncOk > 0) Clock.hhmm(st.lastSyncOk) else "없음"} · 보낼 것 ${Outbox.size()}개", fontSize = 15.sp)
                 if (st.lastError.isNotBlank()) Text("최근 오류: ${st.lastError}", fontSize = 14.sp, color = C.Bad)
-                Text("AI: ${if (st.secrets.claudeApiKey.isNotBlank()) "키 있음 · ${st.settings.model}" else "키 없음 (형 앱에서 설정)"}", fontSize = 15.sp)
+                Text("AI: ${if (Remote.hasAi(st)) "키 있음 · ${if (st.settings.provider == "gemini") st.settings.geminiModel else st.settings.model}" else "키 없음 (형 앱에서 설정)"}", fontSize = 15.sp)
+                Text("관리 강도: ${Modes.label(st.mode)}", fontSize = 15.sp)
                 val skew = Clock.skewSec()
                 if (kotlin.math.abs(skew) > 120) Text("⚠️ 기기 시계가 ${skew / 60}분 틀려요. 앱은 서버 시간으로 동작해요.", fontSize = 14.sp, color = C.Warn)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

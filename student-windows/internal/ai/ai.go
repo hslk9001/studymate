@@ -1,12 +1,15 @@
-// Package ai: 형이 정한 목록에 없는 프로그램/사이트가 오락인지 Claude에게 묻는다.
+// Package ai: 형이 정한 목록에 없는 프로그램/사이트가 오락인지 AI(Claude 또는 제미나이)에게 묻는다.
 // 지시문은 태블릿(student-android/core/.../Prompts.kt 의 APP_SYSTEM)과 같은 내용을 유지한다.
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -52,8 +55,26 @@ func schema() map[string]any {
 var fallbackModels = map[string]bool{"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5": true, "claude-fable-5-2": true, "claude-fable-5-1": true}
 
 type Client struct {
-	c     anthropic.Client
-	model string
+	c        anthropic.Client
+	model    string
+	provider string // claude | gemini
+	key      string
+	base     string
+	hc       *http.Client
+}
+
+// NewFor: 형이 고른 AI. provider 가 gemini 면 제미나이 REST 로 묻는다
+func NewFor(provider, apiKey, model, baseURL string) *Client {
+	if provider != "gemini" {
+		return New(apiKey, model, baseURL)
+	}
+	if model == "" {
+		model = "gemini-3.8-flash"
+	}
+	if baseURL == "" {
+		baseURL = "https://generativelanguage.googleapis.com"
+	}
+	return &Client{model: model, provider: "gemini", key: apiKey, base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 60 * time.Second}}
 }
 
 // New: baseURL 은 테스트용 (비우면 실제 API)
@@ -65,10 +86,12 @@ func New(apiKey, model, baseURL string) *Client {
 	if model == "" {
 		model = "claude-opus-5-5"
 	}
-	return &Client{c: anthropic.NewClient(opts...), model: model}
+	return &Client{c: anthropic.NewClient(opts...), model: model, provider: "claude"}
 }
 
 func (c *Client) Model() string { return c.model }
+
+func (c *Client) Provider() string { return c.provider }
 
 // Target: 무엇을 물어볼지
 type Target struct {
@@ -86,7 +109,7 @@ type out struct {
 	Reason        string `json:"reason"`
 }
 
-var ErrRefused = errors.New("claude refused")
+var ErrRefused = errors.New("ai refused")
 
 // Classify: 오락인지 판단. 사이트면 App 에 사이트 이름(모르면 페이지 제목)을 넣는다.
 func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.AiAppVerdict, error) {
@@ -100,11 +123,33 @@ func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.A
 		b.WriteString("프로그램 이름: " + t.Label + "\n")
 		b.WriteString("창 제목: " + t.Title)
 	}
+	var raw string
+	if c.provider == "gemini" {
+		r, err := c.gemini(ctx, b.String())
+		if err != nil {
+			return model.AiAppVerdict{}, err
+		}
+		raw = r
+	} else {
+		r, err := c.claude(ctx, b.String())
+		if err != nil {
+			return model.AiAppVerdict{}, err
+		}
+		raw = r
+	}
+	var o out
+	if err := json.Unmarshal([]byte(raw), &o); err != nil {
+		return model.AiAppVerdict{}, fmt.Errorf("AI 응답을 읽지 못했어요: %w", err)
+	}
+	return verdict(t, o, now), nil
+}
+
+func (c *Client) claude(ctx context.Context, prompt string) (string, error) {
 	p := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(c.model),
 		MaxTokens: 8000,
 		System:    []anthropic.BetaTextBlockParam{{Text: System}},
-		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(b.String()))},
+		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(prompt))},
 		OutputConfig: anthropic.BetaOutputConfigParam{
 			Effort: anthropic.BetaOutputConfigEffortLow,
 			Format: anthropic.BetaJSONOutputFormatParam{Schema: schema()},
@@ -118,12 +163,12 @@ func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.A
 	if err != nil {
 		var apiErr *anthropic.Error
 		if errors.As(err, &apiErr) {
-			return model.AiAppVerdict{}, fmt.Errorf("claude %d", apiErr.StatusCode)
+			return "", fmt.Errorf("claude %d", apiErr.StatusCode)
 		}
-		return model.AiAppVerdict{}, err
+		return "", err
 	}
 	if msg.StopReason == anthropic.BetaStopReasonRefusal {
-		return model.AiAppVerdict{}, ErrRefused
+		return "", ErrRefused
 	}
 	var text strings.Builder
 	for _, blk := range msg.Content {
@@ -131,10 +176,64 @@ func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.A
 			text.WriteString(blk.Text)
 		}
 	}
-	var o out
-	if err := json.Unmarshal([]byte(text.String()), &o); err != nil {
-		return model.AiAppVerdict{}, fmt.Errorf("claude 응답을 읽지 못했어요: %w", err)
+	return text.String(), nil
+}
+
+var geminiBlocked = map[string]bool{"SAFETY": true, "PROHIBITED_CONTENT": true, "BLOCKLIST": true, "SPII": true, "RECITATION": true, "IMAGE_SAFETY": true, "IMAGE_PROHIBITED_CONTENT": true}
+
+// gemini: generateContent 에 JSON 스키마를 걸어 묻는다 (manager/src/ai.ts 와 같은 모양)
+func (c *Client) gemini(ctx context.Context, prompt string) (string, error) {
+	body := map[string]any{
+		"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": System}}},
+		"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": prompt}}}},
+		"generationConfig":  map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema()},
 	}
+	buf, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/v1beta/models/"+c.model+":generateContent", bytes.NewReader(buf))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", c.key)
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if res.StatusCode != 200 {
+		return "", fmt.Errorf("gemini %d", res.StatusCode)
+	}
+	var r struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
+				} `json:"parts"`
+			} `json:"content"`
+			FinishReason string `json:"finishReason"`
+		} `json:"candidates"`
+		PromptFeedback struct {
+			BlockReason string `json:"blockReason"`
+		} `json:"promptFeedback"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return "", fmt.Errorf("gemini 응답을 읽지 못했어요: %w", err)
+	}
+	if r.PromptFeedback.BlockReason != "" || len(r.Candidates) == 0 || geminiBlocked[r.Candidates[0].FinishReason] {
+		return "", ErrRefused
+	}
+	var text strings.Builder
+	for _, p := range r.Candidates[0].Content.Parts {
+		if !p.Thought {
+			text.WriteString(p.Text)
+		}
+	}
+	return text.String(), nil
+}
+
+func verdict(t Target, o out, now time.Time) model.AiAppVerdict {
 	v := model.AiAppVerdict{
 		Type: "app", App: t.Exe, Label: trim(o.Label, 40), Entertainment: o.Entertainment,
 		Category: "other", Reason: trim(o.Reason, 120), At: now.UnixMilli(),
@@ -157,7 +256,7 @@ func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.A
 	} else if v.Label == "" {
 		v.Label = t.Label
 	}
-	return v, nil
+	return v
 }
 
 func trim(s string, n int) string {

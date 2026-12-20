@@ -14,6 +14,7 @@ import com.studymate.core.FirestoreRest
 import com.studymate.core.ItemProgress
 import com.studymate.core.ItemProgressSummary
 import com.studymate.core.LockReason
+import com.studymate.core.Modes
 import com.studymate.core.Pairing
 import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
@@ -69,6 +70,7 @@ object Sync {
         pinOverrideUntil = s.pinOverrideUntil,
         previousReasons = s.lockReasons,
         deviceId = s.deviceId,
+        mode = s.mode,
     )
 
     fun inputNow(s: LocalState, now: Long = Clock.now()): Engine.Input {
@@ -92,6 +94,7 @@ object Sync {
         val dayStart = Clock.dayStart(date)
         val before = Store.current
 
+        modeChange(ctx, before)
         markSeen(now, dk, dayStart)
         handleForgive(ctx, now, dk, dayStart)
 
@@ -103,6 +106,7 @@ object Sync {
                 progress = prune(o.progress, date),
                 seen = s.seen.filterKeys { it.substringBefore('_') >= date.minusDays(8).toString() },
                 lockReasons = o.lockReasons,
+                softReasons = o.softReasons,
                 states = o.states,
                 stateDate = dk,
                 currentItemId = o.currentItem?.id ?: "",
@@ -117,6 +121,7 @@ object Sync {
         if (o.actions.any { it.openApp }) bringToFront(ctx, "")
 
         lockTransitions(ctx, before, st, now)
+        softTransitions(ctx, before, st, now)
         protections(ctx, st)
         ownerSuspend(ctx, Store.current, now)
         uploadStatus(ctx, fs, Store.current, now, dk)
@@ -126,6 +131,7 @@ object Sync {
         Alarms.schedule(ctx, o.nextWakeAt)
         Notifier.refreshOngoing(ctx)
         if (Policy.locked(Store.current, now)) GuardAccessibilityService.enforceNow()
+        Qna.maybeRefresh(ctx, fs, now)
         Updater.maybeCheck(ctx)
     }
 
@@ -249,6 +255,33 @@ object Sync {
         }
     }
 
+    /** 약하게·과외용: 잠그지 않고, 강하게였다면 잠갔을 일을 형한테 알려 주기만 한다 */
+    private fun softTransitions(ctx: Context, before: LocalState, after: LocalState, now: Long) {
+        val s = after.settings
+        val prevKeys = before.softReasons.map { it.type + ":" + it.itemId }.toSet()
+        val added = after.softReasons.filter { (it.type + ":" + it.itemId) !in prevKeys }
+        if (added.isEmpty()) return
+        val text = added.joinToString("\n") { describe(it, s) }
+        Remote.event("report", text, mapOf("reasons" to AppJson.encodeToString(added), "mode" to after.mode), now)
+        Remote.push("📣 ${s.studentName} 알림 (${Modes.label(after.mode)})", text, priority = 3, tags = listOf("bell"))
+        Notifier.simple(ctx, 2, "📣 ${s.managerName}에게 알렸어요", text)
+    }
+
+    /** 형이 관리 강도를 바꿨을 때: 정지해 둔 앱을 풀고, 학생에게 알려 준다 */
+    private fun modeChange(ctx: Context, before: LocalState) {
+        val mode = before.mode
+        if (before.appliedMode == mode) return
+        if (before.appliedMode.isNotBlank()) {
+            if (mode != Modes.STRONG && before.suspended.isNotEmpty()) Protect.setSuspended(ctx, before.suspended, false)
+            Notifier.simple(ctx, 3, "관리 방식이 「${Modes.label(mode)}」(으)로 바뀌었어요", Modes.help(mode))
+            Remote.event("mode", "관리 방식: ${Modes.label(before.appliedMode)} → ${Modes.label(mode)}")
+        }
+        Store.update {
+            if (mode != Modes.STRONG) it.copy(appliedMode = mode, suspended = emptyList(), suspendedFor = "") else it.copy(appliedMode = mode)
+        }
+        if (mode != Modes.STRONG) GuardAccessibilityService.enforceNow()
+    }
+
     fun bringToFront(ctx: Context, blockedPkg: String) {
         val i = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -267,6 +300,7 @@ object Sync {
      * 잠금 기준에 닿으면 엔진이 잠그고 lockTransitions 가 형한테 알린다.
      */
     fun onDistraction(ctx: Context, pkg: String, item: ScheduleItem, why: Policy.Why = Policy.Why.LIST) {
+        if (!Store.current.monitors) return
         val now = Clock.now()
         val dk = Clock.today(now).toString()
         val key = progressKey(dk, item.id)
@@ -282,7 +316,9 @@ object Sync {
             val s = Store.current.settings
             val locks = Engine.distractionLocks(s, count)
             val warns = Engine.warningsBeforeLock(s)
+            val strong = Store.current.strong
             val step = when {
+                locks && !strong -> "📣 ${count}번째라 ${s.managerName}에게 알림 (잠금 없음)"
                 locks -> "🔒 ${count}번째라 잠금"
                 warns < 0 -> "⚠️ 경고 (${count}번째, 잠금은 꺼져 있음)"
                 else -> "⚠️ 경고 $count/$warns"
@@ -300,7 +336,7 @@ object Sync {
                     put("itemId", item.id)
                     put("count", count.toString())
                     put("why", why.name.lowercase())
-                    if (locks) put("locked", "true") else put("warn", count.toString())
+                    if (locks && strong) put("locked", "true") else put("warn", count.toString())
                 },
                 now,
             )
@@ -318,13 +354,14 @@ object Sync {
     private fun protections(ctx: Context, st: LocalState) {
         val p = Protect.check(ctx)
         val old = st.protections
-        if (st.protectionsKnown && st.setupDone) {
+        if (st.protectionsKnown && st.setupDone && st.mode != Modes.TUTOR) {
+            val strong = st.strong
             val lost = buildList {
                 if (old.accessibility && !p.accessibility) add("접근성 서비스")
-                if (old.deviceAdmin && !p.deviceAdmin) add("기기 관리자")
-                if (old.overlay && !p.overlay) add("다른 앱 위에 표시")
+                if (strong && old.deviceAdmin && !p.deviceAdmin) add("기기 관리자")
+                if (strong && old.overlay && !p.overlay) add("다른 앱 위에 표시")
                 if (old.notifications && !p.notifications) add("알림")
-                if (old.deviceOwner && !p.deviceOwner) add("강력 잠금(기기 소유자)")
+                if (strong && old.deviceOwner && !p.deviceOwner) add("강력 잠금(기기 소유자)")
                 if (old.autoTime && !p.autoTime) add("자동 날짜/시간")
             }
             if (lost.isNotEmpty()) reportTamper(ctx, "${lost.joinToString(", ")}이(가) 꺼졌어요")
@@ -340,7 +377,7 @@ object Sync {
 
     /** 기기 소유자 모드: 집중 시간 동안 딴짓 앱을 정지(회색 아이콘, 실행 불가)했다가 끝나면 푼다. */
     private fun ownerSuspend(ctx: Context, st: LocalState, now: Long) {
-        if (!st.protections.deviceOwner) return
+        if (!st.protections.deviceOwner || !st.strong) return
         val focus = Policy.activeFocus(st, now)
         // 목록이 바뀌거나 AI가 새 오락 앱을 찾으면 다시 계산한다
         val lists = listOf(st.settings.distractingApps, st.settings.allowedApps, st.settings.blockGames, st.aiApps.values.filter { it.entertainment }.map { it.app }.sorted())
@@ -372,7 +409,7 @@ object Sync {
         )
         val locked = Policy.locked(st, now)
         val aiApps = st.aiApps.values.sortedByDescending { it.at }.take(40)
-        val key = listOf(locked, st.lockReasons, st.currentItemId, today, st.protections, st.pinOverrideUntil, st.command.rev, aiApps).hashCode().toString()
+        val key = listOf(locked, st.lockReasons, st.softReasons, st.mode, st.currentItemId, today, st.protections, st.pinOverrideUntil, st.command.rev, aiApps).hashCode().toString()
         if (key == st.lastStatusKey && now - st.lastStatusAt < 60_000) return
         val bat = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -395,7 +432,8 @@ object Sync {
             protections = st.protections,
             today = today,
             lastCommandRev = st.command.rev,
-            foregroundApp = if (fg.isBlank() || fg == ctx.packageName) "" else Policy.appLabel(ctx, fg),
+            foregroundApp = if (!st.monitors || fg.isBlank() || fg == ctx.packageName) "" else Policy.appLabel(ctx, fg),
+            mode = st.mode,
             clockSkewSec = Clock.skewSec(),
             aiApps = aiApps,
         )

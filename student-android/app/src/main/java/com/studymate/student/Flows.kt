@@ -7,7 +7,7 @@ import android.util.Log
 import com.studymate.core.AiException
 import com.studymate.core.AiVerdict
 import com.studymate.core.AppJson
-import com.studymate.core.Claude
+import com.studymate.core.Ai
 import com.studymate.core.Command
 import com.studymate.core.DuplicateInfo
 import com.studymate.core.Engine
@@ -51,8 +51,47 @@ object Flows {
 
     // ------------------------------------------------------------------ 연결
 
-    suspend fun pair(ctx: Context, code: String): String? = withContext(Dispatchers.IO) {
-        val p = Pairing.parse(code) ?: return@withContext "연결 코드가 올바르지 않아요. 형 앱의 코드를 그대로 붙여 넣어 주세요."
+    suspend fun pair(ctx: Context, code: String): String? {
+        val p = Pairing.parse(code) ?: return "연결 코드가 올바르지 않아요. 형 앱의 코드를 그대로 붙여 넣어 주세요."
+        return pairWith(ctx, p)
+    }
+
+    /** 앱에 구글 로그인 설정이 들어 있는지 (CI 저장소 변수) */
+    fun googleReady() = BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+
+    /** 구글로 로그인 → 형이 이 메일로 만든 초대를 찾아 연결. 반환: 오류 문구 또는 null */
+    suspend fun googleSignIn(activity: Context): String? {
+        val token = try {
+            val cm = androidx.credentials.CredentialManager.create(activity)
+            val option = com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
+            val req = androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(option).build()
+            val cred = cm.getCredential(activity, req).credential
+            if (cred is androidx.credentials.CustomCredential && cred.type == com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(cred.data).idToken
+            } else {
+                return "구글 계정 정보를 받지 못했어요"
+            }
+        } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
+            return null
+        } catch (e: androidx.credentials.exceptions.NoCredentialException) {
+            return "이 태블릿에 구글 계정이 없어요. 설정에서 구글 계정을 먼저 추가해 주세요."
+        } catch (e: androidx.credentials.exceptions.GetCredentialException) {
+            Log.w(TAG, "구글 로그인 실패", e)
+            return "구글 로그인 실패: ${e.message ?: e.type}"
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val g = com.studymate.core.GoogleLogin(BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_API_KEY, Remote.http)
+                val s = g.signIn(token)
+                val inv = g.invite(s) ?: return@withContext "${s.email} 로 온 초대가 없어요. 형에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요."
+                pairWith(activity, g.pairing(inv))
+            } catch (e: IOException) {
+                e.message ?: "인터넷 연결을 확인해 주세요."
+            }
+        }
+    }
+
+    suspend fun pairWith(ctx: Context, p: Pairing): String? = withContext(Dispatchers.IO) {
         try {
             val fs = Remote.fs(p)
             val settings = fs.getJson<Settings>("config/settings")
@@ -118,7 +157,7 @@ object Flows {
         val p0 = st.progress[key] ?: ItemProgress(date = dk, itemId = item.id)
         var aiFailed = false
         val verdict = try {
-            val claude = Remote.claude() ?: throw AiException("AI 키가 설정되지 않았어요")
+            val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않았어요")
             claude.judgePhoto(
                 item = item,
                 jpegBase64 = b64(prep.jpeg),
@@ -202,7 +241,7 @@ object Flows {
             if (item.quiz.questions.isNotEmpty() && (item.quiz.mode == "manual" || item.isQuizBlock)) {
                 item.quiz.questions
             } else {
-                val claude = Remote.claude() ?: throw AiException("AI 키가 설정되지 않아서 문제를 만들 수 없어요")
+                val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 문제를 만들 수 없어요")
                 if (item.isQuizBlock) {
                     val studies = st.schedules[dk]?.items.orEmpty().filter { it.isStudy && it.startMin < item.startMin }
                     val photos = studies.mapNotNull { s -> st.progress[progressKey(dk, s.id)]?.lastPhotoFile?.let { Sync.photoFile(it) } }
@@ -263,7 +302,7 @@ object Flows {
         }
         if (shortIdx.isNotEmpty()) {
             val graded = try {
-                Remote.claude()?.gradeShort(shortIdx.map { qs[it] }, shortIdx.map { answers.getOrElse(it) { "" } })
+                Remote.ai()?.gradeShort(shortIdx.map { qs[it] }, shortIdx.map { answers.getOrElse(it) { "" } })
             } catch (e: Exception) {
                 Log.w(TAG, "채점 실패", e)
                 null
@@ -299,13 +338,13 @@ object Flows {
 
     // ------------------------------------------------------------------ 종이 일과표
 
-    class PaperParsed(val parsed: Claude.ParsedSchedule, val jpeg: ByteArray, val targetDate: String)
+    class PaperParsed(val parsed: Ai.ParsedSchedule, val jpeg: ByteArray, val targetDate: String)
 
     suspend fun parsePaper(raw: File, targetDate: String): PaperParsed = withContext(Dispatchers.IO) {
         val prep = PhotoUtil.prepare(raw)
         raw.delete()
         val st = Store.current
-        val claude = Remote.claude() ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. 형한테 사진을 보내 달라고 해요.")
+        val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. 형한테 사진을 보내 달라고 해요.")
         val parsed = try {
             claude.parseSchedule(b64(prep.jpeg), targetDate, st.settings.defaultQuizCount) { Ids.random(12) }
         } catch (e: Exception) {

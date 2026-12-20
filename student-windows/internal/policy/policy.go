@@ -212,6 +212,8 @@ type Output struct {
 	Focus       *model.ScheduleItem // 지금 오락을 막는 집중 시간 일정
 	Current     *model.ScheduleItem
 	Next        *model.ScheduleItem
+	// Soft: 약하게·과외용 기기에서 강하게였다면 잠갔을 이유 (형한테 알리기만 한다). guard 가 채운다
+	Soft []model.LockReason
 }
 
 // 다른 기기에서 따라올 잠금 종류 (형이 그 기기만 잠근 건 따라오지 않는다)

@@ -42,6 +42,7 @@ import com.studymate.student.Nav
 import com.studymate.student.Outbox
 import com.studymate.student.Policy
 import com.studymate.student.Protect
+import com.studymate.student.Qna
 import com.studymate.student.Screen
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -118,7 +119,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                 }
             }
             // ---- 보호 기능 경고 ----
-            if (!Protect.requiredOk(st.protections) && st.protectionsKnown) {
+            if (st.mode != com.studymate.core.Modes.TUTOR && !Protect.requiredOk(st.protections, st.mode) && st.protectionsKnown) {
                 Section(container = C.WarnSoft) {
                     Text("⚠️ 꺼져 있는 보호 기능이 있어요. 형 앱에도 경고가 떠요.", fontSize = 16.sp, color = C.Warn)
                     SoftButton("다시 켜기", { nav.screen = Screen.Setup })
@@ -147,14 +148,15 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                     LinearProgressIndicator(progress = { elapsed / total.toFloat() }, modifier = Modifier.fillMaxWidth())
                     if (current.needsPhoto) Text("끝나면 사진으로 인증해요. " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(current)) + if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "", fontSize = 15.sp, color = C.Muted)
                     p?.lastFeedback?.takeIf { it.isNotBlank() }?.let { Text("💬 $it", fontSize = 15.sp) }
-                    if (s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
+                    if (st.monitors && s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
                         val warns = Engine.warningsBeforeLock(s)
                         val used = p?.distractions ?: 0
+                        val then = if (st.strong) "잠겨요" else "${s.managerName}에게 알려요"
                         Text(
                             "📵 집중 시간이라 유튜브·인스타·게임 같은 오락 앱은 막혀요." + when {
                                 warns < 0 -> ""
-                                warns == 0 -> " 열면 바로 잠겨요."
-                                else -> " 경고 ${warns}번 뒤에는 잠겨요" + if (used > 0) " (지금 경고 ${used.coerceAtMost(warns)}/$warns)." else "."
+                                warns == 0 -> " 열면 바로 $then."
+                                else -> " 경고 ${warns}번 뒤에는 $then" + if (used > 0) " (지금 경고 ${used.coerceAtMost(warns)}/$warns)." else "."
                             },
                             fontSize = 14.sp,
                             color = if (used > 0) C.Bad else C.Muted,
@@ -185,7 +187,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                         }
                     }
                     if (todo.any { (st.states[it.id] ?: "") == "awaiting" }) {
-                        Text("끝나고 ${s.graceMinutes}분 안에 인증하지 않으면 태블릿이 잠겨요.", fontSize = 14.sp, color = C.Warn)
+                        Text("끝나고 ${s.graceMinutes}분 안에 인증하지 않으면 " + if (st.strong) "태블릿이 잠겨요." else "${s.managerName}에게 알려요.", fontSize = 14.sp, color = C.Warn)
                     }
                 }
             }
@@ -226,6 +228,8 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val unread = Qna.unread(st)
+                BigButton("❓ 질문하기" + if (unread > 0) " · 새 답 $unread" else "", { nav.screen = Screen.Qna }, color = if (unread > 0) C.Ok else C.Primary)
                 SoftButton("📝 종이 일과표 올리기", { nav.screen = Screen.Paper })
             }
 

@@ -36,6 +36,17 @@ fun PairScreen() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
+    fun google() {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            val err = Flows.googleSignIn(ctx)
+            busy = false
+            if (err != null) error = err
+        }
+    }
+
     fun connect(c: String) {
         if (busy) return
         busy = true
@@ -56,9 +67,15 @@ fun PairScreen() {
     ) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("📚 스터디메이트", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
-            Text("형 아이패드의 관리 앱과 연결해요.", fontSize = 18.sp, color = C.Muted)
-            Section(title = "1. QR 코드로 연결") {
-                Text("형 아이패드: 관리 앱 → 설정 → 「동생 태블릿 연결」에 나오는 QR 코드를 찍어 주세요.", fontSize = 16.sp)
+            Text("관리 앱(형·선생님)과 연결해요. 셋 중 편한 방법으로 하면 돼요.", fontSize = 18.sp, color = C.Muted)
+            if (Flows.googleReady()) {
+                Section(title = "구글로 로그인") {
+                    Text("형이 매니저 앱 → 사람 관리에서 내 구글 메일을 등록해 뒀다면, 로그인만 하면 바로 연결돼요.", fontSize = 16.sp)
+                    BigButton("🔐 구글로 로그인", { google() }, Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+            Section(title = "QR 코드로 연결") {
+                Text("매니저 앱 → 설정 → 📱 기기 → 「안드로이드」에 나오는 연결 QR 코드를 찍어 주세요.", fontSize = 16.sp)
                 if (scanning) {
                     CameraPermissionGate {
                         CameraView(
@@ -80,7 +97,7 @@ fun PairScreen() {
                     BigButton("📷 QR 코드 찍기", { scanning = true }, Modifier.fillMaxWidth(), enabled = !busy)
                 }
             }
-            Section(title = "2. 또는 코드 붙여넣기") {
+            Section(title = "코드 붙여넣기") {
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.trim() },
