@@ -155,7 +155,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                         items.isEmpty() -> Text("이 날은 아직 일정이 없어요.", fontSize = 16.sp, color = C.Muted)
                     }
                     items.forEachIndexed { i, item ->
-                        if (i > 0) HorizontalDivider(color = Color(0xFFEDEEF3))
+                        if (i > 0) HorizontalDivider(color = C.Line)
                         Row(
                             Modifier
                                 .fillMaxWidth()

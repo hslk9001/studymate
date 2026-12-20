@@ -67,8 +67,9 @@ fun PairScreen() {
     ) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("📚 스터디메이트", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
-            Text("관리 앱(형·선생님)과 연결해요. 셋 중 편한 방법으로 하면 돼요.", fontSize = 18.sp, color = C.Muted)
-            if (Flows.googleReady()) {
+            val hasGoogle = Flows.googleReady()
+            Text("관리 앱(형·선생님)과 연결해요. " + (if (hasGoogle) "셋" else "둘") + " 중 편한 방법으로 하면 돼요.", fontSize = 18.sp, color = C.Muted)
+            if (hasGoogle) {
                 Section(title = "구글로 로그인") {
                     Text("형이 매니저 앱 → 사람 관리에서 내 구글 메일을 등록해 뒀다면, 로그인만 하면 바로 연결돼요.", fontSize = 16.sp)
                     BigButton("🔐 구글로 로그인", { google() }, Modifier.fillMaxWidth(), enabled = !busy)

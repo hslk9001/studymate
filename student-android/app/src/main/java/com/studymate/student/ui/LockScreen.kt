@@ -69,7 +69,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
             st.lockReasons.forEach { r -> ReasonCard(r, st, nav) }
 
             // ---- 형에게 요청 ----
-            Section(container = C.LockCard) {
+            Section(container = C.LockCard, border = C.LockLine) {
                 Text("🙏 ${s.managerName}한테 풀어 달라고 하기", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 OutlinedTextField(
                     value = reqText,
@@ -135,7 +135,7 @@ private fun ReasonCard(r: LockReason, st: LocalState, nav: Nav) {
         "distraction" -> "📵" to null
         else -> "🔒" to null
     }
-    Section(container = C.LockCard) {
+    Section(container = C.LockCard, border = C.LockLine) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(emoji, fontSize = 34.sp)
             Column(Modifier.weight(1f)) {

@@ -183,21 +183,22 @@ private fun QuestionCard(q: Question, st: LocalState) {
     val unread = q.answers.size > (st.qnaSeen[q.id] ?: 0)
     LaunchedEffect(q.id, q.answers.size) { if (unread) Qna.markSeen(q) }
     val (label, fg, bg) = when {
-        q.status == "closed" -> Triple("끝남", C.Muted, androidx.compose.ui.graphics.Color(0xFFF1F2F6))
+        q.status == "closed" -> Triple("끝남", C.Muted, C.Surface3)
         q.answers.isNotEmpty() -> Triple(if (unread) "새 답" else "답 왔음", C.Ok, C.OkSoft)
         else -> Triple("기다리는 중", C.Warn, C.WarnSoft)
     }
-    Section(container = if (unread) C.PrimarySoft else androidx.compose.ui.graphics.Color.White) {
+    // 새 답이 온 질문은 초록 테두리로 (라벨 색이 배경에 묻히지 않게 바탕은 흰색 그대로)
+    Section(border = if (unread) C.Ok.copy(alpha = 0.45f) else C.Line) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(label, fg, bg)
-            if (q.subject.isNotBlank()) Pill(q.subject, C.Primary, C.PrimarySoft)
+            if (q.subject.isNotBlank()) Pill(q.subject, C.Text2, C.Surface3)
             if (q.hasPhoto) Text("📷", fontSize = 15.sp)
             Text(whenText(q.createdAt), fontSize = 13.sp, color = C.Muted)
         }
         Text(q.text.ifBlank { "(사진으로 질문)" }, fontSize = 17.sp)
         q.answers.forEach { a ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (a.by == "ai") C.WarnSoft else C.OkSoft).padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (a.by == "ai") C.VioletSoft else C.OkSoft).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text((if (a.by == "ai") "🤖 AI" else "👤 ${st.settings.managerName}") + " · " + whenText(a.at), fontSize = 13.sp, color = C.Muted)

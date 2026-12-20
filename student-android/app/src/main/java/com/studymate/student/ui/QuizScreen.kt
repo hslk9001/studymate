@@ -150,7 +150,7 @@ private fun QuestionCard(i: Int, q: QuizQuestion, value: String, onChange: (Stri
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) C.PrimarySoft else Color(0xFFF7F8FB))
+                        .background(if (selected) C.PrimarySoft else C.Surface2)
                         .border(2.dp, if (selected) C.Primary else Color.Transparent, RoundedCornerShape(12.dp))
                         .clickable { onChange(choice) }
                         .padding(14.dp),
