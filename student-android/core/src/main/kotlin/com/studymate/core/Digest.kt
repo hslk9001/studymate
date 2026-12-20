@@ -22,6 +22,17 @@ object Digest {
 
     data class Msg(val title: String, val body: String, val priority: Int)
 
+    /**
+     * 내일 일과표 한 줄. 비어 있으면 넣어 달라고, 있으면 공부 몇 개·몇 시 시작인지.
+     * 취침은 「시작」으로 치지 않는다.
+     */
+    fun tomorrowLine(schedule: Schedule?): String {
+        val items = schedule?.items.orEmpty().filter { it.startMin >= 0 && it.kind != "sleep" }.sortedBy { it.startMin }
+        if (items.isEmpty()) return "📅 내일 일과표가 아직 없어요. 오늘 밤에 넣어 주세요!"
+        val study = items.count { it.isStudy || it.isQuizBlock }
+        return "📅 내일: " + (if (study > 0) "공부 ${study}개 · " else "일정 ${items.size}개 · ") + "${items.first().start} 시작"
+    }
+
     /** [watchApps] 가 false(과외용 모드)면 앱을 보지 않으니 오락 시도 줄을 뺀다 */
     fun build(
         date: String,

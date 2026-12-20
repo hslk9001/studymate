@@ -94,4 +94,21 @@ class DigestTest {
         val noPhoto = Schedule(items = listOf(item("c", "12:00", "13:00", "점심", kind = "meal", photo = false)))
         assertEquals("📊 민수 오늘 정리: 일정 1개", Digest.build(day, "민수", noPhoto, emptyMap(), emptyMap())!!.title)
     }
+
+    @Test
+    fun tomorrowLine() {
+        assertEquals("📅 내일 일과표가 아직 없어요. 오늘 밤에 넣어 주세요!", Digest.tomorrowLine(null))
+        assertEquals("📅 내일 일과표가 아직 없어요. 오늘 밤에 넣어 주세요!", Digest.tomorrowLine(Schedule("d", listOf(item("z", "23:00", "07:00", "취침", kind = "sleep")))))
+        val sch = Schedule(
+            "d",
+            listOf(
+                item("c", "13:00", "14:00", "점심", kind = "meal", photo = false),
+                item("a", "09:00", "10:00", "수학"),
+                item("q", "11:00", "11:30", "퀴즈", kind = "quiz", photo = false),
+                item("z", "23:00", "07:00", "취침", kind = "sleep", photo = false),
+            ),
+        )
+        assertEquals("📅 내일: 공부 2개 · 09:00 시작", Digest.tomorrowLine(sch))
+        assertEquals("📅 내일: 일정 1개 · 12:00 시작", Digest.tomorrowLine(Schedule("d", listOf(item("m", "12:00", "13:00", "점심", kind = "meal", photo = false)))))
+    }
 }

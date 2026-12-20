@@ -687,7 +687,7 @@ function NotifySection() {
           <input type="checkbox" checked={d.g.dailyDigest !== false} onChange={(e) => d.setG({ dailyDigest: (e.target as HTMLInputElement).checked })} />
           📊 하루 마무리 알림 받기
         </label>
-        <p class="muted small">그날 마지막 일정이 끝나고 30분 뒤(늦어도 밤 11시 55분)에 「인증 5/6 · 못 한 것 · 퀴즈 점수 · 오락 시도」를 한 번 보내요. 안드로이드 태블릿이 보내요.</p>
+        <p class="muted small">그날 마지막 일정이 끝나고 30분 뒤(늦어도 밤 11시 55분)에 「인증 5/6 · 못 한 것 · 퀴즈 점수 · 오락 시도」를 한 번 보내요. 내일 일과표가 비어 있으면 넣어 달라고도 알려 줘요. 안드로이드 태블릿이 보내요.</p>
         <details class="small">
           <summary>고급</summary>
           <label>

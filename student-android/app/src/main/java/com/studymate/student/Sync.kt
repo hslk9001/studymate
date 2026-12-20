@@ -154,7 +154,14 @@ object Sync {
                 fs.set("digests/$dk", mapOf("by" to st.deviceId), mapOf("at" to now))
                 val exams = Exams.upcoming(st.settings.exams, LocalDate.parse(dk))
                 val streak = if (st.streakDate == dk) Streak.digestLine(st.streakPast, todayStreakStatus(st, dk)) else null
-                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams, extra = listOfNotNull(streak))
+                // 내일 일과표: 형이 방금 넣었을 수도 있으니 서버에서 바로 읽는다 (못 읽으면 이 줄만 뺀다)
+                val tomorrow = LocalDate.parse(dk).plusDays(1).toString()
+                val tomorrowLine = try {
+                    Digest.tomorrowLine(fs.getJson<Schedule>("schedules/$tomorrow"))
+                } catch (e: Exception) {
+                    null
+                }
+                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams, extra = listOfNotNull(streak, tomorrowLine))
                 if (msg != null) Remote.push(msg.title, msg.body, msg.priority, listOf("bar_chart"))
             }
             Store.update { it.copy(digestSentDate = dk) }
