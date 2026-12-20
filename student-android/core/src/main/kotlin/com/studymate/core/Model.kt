@@ -112,6 +112,8 @@ data class Settings(
     /** AI가 질문에 답할 때 따를 형의 공통 지침 · 과목별 지침(키: 국어·수학·영어·탐구·한국사·기타) */
     val qnaGuide: String = "",
     val qnaGuides: Map<String, String> = emptyMap(),
+    /** 그날 마지막 일정이 끝나고 30분 뒤 형에게 「오늘 정리」 알림 (태블릿이 보냄) */
+    val dailyDigest: Boolean = true,
 )
 
 const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"

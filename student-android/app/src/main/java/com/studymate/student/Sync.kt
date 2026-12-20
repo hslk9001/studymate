@@ -9,6 +9,7 @@ import android.util.Log
 import com.studymate.core.AppJson
 import com.studymate.core.Command
 import com.studymate.core.DeviceStatus
+import com.studymate.core.Digest
 import com.studymate.core.Engine
 import com.studymate.core.FirestoreRest
 import com.studymate.core.ItemProgress
@@ -125,6 +126,7 @@ object Sync {
         protections(ctx, st)
         ownerSuspend(ctx, Store.current, now)
         uploadStatus(ctx, fs, Store.current, now, dk)
+        dailyDigest(fs, Store.current, now, dk, dayStart)
         Outbox.flush(pairing)
         if (before.fetchedDate != Store.current.fetchedDate) cleanupFiles(date)
 
@@ -133,6 +135,27 @@ object Sync {
         if (Policy.locked(Store.current, now)) GuardAccessibilityService.enforceNow()
         Qna.maybeRefresh(ctx, fs, now)
         Updater.maybeCheck(ctx)
+    }
+
+    /**
+     * 그날 마지막 일정이 끝나고 30분 뒤 형에게 「오늘 정리」를 한 번 보낸다.
+     * 같은 사람의 태블릿이 여러 대면 digests/{날짜} 표시를 먼저 남긴 한 대만 보낸다.
+     */
+    private fun dailyDigest(fs: FirestoreRest, st: LocalState, now: Long, dk: String, dayStart: Long) {
+        if (!st.settings.dailyDigest || st.digestSentDate == dk || st.stateDate != dk) return
+        val sch = st.schedules[dk] ?: return
+        val due = Digest.dueMin(sch) ?: return
+        if (now < dayStart + due * MIN) return
+        try {
+            if (fs.get("digests/$dk") == null) {
+                fs.set("digests/$dk", mapOf("by" to st.deviceId), mapOf("at" to now))
+                val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR)
+                if (msg != null) Remote.push(msg.title, msg.body, msg.priority, listOf("bar_chart"))
+            }
+            Store.update { it.copy(digestSentDate = dk) }
+        } catch (e: IOException) {
+            // 인터넷이 없으면 다음 틱에 다시
+        }
     }
 
     // ---------------------------------------------------------------- 받아오기

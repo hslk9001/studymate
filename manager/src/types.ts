@@ -75,6 +75,8 @@ export interface Settings {
   ntfyServer: string;
   ntfyTopic: string;
   ntfyPhotos: boolean;
+  /** 그날 마지막 일정이 끝나고 30분 뒤 「오늘 정리」 알림 (태블릿이 보냄) */
+  dailyDigest: boolean;
   managerUrl: string;
   // ---- 동생 윈도우 PC ----
   pcBlockDuringStudy: boolean; // 집중 시간(쉬는 시간 계열이 아닌 모든 일정)에 게임·딴짓 프로그램/사이트 막기
@@ -392,6 +394,7 @@ export function defaultSettings(): Settings {
     ntfyServer: 'https://ntfy.sh',
     ntfyTopic: '',
     ntfyPhotos: true,
+    dailyDigest: true,
     managerUrl: '',
     pcBlockDuringStudy: true,
     pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS],
@@ -501,9 +504,10 @@ export interface GlobalSettings {
   ntfyServer: string;
   ntfyTopic: string;
   ntfyPhotos: boolean;
+  dailyDigest: boolean;
   managerUrl: string;
 }
-export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'managerUrl'];
+export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'dailyDigest', 'managerUrl'];
 
 export function pickGlobal(s: Settings): GlobalSettings {
   const out = {} as Record<string, unknown>;

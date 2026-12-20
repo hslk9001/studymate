@@ -86,6 +86,8 @@ data class LocalState(
     val questionsFetchedAt: Long = 0,
     /** 질문마다 내가 읽은 답 개수 */
     val qnaSeen: Map<String, Int> = emptyMap(),
+    /** 「오늘 정리」 알림을 보낸 날짜 */
+    val digestSentDate: String = "",
 ) {
     /** 이 기기의 관리 강도: 형이 정한 값 → 연결 코드 → 강하게 */
     val mode: String get() = Modes.norm(command.deviceModes[deviceId]) ?: Modes.norm(pairing?.mode) ?: Modes.STRONG
