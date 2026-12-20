@@ -1749,6 +1749,42 @@ button.stat:active {
 .person-menu button:hover {
   background: var(--primary-soft);
 }
+.person-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pm-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent);
+  margin-right: 4px;
+  flex: none;
+}
+.pm-chips {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+.pm-chips .chip {
+  font-size: 0.75rem;
+  padding: 2px 7px;
+}
+.person-switch .badge {
+  position: static;
+  margin-left: 6px;
+  display: inline-block;
+  vertical-align: middle;
+}
 .person-menu hr {
   margin: 4px 0;
 }

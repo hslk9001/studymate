@@ -33,6 +33,7 @@ import { People } from './pages/People';
 import { Qna } from './pages/Qna';
 import { dateKey } from './util';
 import { setAiUsageListener } from './ai';
+import { othersAttention, usePeopleGlance, type Glance } from './glance';
 
 interface ToastMsg {
   id: number;
@@ -168,6 +169,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     await hub.close().catch(() => {});
     onDisconnect();
   }, [hub, onDisconnect]);
+  const glance = usePeopleGlance(hub, people ?? [], selected);
 
   if (loadErr) {
     return (
@@ -196,6 +198,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       key={person.id}
       hub={hub}
       people={people}
+      glance={glance}
       person={person}
       global={global}
       hubSecrets={hubSecrets}
@@ -210,6 +213,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
 function PersonView(p: {
   hub: Hub;
   people: Person[];
+  glance: Map<string, Glance>;
   person: Person;
   global: GlobalSettings;
   hubSecrets: Secrets;
@@ -218,7 +222,8 @@ function PersonView(p: {
   disconnect: () => void;
   nav: { tab: Tab; section?: string };
 }) {
-  const { hub, person, people, toast } = p;
+  const { hub, person, people, toast, glance } = p;
+  const othersN = othersAttention(glance, person.id);
   const db = useMemo(() => hub.person(person.id), [hub, person.id]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [secrets, setSecrets] = useState<Secrets>({ claudeApiKey: '' });
@@ -307,6 +312,11 @@ function PersonView(p: {
             <span class="logo">📘</span>
             <button class="person-switch" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
               <b>{person.name}</b> <span class="muted small">{PERSON_KIND_LABEL[person.kind]}</span> ▾
+              {othersN > 0 && (
+                <span class="badge" title="다른 사람에게 답할 질문·확인할 인증이 있어요">
+                  {othersN}
+                </span>
+              )}
             </button>
           </div>
           <div class="status-pills">
@@ -332,7 +342,11 @@ function PersonView(p: {
                     if (x.id !== person.id) p.selectPerson(x.id);
                   }}
                 >
-                  {x.kind === 'tutee' ? '🎓' : '🏠'} {x.name} <span class="muted small">{PERSON_KIND_LABEL[x.kind]}</span>
+                  <span class="pm-name">
+                    {glance.get(x.id)?.online && <span class="pm-dot" title="기기 켜져 있음" />}
+                    {x.kind === 'tutee' ? '🎓' : '🏠'} {x.name} <span class="muted small">{PERSON_KIND_LABEL[x.kind]}</span>
+                  </span>
+                  {glance.has(x.id) && <GlanceChips g={glance.get(x.id)!} />}
                 </button>
               ))}
               <hr />
@@ -373,5 +387,17 @@ function PersonView(p: {
         </nav>
       </div>
     </Ctx.Provider>
+  );
+}
+
+/** 사람 고르기 메뉴의 한 줄 요약 */
+function GlanceChips({ g }: { g: Glance }) {
+  return (
+    <span class="pm-chips">
+      {g.need > 0 && <span class={`chip ${g.done === g.need ? 'ok' : ''}`}>📸 {g.done}/{g.need}</span>}
+      {g.open > 0 && <span class="chip warn">❓ {g.open}</span>}
+      {g.escalated > 0 && <span class="chip bad">👀 {g.escalated}</span>}
+      {g.locked && <span class="chip bad">🔒</span>}
+    </span>
   );
 }
