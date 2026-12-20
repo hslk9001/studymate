@@ -648,6 +648,16 @@ export class Db {
       return out;
     }
   }
+  // ---- 오답 노트 ----
+  /** 「이제 알아요」를 누른 문제 key 들 */
+  async readKnownNotes(): Promise<Set<string>> {
+    const snap = await getDocs(collection(this.fs, `${this.base()}/notebook`));
+    return new Set(snap.docs.filter((d) => d.get('state') === 'known').map((d) => d.id));
+  }
+  async markNote(key: string, known: boolean, deviceId: string) {
+    await setDoc(this.ref(`notebook/${key}`), { data: '{}', state: known ? 'known' : '', by: deviceId, updatedAt: Date.now() });
+  }
+
   async readEvents(dates: string[]): Promise<AppEvent[]> {
     const out: AppEvent[] = [];
     for (let i = 0; i < dates.length; i += 30) {

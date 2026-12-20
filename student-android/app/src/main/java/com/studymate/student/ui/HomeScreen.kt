@@ -232,6 +232,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                 val unread = Qna.unread(st)
                 BigButton("❓ 질문하기" + if (unread > 0) " · 새 답 $unread" else "", { nav.screen = Screen.Qna }, color = if (unread > 0) C.Ok else C.Primary)
                 SoftButton("📅 내 일정 (하루·일주일)", { nav.screen = Screen.Plan() })
+                SoftButton("📒 오답 노트", { nav.screen = Screen.Notes })
                 SoftButton("📝 일과표 사진 올리기", { nav.screen = Screen.Paper() })
             }
 

@@ -3,6 +3,7 @@ import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
 import { addDays, dateKey, randomId, sortItems, toMinutes } from '../util';
+import { wrongOf } from '../notebook';
 
 type Lite = Omit<Submission, 'photo'>;
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -89,13 +90,10 @@ export function summarize(w: WeekData, cmd: Command | undefined, now = new Date(
     }
   });
   const quizzes = w.subs.filter((s) => s.type === 'quiz' && s.data.quiz);
-  const wrong = quizzes.flatMap((s) =>
-    (s.data.quiz?.questions ?? []).flatMap((q, i) =>
-      s.data.quiz?.results?.[i] && s.data.quiz.results[i].correct === false
-        ? [{ date: s.date, title: s.data.title, subject: s.data.subject, q, answer: s.data.quiz.answers?.[i] ?? '', feedback: s.data.quiz.results[i].feedback }]
-        : [],
-    ),
-  );
+  const wrong = quizzes
+    .flatMap(wrongOf)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((w) => ({ key: w.key, date: w.date, title: w.title, subject: w.subject, q: w.q, answer: w.given, feedback: w.feedback }));
   const sum = (f: (d: (typeof days)[number]) => number) => days.reduce((n, d) => n + f(d), 0);
   const quizScore = quizzes.reduce((n, s) => n + (s.data.quiz?.score ?? 0), 0);
   const quizTotal = quizzes.reduce((n, s) => n + (s.data.quiz?.total ?? 0), 0);
@@ -128,6 +126,7 @@ export function Report() {
   const [review, setReview] = useState<WeeklyReview | null>(null);
   const [sentAt, setSentAt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [known, setKnown] = useState<Set<string>>(new Set());
   const thisWeek = weekStart(dateKey());
   const end = addDays(start, 6);
 
@@ -140,15 +139,17 @@ export function Report() {
     const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
     (async () => {
       try {
-        const [schedules, subs, events, questions, saved] = await Promise.all([
+        const [schedules, subs, events, questions, saved, knownNotes] = await Promise.all([
           Promise.all(dates.map((d) => db.readSchedule(d))),
           db.readSubmissionsLite(dates),
           db.readEvents(dates),
           db.readQuestionsBetween(msOf(start), msOf(addDays(start, 7))),
           db.readJson<{ review: WeeklyReview | null; sentAt?: number }>(`reports/${start}`, { review: null }),
+          db.readKnownNotes().catch(() => new Set<string>()),
         ]);
         if (!alive) return;
         setData({ dates, schedules, subs, events, questions });
+        setKnown(knownNotes);
         setReview(saved.review);
         setSentAt(saved.sentAt ?? 0);
       } catch (e) {
@@ -434,12 +435,16 @@ export function Report() {
 
           {r.wrong.length > 0 && (
             <section class="card">
-              <h3>📒 틀린 문제 ({r.wrong.length})</h3>
+              <h3>
+                📒 틀린 문제 ({r.wrong.length})
+                {r.wrong.some((w) => known.has(w.key)) && <span class="small muted"> · 다시 풀어서 알게 된 것 {r.wrong.filter((w) => known.has(w.key)).length}개</span>}
+              </h3>
               <ul class="wrong-list">
-                {r.wrong.map((w, i) => (
-                  <li key={i}>
+                {r.wrong.map((w) => (
+                  <li key={w.key} class={known.has(w.key) ? 'known' : ''}>
                     <div class="small muted">
                       {md(w.date)} ({dowOf(w.date)}) · {w.title}
+                      {known.has(w.key) && <span class="chip ok"> ✅ 알게 됨</span>}
                     </div>
                     <div class="wq">{w.q.q}</div>
                     <div class="small">

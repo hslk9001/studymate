@@ -400,6 +400,14 @@ ul.plain {
   border-color: var(--bad);
   color: #fff;
 }
+.btn.ok {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+.btn.ok:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
 .btn.ghost {
   background: var(--surface-2);
   border-color: transparent;

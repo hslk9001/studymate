@@ -7,6 +7,7 @@ import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, jud
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
 import { Modal, Spinner } from '../components';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
+import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { ntfySend } from '../ntfy';
 import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 import {
@@ -281,7 +282,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
   }, [date, nowMin, views.length]);
 
-  const [tab, setTab] = useState<'today' | 'plan' | 'qna'>('today');
+  const [tab, setTab] = useState<'today' | 'plan' | 'notes' | 'qna'>('today');
   const [photoFor, setPhotoFor] = useState<ItemView | null>(null);
   const [quizFor, setQuizFor] = useState<ItemView | null>(null);
   const seenAnswers = useSeenAnswers(conn.deviceId);
@@ -310,6 +311,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
           <Today ctx={ctx} current={current ?? null} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
         )}
         {tab === 'plan' && <PlanTab ctx={ctx} />}
+        {tab === 'notes' && <NotebookTab ctx={ctx} />}
         {tab === 'qna' && <QnaTab ctx={ctx} questions={questions} seen={seenAnswers} />}
       </main>
       <nav class="tabbar">
@@ -320,6 +322,10 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         <button class={`tab ${tab === 'plan' ? 'active' : ''}`} onClick={() => setTab('plan')}>
           <span class="tab-icon">📅</span>
           <span>일정</span>
+        </button>
+        <button class={`tab ${tab === 'notes' ? 'active' : ''}`} onClick={() => setTab('notes')}>
+          <span class="tab-icon">📒</span>
+          <span>오답 노트</span>
         </button>
         <button class={`tab ${tab === 'qna' ? 'active' : ''}`} onClick={() => setTab('qna')}>
           <span class="tab-icon">
@@ -741,6 +747,169 @@ function useSeenAnswers(deviceId: string) {
 }
 
 const QNA_SUBJECTS = ['국어', '수학', '영어', '탐구', '한국사', '기타'];
+
+// ---------------------------------------------------------------- 오답 노트
+
+function NotebookTab({ ctx }: { ctx: Ctx2 }) {
+  const [st, setSt] = useState<{ loading: boolean; err: string; items: WrongNote[]; known: Set<string> }>({ loading: true, err: '', items: [], known: new Set() });
+  const [subject, setSubject] = useState('');
+  const [showKnown, setShowKnown] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setSt((x) => ({ ...x, loading: true, err: '' }));
+    const dates = Array.from({ length: NOTE_DAYS }, (_, i) => addDays(ctx.date, -i));
+    Promise.all([ctx.db.readSubmissionsLite(dates), ctx.db.readKnownNotes()])
+      .then(([subs, known]) => alive && setSt({ loading: false, err: '', items: collectNotes(subs.flatMap(wrongOf)), known }))
+      .catch((e) => alive && setSt({ loading: false, err: friendly(e), items: [], known: new Set() }));
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+  const mark = async (key: string, on: boolean) => {
+    setSt((x) => {
+      const known = new Set(x.known);
+      if (on) known.add(key);
+      else known.delete(key);
+      return { ...x, known };
+    });
+    try {
+      await ctx.db.markNote(key, on, ctx.conn.deviceId);
+      if (on) ctx.toast('👏 잘했어요! 알게 된 문제로 옮겼어요');
+    } catch (e) {
+      ctx.toast('저장하지 못했어요: ' + friendly(e), true);
+    }
+  };
+  if (st.loading)
+    return (
+      <section class="card">
+        <div class="center">
+          <Spinner />
+          <p class="muted">틀린 문제를 모으는 중…</p>
+        </div>
+      </section>
+    );
+  if (st.err)
+    return (
+      <section class="card">
+        <div class="alert err">불러오지 못했어요. 인터넷을 확인하고 다시 해 봐요. ({st.err})</div>
+        <button class="btn" onClick={() => setReload(reload + 1)}>
+          다시 불러오기
+        </button>
+      </section>
+    );
+  const weeks = NOTE_DAYS / 7;
+  if (st.items.length === 0)
+    return (
+      <section class="card note-empty">
+        <div class="note-empty-icon">🎉</div>
+        <h3>최근 {weeks}주 동안 틀린 퀴즈 문제가 없어요!</h3>
+        <p class="muted">복습 퀴즈에서 틀린 문제가 생기면 여기 모여요. 다시 풀어 보고 「이제 알아요」를 누르면 돼요.</p>
+      </section>
+    );
+  const left = st.items.filter((w) => !st.known.has(w.key)).length;
+  const subjects = [...new Set(st.items.map(noteSubject))];
+  const shown = st.items.filter((w) => (!subject || noteSubject(w) === subject) && (showKnown || !st.known.has(w.key)));
+  const pct = Math.round(((st.items.length - left) / st.items.length) * 100);
+  return (
+    <>
+      <section class="card note-head">
+        <h3>📒 오답 노트</h3>
+        <p class={left === 0 ? 'ok-text' : 'muted'}>
+          {left === 0 ? `🎉 틀린 문제 ${st.items.length}개를 모두 알게 됐어요!` : `최근 ${weeks}주 퀴즈에서 틀린 문제 ${st.items.length}개 · 아직 ${left}개 남았어요`}
+        </p>
+        <div class="progress">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <div class="seg wrap small">
+          <button class={!subject ? 'on' : ''} onClick={() => setSubject('')}>
+            전체
+          </button>
+          {subjects.map((x) => (
+            <button key={x} class={subject === x ? 'on' : ''} onClick={() => setSubject(subject === x ? '' : x)}>
+              {x}
+            </button>
+          ))}
+        </div>
+        <label class="toggle">
+          <input type="checkbox" checked={showKnown} onChange={(e) => setShowKnown((e.target as HTMLInputElement).checked)} />
+          ✅ 알게 된 문제도 보기
+        </label>
+      </section>
+      {shown.length === 0 && <p class="muted center">이 조건에 맞는 문제가 없어요.</p>}
+      {shown.map((w) => (
+        <NoteCard key={w.key} w={w} known={st.known.has(w.key)} onKnown={(on) => mark(w.key, on)} />
+      ))}
+    </>
+  );
+}
+
+function NoteCard({ w, known, onKnown }: { w: WrongNote; known: boolean; onKnown: (on: boolean) => void }) {
+  const [pick, setPick] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const mc = w.q.type === 'mc' && w.q.choices.length > 0;
+  const answered = revealed || !!pick;
+  const why = w.q.explanation || w.feedback;
+  const [, m, d] = w.date.split('-').map(Number);
+  return (
+    <section class={`card note-card ${known ? 'known' : ''}`}>
+      <div class="note-meta">
+        <span class="chip info">{noteSubject(w)}</span>
+        <span class="small muted">
+          {m}/{d} · {w.title}
+        </span>
+        {known && <span class="chip ok">✅ 알아요</span>}
+      </div>
+      <div class="note-q">{w.q.q}</div>
+      {mc ? (
+        <>
+          <div class="choice-grid compact">
+            {w.q.choices.map((c) => {
+              const cls = !pick ? '' : isRightAnswer(w.q, c) ? 'right' : c === pick ? 'wrong' : 'dim';
+              return (
+                <button key={c} class={`choice ${cls}`} onClick={() => !pick && setPick(c)}>
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+          {pick && <div class={`note-verdict ${isRightAnswer(w.q, pick) ? 'ok' : 'bad'}`}>{isRightAnswer(w.q, pick) ? '⭕ 맞았어요!' : `❌ 아쉬워요. 정답은 「${w.q.answer}」`}</div>}
+        </>
+      ) : !revealed ? (
+        <div class="row wrap">
+          <span class="small muted">머릿속으로 답을 떠올려 본 다음 눌러요.</span>
+          <button class="btn" onClick={() => setRevealed(true)}>
+            👀 정답 보기
+          </button>
+        </div>
+      ) : (
+        <div class="note-verdict ok">정답: {w.q.answer}</div>
+      )}
+      {answered && (
+        <>
+          <div class="small muted">지난번에 쓴 답: {w.given || '(빈칸)'}</div>
+          {why && <div class="note-why">💡 {why}</div>}
+          <div class="row wrap">
+            {known ? (
+              <button class="btn ghost" onClick={() => onKnown(false)}>
+                아직 헷갈려요
+              </button>
+            ) : (
+              <button class="btn ok" onClick={() => onKnown(true)}>
+                ✅ 이제 알아요
+              </button>
+            )}
+            {mc && (
+              <button class="btn ghost" onClick={() => setPick('')}>
+                다시 풀기
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
 function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; seen: ReturnType<typeof useSeenAnswers> }) {
   const s = ctx.settings;

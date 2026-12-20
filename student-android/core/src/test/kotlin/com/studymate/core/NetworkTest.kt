@@ -170,6 +170,13 @@ class NetworkTest {
         val sub = fs.get("submissions/abc")!!
         assertEquals("QUJD", sub.strings["photo"])
         assertEquals(99L, sub.ints["createdAt"])
+        // 날짜 IN 묻기: 30개가 넘으면 나눠서 묻고, select 하면 사진은 안 온다
+        val dates = (0 until 35).map { "2026-10-x$it" } + "2026-12-21"
+        val rows = fs.queryIn("submissions", "date", dates, select = listOf("date", "data", "createdAt"))
+        assertEquals(listOf("abc"), rows.map { it.first })
+        assertEquals("2026-12-21", rows[0].second.strings["date"])
+        assertEquals(null, rows[0].second.strings["photo"])
+        assertEquals(99L, rows[0].second.ints["createdAt"])
         // 짧은 가족 id 는 규칙에서 막힌다
         val bad = FirestoreRest(Pairing("demo-studymate", "demo-key", "short"), baseUrl = "http://$emu")
         try {

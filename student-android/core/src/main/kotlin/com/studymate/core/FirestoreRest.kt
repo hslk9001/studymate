@@ -133,6 +133,50 @@ class FirestoreRest(
         }
     }
 
+    /**
+     * field 값이 values 중 하나인 문서들 (IN 은 한 번에 30개까지라 나눠서 묻는다).
+     * select 를 주면 그 필드만 받는다 (예: 사진 빼고).
+     */
+    fun queryIn(collection: String, field: String, values: List<String>, select: List<String> = emptyList()): List<Pair<String, FsDoc>> {
+        val out = mutableListOf<Pair<String, FsDoc>>()
+        for (chunk in values.chunked(30)) {
+            val body = buildJsonObject {
+                put("structuredQuery", buildJsonObject {
+                    put("from", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject { put("collectionId", collection) })))
+                    put("where", buildJsonObject {
+                        put("fieldFilter", buildJsonObject {
+                            put("field", buildJsonObject { put("fieldPath", field) })
+                            put("op", "IN")
+                            put("value", buildJsonObject {
+                                put("arrayValue", buildJsonObject {
+                                    put("values", kotlinx.serialization.json.JsonArray(chunk.map { v -> buildJsonObject { put("stringValue", v) } }))
+                                })
+                            })
+                        })
+                    })
+                    if (select.isNotEmpty()) {
+                        put("select", buildJsonObject {
+                            put("fields", kotlinx.serialization.json.JsonArray(select.map { f -> buildJsonObject { put("fieldPath", f) } }))
+                        })
+                    }
+                })
+            }.toString()
+            val u = "$root:runQuery".toHttpUrl().newBuilder().addQueryParameter("key", pairing.apiKey).build()
+            val req = Request.Builder().url(u).post(body.toRequestBody(JSON_TYPE)).build()
+            http.newCall(req).execute().use { res ->
+                val text = res.body?.string() ?: ""
+                if (!res.isSuccessful) throw FirestoreException("QUERY $collection → ${res.code} ${text.take(200)}", res.code)
+                val arr = AppJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonArray ?: return@use
+                for (el in arr) {
+                    val d = el.jsonObject["document"]?.jsonObject ?: continue
+                    val name = d["name"]?.jsonPrimitive?.content ?: continue
+                    out += name.substringAfterLast('/') to parseFields(d["fields"]?.jsonObject)
+                }
+            }
+        }
+        return out
+    }
+
     private fun parseDoc(body: String): FsDoc = parseFields(AppJson.parseToJsonElement(body).jsonObject["fields"]?.jsonObject)
 
     private fun parseFields(f: JsonObject?): FsDoc {

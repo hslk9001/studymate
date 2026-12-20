@@ -27,6 +27,7 @@ import com.studymate.student.ui.PairScreen
 import com.studymate.student.ui.PaperScreen
 import com.studymate.student.ui.QnaScreen
 import com.studymate.student.ui.QuizScreen
+import com.studymate.student.ui.NotebookScreen
 import com.studymate.student.ui.ScheduleScreen
 import com.studymate.student.ui.SetupScreen
 import com.studymate.student.ui.StudyTheme
@@ -42,6 +43,7 @@ sealed interface Screen {
     data object Setup : Screen
     data object Admin : Screen
     data object Qna : Screen
+    data object Notes : Screen
 }
 
 /** 화면 이동 상태 (간단해서 내비게이션 라이브러리 없이) */
@@ -140,6 +142,7 @@ private fun AppRoot(act: MainActivity, nav: Nav) {
                 is Screen.Plan -> ScheduleScreen(nav, screen.date, screen.week)
                 Screen.Admin -> AdminScreen(nav)
                 Screen.Qna -> QnaScreen(st, nav)
+                Screen.Notes -> NotebookScreen(st, nav)
                 else -> HomeScreen(st, now, nav)
             }
         }
