@@ -236,6 +236,15 @@ class NetworkTest {
     }
 
     @Test
+    fun qnaGuideIsAppendedBySubject() {
+        assertEquals(Prompts.QNA_SYSTEM, Prompts.qnaSystem("", emptyMap(), "수학"))
+        val g = mapOf("수학" to "풀이를 단계별로", "탐구" to "개념 먼저")
+        val m = Prompts.qnaSystem("힌트부터 줘", g, "수학")
+        assertTrue(m.contains("힌트부터 줘") && m.contains("풀이를 단계별로") && !m.contains("개념 먼저"))
+        assertTrue(Prompts.qnaSystem("", g, "통합과학").contains("개념 먼저"))
+    }
+
+    @Test
     fun aiOfPicksProvider() {
         assertEquals(null, Ai.of(Settings(provider = "gemini"), Secrets(claudeApiKey = "sk")))
         assertEquals("gemini", Ai.of(Settings(provider = "gemini"), Secrets(geminiApiKey = "AIza"))!!.provider)

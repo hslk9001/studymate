@@ -102,6 +102,9 @@ data class Settings(
     val managerUrl: String = "",
     /** 학생이 질문하면 AI가 먼저 바로 답하기 */
     val qnaAutoAi: Boolean = false,
+    /** AI가 질문에 답할 때 따를 형의 공통 지침 · 과목별 지침(키: 국어·수학·영어·탐구·한국사·기타) */
+    val qnaGuide: String = "",
+    val qnaGuides: Map<String, String> = emptyMap(),
 )
 
 const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"

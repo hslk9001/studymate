@@ -83,7 +83,15 @@ export interface Settings {
   // ---- 질문하기 (Q&A) ----
   /** 학생이 질문하면 AI가 바로 먼저 답해 주기 (형은 나중에 덧붙일 수 있음) */
   qnaAutoAi: boolean;
+  /** AI가 질문에 답할 때 따를 공통 지침 (형이 적음) */
+  qnaGuide: string;
+  /** 과목별 지침. 키: 국어·수학·영어·탐구·한국사·기타 */
+  qnaGuides: Record<string, string>;
 }
+
+/** 질문 답변 가이드를 적을 수 있는 과목 (학생이 질문할 때 고르는 칩과 같다) */
+export const QNA_GUIDE_SUBJECTS = ['국어', '수학', '영어', '탐구', '한국사', '기타'] as const;
+export const QNA_GUIDE_MAX = 1500;
 
 export interface Secrets {
   claudeApiKey: string;
@@ -382,6 +390,8 @@ export function defaultSettings(): Settings {
     pcAllowedKeywords: [],
     pcFollowTablet: true,
     qnaAutoAi: false,
+    qnaGuide: '',
+    qnaGuides: {},
   };
 }
 

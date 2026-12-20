@@ -12,6 +12,8 @@ import {
   MODE_HELP,
   MODE_LABEL,
   pickGlobal,
+  QNA_GUIDE_MAX,
+  QNA_GUIDE_SUBJECTS,
 } from '../types';
 import { agoLabel, clampInt, randomId, sha256Hex } from '../util';
 import { QrImage } from '../components';
@@ -44,6 +46,15 @@ const SECTIONS: [Section, string][] = [
   ['notify', '🔔 알림'],
   ['security', '🔑 보안·기타'],
 ];
+
+const QNA_GUIDE_HINT: Record<string, string> = {
+  국어: '예) 지문 근거가 되는 문장을 먼저 짚어 줘. 선지는 왜 맞고 틀린지 하나씩.',
+  수학: '예) 답부터 말하지 말고 풀이를 한 줄씩 단계별로. 비슷한 유형 문제 한 개 추가.',
+  영어: '예) 문장 구조(주어·동사)를 먼저 분석하고 해석. 모르는 단어는 뜻과 예문.',
+  탐구: '예) 개념 정의 → 쉬운 예시 → 헷갈리는 포인트 순서로. 교과서 용어를 써 줘.',
+  한국사: '예) 시대 흐름(원인→결과)으로 설명하고 연도는 핵심만 외우게.',
+  기타: '예) 과목이 애매하면 먼저 어떤 과목인지 확인하고 답해 줘.',
+};
 
 export function SettingsPage({ initialSection }: { initialSection?: string }) {
   const { person } = useApp();
@@ -383,6 +394,36 @@ function RulesSection() {
           <input type="checkbox" checked={s.qnaAutoAi} onChange={(e) => set({ qnaAutoAi: (e.target as HTMLInputElement).checked })} />
           ❓ 질문이 오면 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
         </label>
+      </section>
+
+      <section class="card">
+        <h3>🧑‍🏫 질문 답변 가이드</h3>
+        <p class="muted small">
+          AI가 질문에 답할 때(🤖 AI 초안, 자동 답) 이 지침을 따라요. 공통 지침 + 질문한 과목의 지침이 같이 적용돼요. 비워 두면 기본(친절하게 단계별로 설명)대로 답해요.
+        </p>
+        <label>
+          공통 지침
+          <textarea
+            rows={3}
+            maxLength={QNA_GUIDE_MAX}
+            placeholder="예) 정답만 알려 주지 말고 힌트부터 줘. 마지막에 비슷한 연습 문제 하나를 내 줘. 어려운 말은 쉽게 풀어서."
+            value={s.qnaGuide ?? ''}
+            onInput={(e) => set({ qnaGuide: (e.target as HTMLTextAreaElement).value })}
+          />
+        </label>
+        {QNA_GUIDE_SUBJECTS.map((sub) => (
+          <label key={sub}>
+            {sub}
+            <textarea
+              rows={2}
+              maxLength={QNA_GUIDE_MAX}
+              placeholder={QNA_GUIDE_HINT[sub]}
+              value={s.qnaGuides?.[sub] ?? ''}
+              onInput={(e) => set({ qnaGuides: { ...(s.qnaGuides ?? {}), [sub]: (e.target as HTMLTextAreaElement).value } })}
+            />
+          </label>
+        ))}
+        <p class="muted small">저장을 눌러야 학생 기기에도 적용돼요. 지침은 각 사람마다 따로 적어요.</p>
       </section>
 
       {onlyTutor ? (

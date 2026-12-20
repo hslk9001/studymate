@@ -763,7 +763,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
     const key = ctx.secrets[s.provider === 'gemini' ? 'geminiApiKey' : 'claudeApiKey'];
     if (s.qnaAutoAi && key) {
       try {
-        const ans = await draftAnswer(aiConfig(s, ctx.secrets), { question: q.text, subject, photo: photo || undefined });
+        const ans = await draftAnswer(aiConfig(s, ctx.secrets), { question: q.text, subject, photo: photo || undefined, guide: s });
         if (ans) await ctx.db.saveQuestion({ ...q, hasPhoto: !!photo, answers: [{ text: ans, at: Date.now(), by: 'ai' }], status: 'answered' });
       } catch {
         /* 형이 답해 줄 거라 조용히 넘어간다 */

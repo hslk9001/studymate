@@ -57,7 +57,7 @@ export function Qna() {
 }
 
 function QuestionCard({ q }: { q: Question }) {
-  const { db, global, hubSecrets, toast, person } = useApp();
+  const { db, global, hubSecrets, toast, person, settings } = useApp();
   const [photo, setPhoto] = useState('');
   const [big, setBig] = useState(false);
   const [text, setText] = useState('');
@@ -120,7 +120,7 @@ function QuestionCard({ q }: { q: Question }) {
               disabled={busy}
               onClick={() =>
                 act(async () => {
-                  const a = await draftAnswer(aiConfig(global, hubSecrets), { question: q.text, subject: q.subject, photo: photo || undefined });
+                  const a = await draftAnswer(aiConfig(global, hubSecrets), { question: q.text, subject: q.subject, photo: photo || undefined, guide: settings });
                   setText(a);
                   setDraft(a);
                 })

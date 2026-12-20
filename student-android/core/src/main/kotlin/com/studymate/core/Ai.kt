@@ -453,12 +453,12 @@ class Ai(
     }
 
     /** 학생 질문에 답하기 (과외 Q&A). 형이 나중에 덧붙일 수 있다 */
-    fun answerQuestion(question: String, subject: String, photoBase64: String?): String {
+    fun answerQuestion(question: String, subject: String, photoBase64: String?, guide: String = "", guides: Map<String, String> = emptyMap()): String {
         val parts = buildList {
             if (!photoBase64.isNullOrBlank()) add(img(photoBase64))
             add(txt((if (subject.isNotBlank()) "과목: $subject\n" else "") + "학생 질문: ${question.ifBlank { "(사진의 문제를 물어봤어요)" }}"))
         }
-        return call<AnswerOut>(Prompts.QNA_SYSTEM, parts, ANSWER_SCHEMA).answer.trim()
+        return call<AnswerOut>(Prompts.qnaSystem(guide, guides, subject), parts, ANSWER_SCHEMA).answer.trim()
     }
 
     data class ParsedSchedule(val items: List<ScheduleItem>, val note: String, val uncertain: List<String>)

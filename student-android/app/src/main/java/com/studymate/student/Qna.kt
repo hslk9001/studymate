@@ -101,7 +101,7 @@ object Qna {
     private fun autoAnswer(q: Question, photoB64: String?) {
         val ai = Remote.ai() ?: return
         val text = try {
-            ai.answerQuestion(q.text, q.subject, photoB64)
+            ai.answerQuestion(q.text, q.subject, photoB64, Store.current.settings.qnaGuide, Store.current.settings.qnaGuides)
         } catch (e: Exception) {
             Log.w(TAG, "AI 답 실패: ${e.message}")
             return
