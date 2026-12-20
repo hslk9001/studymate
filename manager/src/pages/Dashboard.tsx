@@ -87,6 +87,8 @@ export function Dashboard() {
         />
       )}
 
+      <MemoCard schedule={schedule} today={today} />
+
       <ExamsCard />
 
       <DevicesCard />
@@ -166,6 +168,61 @@ export function Dashboard() {
 }
 
 /** 다가오는 시험: 넣으면 학생 화면에 D-day 로 보인다 */
+/** 📌 오늘 메모: 학생 태블릿·아이폰 첫 화면 맨 위에 보이는 한마디 (오늘 일과표의 note) */
+function MemoCard({ schedule, today }: { schedule: Schedule | null; today: string }) {
+  const { db, toast, person } = useApp();
+  const cur = (schedule?.note ?? '').trim();
+  const [text, setText] = useState(cur);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) setText(cur);
+  }, [cur, dirty]);
+  const save = async (v: string) => {
+    const note = v.trim().slice(0, 200);
+    try {
+      // 일정은 그대로 두고 메모만 바꾼다. 오늘 일정이 없으면 메모만 있는 날로 만든다 (사진 일과표 올리기에는 영향 없음)
+      const base: Schedule = schedule ?? { date: today, items: [], note: '', source: 'manager', paperSubmissionId: '', updatedAt: 0 };
+      await db.saveSchedule({ ...base, date: today, note, source: 'manager' });
+      setDirty(false);
+      setText(note);
+      toast(note ? `${person?.name ?? '학생'} 첫 화면 맨 위에 보여요` : '메모를 지웠어요');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+  const changed = text.trim() !== cur;
+  return (
+    <section class="card memo-edit">
+      <div class="card-head">
+        <h3>📌 오늘 메모</h3>
+        {cur && <span class="chip ok">학생 화면에 보이는 중</span>}
+      </div>
+      <div class="row memo-form">
+        <input
+          value={text}
+          maxLength={200}
+          placeholder="예) 오늘은 수학 오답 꼭 다시 보기!"
+          aria-label="오늘 메모"
+          onInput={(e) => {
+            setText((e.target as HTMLInputElement).value);
+            setDirty(true);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && changed && save(text)}
+        />
+        <button class="btn primary" disabled={!changed} onClick={() => save(text)}>
+          {cur ? '고치기' : '보내기'}
+        </button>
+        {cur && (
+          <button class="btn ghost" onClick={() => confirm('메모를 지울까요?') && save('')}>
+            지우기
+          </button>
+        )}
+      </div>
+      {!cur && <div class="muted small">쓴 말이 학생 태블릿·아이폰 첫 화면 맨 위에 「📌 메모」로 보여요. 일정 편집의 메모 칸과 같아요.</div>}
+    </section>
+  );
+}
+
 function ExamsCard() {
   const { db, settings, toast, person } = useApp();
   const [open, setOpen] = useState(false);

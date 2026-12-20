@@ -2135,6 +2135,17 @@ button.stat:active {
   }
 }
 
+/* 매니저 오늘 화면의 메모 칸 */
+.memo-form {
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+.memo-form input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
 /* ---------------------------------------------------------------- 🔥 연속 기록 */
 .streak {
   border-radius: var(--radius);
