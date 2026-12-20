@@ -338,30 +338,39 @@ object Flows {
 
     // ------------------------------------------------------------------ 종이 일과표
 
-    class PaperParsed(val parsed: Ai.ParsedSchedule, val jpeg: ByteArray, val targetDate: String)
+    /** existing: 그날 이미 있던 일정 (없으면 null). 강하게 관리 받는 기기는 이게 있으면 형 확인을 거친다 */
+    class PaperParsed(val parsed: Ai.ParsedSchedule, val jpeg: ByteArray, val targetDate: String, val existing: Schedule?)
 
     suspend fun parsePaper(raw: File, targetDate: String): PaperParsed = withContext(Dispatchers.IO) {
         val prep = PhotoUtil.prepare(raw)
         raw.delete()
         val st = Store.current
-        val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. 형한테 사진을 보내 달라고 해요.")
+        val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. ${st.settings.managerName}한테 사진을 보내 달라고 해요.")
+        val existing = try {
+            Plans.load(listOf(targetDate)).schedules[targetDate]
+        } catch (e: Exception) {
+            Plans.cached(targetDate)
+        }
         val parsed = try {
             claude.parseSchedule(b64(prep.jpeg), targetDate, st.settings.defaultQuizCount) { Ids.random(12) }
         } catch (e: Exception) {
             throw AiException("일과표를 읽지 못했어요: ${friendly(e)}", e)
         }
-        PaperParsed(parsed, prep.jpeg, targetDate)
+        PaperParsed(parsed, prep.jpeg, targetDate, existing?.takeIf { it.items.isNotEmpty() })
     }
 
-    /** 반환: true = 바로 적용됨, false = 형에게 확인 요청으로 보냄 */
-    fun submitPaper(ctx: Context, paper: PaperParsed, items: List<ScheduleItem>): Boolean {
+    /**
+     * merge: 그날 있던 일정에 더하기 (false 면 바꾸기).
+     * 반환: true = 바로 적용됨, false = 형에게 확인 요청으로 보냄 (강하게 관리 받는 기기에서 그날 일정이 이미 있을 때)
+     */
+    fun submitPaper(ctx: Context, paper: PaperParsed, items: List<ScheduleItem>, merge: Boolean = false): Boolean {
         val st = Store.current
         val now = Clock.now()
         val subId = Ids.random(20)
-        val existing = st.schedules[paper.targetDate]
+        val existing = paper.existing ?: Plans.cached(paper.targetDate)?.takeIf { it.items.isNotEmpty() }
         val name = st.settings.studentName
         val title = "종이 일과표 (${paper.targetDate})"
-        if (existing != null && existing.items.isNotEmpty()) {
+        if (st.strong && existing != null) {
             Remote.submission(
                 id = subId, date = todayKey(now), itemId = "", type = "schedule", status = "submitted",
                 data = SubmissionData(title = title, schedule = ScheduleSubmissionInfo(items, applied = false, targetDate = paper.targetDate)),
@@ -372,23 +381,19 @@ object Flows {
             Sync.kick(ctx)
             return false
         }
-        val sch = Schedule(
-            date = paper.targetDate,
-            items = items.sortedBy { it.startMin },
-            note = paper.parsed.note,
-            source = "student",
-            paperSubmissionId = subId,
-            updatedAt = now,
-        )
-        Remote.writeDoc("schedules/${paper.targetDate}", AppJson.encodeToString(sch), mapOf("date" to sch.date, "source" to "student"), now)
+        val all = if (merge && existing != null) existing.items + items else items
         Remote.submission(
             id = subId, date = todayKey(now), itemId = "", type = "schedule", status = "approved",
             data = SubmissionData(title = title, schedule = ScheduleSubmissionInfo(items, applied = true, targetDate = paper.targetDate)),
             jpeg = paper.jpeg, now = now,
         )
-        Store.update { s -> s.copy(schedules = s.schedules + (paper.targetDate to sch)) }
-        Remote.event("schedule_submitted", "$title 을(를) 직접 입력했어요 (${items.size}개)", now = now)
-        Remote.push("📝 $name: 일과표를 직접 입력했어요", "${paper.targetDate} · ${items.size}개 일정. 관리 앱에서 고칠 수 있어요.", 3, listOf("memo"))
+        val what = when {
+            existing == null -> "사진으로 일과표를 넣었어요 (${items.size}개)"
+            merge -> "사진으로 일정 ${items.size}개를 더했어요"
+            else -> "사진으로 일과표를 새로 바꿨어요 (${items.size}개)"
+        }
+        Plans.save(ctx, paper.targetDate, all, what, note = paper.parsed.note.ifBlank { null }, paperSubmissionId = subId)
+        Remote.event("schedule_submitted", "$title: $what", now = now)
         Sync.kick(ctx)
         return true
     }

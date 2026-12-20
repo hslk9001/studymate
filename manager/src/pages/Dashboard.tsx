@@ -15,6 +15,7 @@ const EVENT_ICON: Record<string, string> = {
   protection: '🚨',
   unlock_request: '🙏',
   schedule_submitted: '🗓️',
+  schedule_edited: '✏️',
   app_started: '✅',
   unpaired: '✂️',
   missed: '⏰',

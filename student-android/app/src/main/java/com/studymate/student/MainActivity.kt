@@ -27,6 +27,7 @@ import com.studymate.student.ui.PairScreen
 import com.studymate.student.ui.PaperScreen
 import com.studymate.student.ui.QnaScreen
 import com.studymate.student.ui.QuizScreen
+import com.studymate.student.ui.ScheduleScreen
 import com.studymate.student.ui.SetupScreen
 import com.studymate.student.ui.StudyTheme
 import com.studymate.student.ui.WarnDialog
@@ -36,7 +37,8 @@ sealed interface Screen {
     data object Home : Screen
     data class Capture(val itemId: String) : Screen
     data class Quiz(val itemId: String) : Screen
-    data object Paper : Screen
+    data class Paper(val date: String = "", val back: Screen = Home) : Screen
+    data class Plan(val date: String = "", val week: Boolean = false) : Screen
     data object Setup : Screen
     data object Admin : Screen
     data object Qna : Screen
@@ -134,7 +136,8 @@ private fun AppRoot(act: MainActivity, nav: Nav) {
             else -> when (screen) {
                 is Screen.Capture -> CaptureScreen(screen.itemId, nav)
                 is Screen.Quiz -> QuizScreen(screen.itemId, nav)
-                Screen.Paper -> PaperScreen(nav)
+                is Screen.Paper -> PaperScreen(nav, screen.date, screen.back)
+                is Screen.Plan -> ScheduleScreen(nav, screen.date, screen.week)
                 Screen.Admin -> AdminScreen(nav)
                 Screen.Qna -> QnaScreen(st, nav)
                 else -> HomeScreen(st, now, nav)

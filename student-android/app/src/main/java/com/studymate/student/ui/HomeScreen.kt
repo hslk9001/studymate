@@ -40,6 +40,7 @@ import com.studymate.student.Flows
 import com.studymate.student.LocalState
 import com.studymate.student.Nav
 import com.studymate.student.Outbox
+import com.studymate.student.Plans
 import com.studymate.student.Policy
 import com.studymate.student.Protect
 import com.studymate.student.Qna
@@ -195,7 +196,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
             // ---- 오늘 일과표 ----
             Section(title = "📅 오늘 일과표") {
                 if (items.isEmpty()) {
-                    Text("오늘 일과표가 아직 없어요. 종이에 쓴 일과표를 찍어서 올려 주세요.", fontSize = 16.sp, color = C.Muted)
+                    Text(if (Plans.canEdit(st)) "오늘 일과표가 아직 없어요. 일과표 사진을 올리거나 「내 일정」에서 직접 넣어요." else "오늘 일과표가 아직 없어요. 종이에 쓴 일과표를 찍어서 올려 주세요.", fontSize = 16.sp, color = C.Muted)
                 }
                 items.forEachIndexed { i, item ->
                     if (i > 0) HorizontalDivider(color = Color(0xFFEDEEF3))
@@ -224,13 +225,14 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                         if (item.isRequired || state == "active") StatePill(state)
                     }
                 }
-                if (sch != null && sch.source == "student") Text("✏️ 내가 올린 일과표예요 (형이 고칠 수 있어요)", fontSize = 13.sp, color = C.Muted)
+                if (sch != null && sch.source == "student") Text("✏️ 내가 올린 일과표예요 (${s.managerName}도 고칠 수 있어요)", fontSize = 13.sp, color = C.Muted)
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val unread = Qna.unread(st)
                 BigButton("❓ 질문하기" + if (unread > 0) " · 새 답 $unread" else "", { nav.screen = Screen.Qna }, color = if (unread > 0) C.Ok else C.Primary)
-                SoftButton("📝 종이 일과표 올리기", { nav.screen = Screen.Paper })
+                SoftButton("📅 내 일정 (하루·일주일)", { nav.screen = Screen.Plan() })
+                SoftButton("📝 일과표 사진 올리기", { nav.screen = Screen.Paper() })
             }
 
             // ---- 동기화 상태 ----

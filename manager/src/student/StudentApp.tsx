@@ -3,15 +3,17 @@
  * 과외용: 오늘 일정, 인증 사진(AI 1차 판정), 복습 퀴즈, 질문하기. 앱 감시·잠금은 없다.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, judgePhoto } from '../ai';
+import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, judgePhoto, parseSchedulePhoto, type ParsedSchedule } from '../ai';
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
 import { Modal, Spinner } from '../components';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { ntfySend } from '../ntfy';
-import { photoHint, quizByDefault, subjectGroup } from '../subjects';
+import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 import {
   defaultSettings,
   emptyCommand,
+  emptyQuiz,
+  type Kind,
   type AiVerdict,
   type Command,
   type DeviceStatus,
@@ -25,7 +27,7 @@ import {
   type Submission,
   type SubmissionStatus,
 } from '../types';
-import { dateKey, jpegSrc, randomId, timeLabel, toMinutes } from '../util';
+import { addDays, dateKey, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -205,8 +207,8 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toast = (text: string, e = false) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, err: e }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
+    setToasts((t) => [...t.slice(-1), { id, text, err: e }]); // 화면을 가리지 않게 최대 2개
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   };
 
   // 형이 매니저에서 이 기기 연결을 끊었다
@@ -273,7 +275,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
   }, [date, nowMin, views.length]);
 
-  const [tab, setTab] = useState<'today' | 'qna'>('today');
+  const [tab, setTab] = useState<'today' | 'plan' | 'qna'>('today');
   const [photoFor, setPhotoFor] = useState<ItemView | null>(null);
   const [quizFor, setQuizFor] = useState<ItemView | null>(null);
   const seenAnswers = useSeenAnswers(conn.deviceId);
@@ -299,12 +301,17 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         {tab === 'today' && (
           <Today ctx={ctx} current={current ?? null} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
         )}
+        {tab === 'plan' && <PlanTab ctx={ctx} />}
         {tab === 'qna' && <QnaTab ctx={ctx} questions={questions} seen={seenAnswers} />}
       </main>
       <nav class="tabbar">
         <button class={`tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>
           <span class="tab-icon">🏠</span>
           <span>오늘</span>
+        </button>
+        <button class={`tab ${tab === 'plan' ? 'active' : ''}`} onClick={() => setTab('plan')}>
+          <span class="tab-icon">📅</span>
+          <span>일정</span>
         </button>
         <button class={`tab ${tab === 'qna' ? 'active' : ''}`} onClick={() => setTab('qna')}>
           <span class="tab-icon">
@@ -393,7 +400,7 @@ function Today({ ctx, current, onPhoto, onQuiz, onDisconnect }: { ctx: Ctx2; cur
       )}
       <section class="card">
         <h3>📅 오늘 일정</h3>
-        {views.length === 0 && <p class="muted">오늘 일정이 아직 없어요.</p>}
+        {views.length === 0 && <p class="muted">오늘 일정이 아직 없어요. 아래 📅 일정 탭에서 직접 넣거나 일과표 사진을 올려요.</p>}
         <div class="timeline">
           {views.map((v) => (
             <div class={`tl-row ${v === current ? 'now' : ''}`} key={v.item.id}>
@@ -832,5 +839,487 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
         </section>
       ))}
     </>
+  );
+}
+
+// ---------------------------------------------------------------- 내 일정 (하루·일주일, 직접 고치기)
+
+const PLAN_KINDS: [Kind, string][] = [
+  ['study', '📘 공부'],
+  ['rest', '☕ 휴식'],
+  ['meal', '🍚 식사'],
+  ['sleep', '😴 취침'],
+  ['other', '📌 기타'],
+  ['sick', '🤒 아픔'],
+];
+const PLAN_SUBJECTS = ['국어', '수학', '영어', '과학', '사회', '한국사', '기타'];
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
+
+const keyDate = (k: string) => new Date(`${k}T00:00:00`);
+const shortDay = (k: string) => {
+  const d = keyDate(k);
+  return `${d.getMonth() + 1}/${d.getDate()} (${WEEKDAY[d.getDay()]})`;
+};
+function dayTag(k: string): string {
+  const t = dateKey();
+  if (k === t) return ' · 오늘';
+  if (k === addDays(t, 1)) return ' · 내일';
+  if (k === addDays(t, -1)) return ' · 어제';
+  return '';
+}
+function weekOf(k: string): string[] {
+  const back = (keyDate(k).getDay() + 6) % 7; // 월요일부터
+  const mon = addDays(k, -back);
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+}
+/** "9:00", "0900", "9시" → "09:00" (밤 12시는 24:00) */
+function planTime(v: string): string {
+  const m = /^\s*(\d{1,2})\s*(?::|시|\.)?\s*(\d{2})?/.exec(v);
+  if (!m) return v.trim();
+  return `${pad2(Math.min(24, Number(m[1])))}:${pad2(Math.min(59, Number(m[2] || 0)))}`;
+}
+function planProblem(it: ScheduleItem): string {
+  const st = toMinutes(it.start);
+  const en = toMinutes(it.end);
+  if (!it.title.trim()) return '할 일 이름을 적어 주세요';
+  if (isNaN(st) || st > 24 * 60) return '시작 시간을 08:30 처럼 적어 주세요';
+  if (isNaN(en) || en > 24 * 60) return '끝나는 시간을 10:00 처럼 적어 주세요';
+  if (en <= st) return '끝나는 시간이 시작보다 늦어야 해요';
+  return '';
+}
+function plusMin(hm: string, min: number): string {
+  const t = toMinutes(hm);
+  const v = Math.min(24 * 60, (isNaN(t) ? 9 * 60 : t) + min);
+  return `${pad2(Math.floor(v / 60))}:${pad2(v % 60)}`;
+}
+
+function PlanTab({ ctx }: { ctx: Ctx2 }) {
+  const { db, settings: s } = ctx;
+  const [week, setWeek] = useState(false);
+  const [day, setDay] = useState(dateKey());
+  const [data, setData] = useState<Record<string, Schedule | null>>({});
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const [editing, setEditing] = useState<ScheduleItem | null>(null);
+  const [paper, setPaper] = useState(false);
+  const days = week ? weekOf(day) : [day];
+  const need = week ? days : [day, addDays(day, -1)]; // 하루 보기: 「전날 일정 가져오기」 용으로 전날도
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setErr('');
+    Promise.all(need.map(async (k) => [k, await db.readSchedule(k)] as const))
+      .then((r) => alive && setData((d) => ({ ...d, ...Object.fromEntries(r) })))
+      .catch((e) => alive && setErr('일정을 불러오지 못했어요: ' + friendly(e)))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [db, need.join(',')]);
+
+  const save = async (k: string, items: ScheduleItem[], change: string, extra: Partial<Schedule> = {}) => {
+    const prev = data[k];
+    const sch: Schedule = {
+      date: k,
+      items: sortItems(items.map((it) => applySubjectDefaults(it, s.defaultQuizCount))),
+      note: prev?.note ?? '',
+      source: 'student',
+      paperSubmissionId: prev?.paperSubmissionId ?? '',
+      updatedAt: Date.now(),
+      ...extra,
+    };
+    try {
+      await db.saveSchedule(sch);
+    } catch (e) {
+      ctx.toast('저장하지 못했어요: ' + friendly(e), true);
+      return false;
+    }
+    setData((d) => ({ ...d, [k]: sch }));
+    ctx.toast('✅ 저장했어요');
+    const label = shortDay(k);
+    void db.addEvent('schedule_edited', `${label} 일정을 직접 바꿨어요: ${change}`, { date: k, count: String(sch.items.length) }, ctx.conn.deviceId).catch(() => {});
+    // 연달아 고칠 때 알림이 쏟아지지 않게 같은 날짜는 10분에 한 번만
+    const pk = `${LS}.planPush.${k}`;
+    if (Date.now() - Number(localStorage.getItem(pk) || 0) > 10 * 60_000) {
+      localStorage.setItem(pk, String(Date.now()));
+      void ntfySend(s, `✏️ ${s.studentName}: ${label} 일정을 바꿨어요`, `${change} · 지금 ${sch.items.length}개. 관리 앱 일과표에서 볼 수 있어요.`, 2, ['pencil2']);
+    }
+    return true;
+  };
+
+  const items = data[day]?.items ?? [];
+  const prevItems = data[addDays(day, -1)]?.items ?? [];
+  const move = (n: number) => setDay(addDays(day, week ? n * 7 : n));
+
+  return (
+    <>
+      <section class="card">
+        <div class="row wrap">
+          <div class="seg">
+            <button class={!week ? 'on' : ''} onClick={() => setWeek(false)}>
+              하루
+            </button>
+            <button class={week ? 'on' : ''} onClick={() => setWeek(true)}>
+              일주일
+            </button>
+          </div>
+          <span class="grow" />
+          <button class="btn ghost small" onClick={() => move(-1)} aria-label="이전">
+            ◀
+          </button>
+          <button class="btn ghost small" onClick={() => setDay(dateKey())}>
+            {week ? '이번 주' : '오늘'}
+          </button>
+          <button class="btn ghost small" onClick={() => move(1)} aria-label="다음">
+            ▶
+          </button>
+        </div>
+        <h2 class="plan-title">{week ? `${shortDay(days[0])} ~ ${shortDay(days[6])}` : shortDay(day) + dayTag(day)}</h2>
+        {err && <div class="alert err">{err}</div>}
+      </section>
+
+      {week ? (
+        days.map((k) => {
+          const its = data[k]?.items ?? [];
+          return (
+            <section class={`card plan-day ${k === dateKey() ? 'today' : ''}`} key={k} onClick={() => (setWeek(false), setDay(k))}>
+              <div class="row">
+                <b class="grow">
+                  {shortDay(k)}
+                  {dayTag(k)}
+                </b>
+                <span class="small muted">{its.length ? `${its.length}개 ›` : data[k] === undefined ? '…' : '일정 없음'}</span>
+              </div>
+              {its.map((it) => (
+                <div class="plan-mini" key={it.id}>
+                  <span class="muted">
+                    {it.start}~{it.end}
+                  </span>
+                  <span class="grow">
+                    {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
+                  </span>
+                  {it.requirePhoto && !isQuizBlock(it) && <span>📸</span>}
+                  {needsQuiz(it) && <span>🧠</span>}
+                </div>
+              ))}
+            </section>
+          );
+        })
+      ) : (
+        <section class="card">
+          {loading && data[day] === undefined && <Spinner />}
+          {!loading && items.length === 0 && <p class="muted">이 날은 아직 일정이 없어요.</p>}
+          <div class="timeline">
+            {items.map((it) => (
+              <div class="tl-row plan-row" key={it.id} onClick={() => setEditing(it)}>
+                <div class="tl-time">
+                  {it.start}
+                  <br />
+                  {it.end}
+                </div>
+                <div class="tl-body">
+                  <div class="tl-title">
+                    {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
+                  </div>
+                  <div class="tl-sub">
+                    {[it.subject !== '기타' && it.subject, it.detail, it.requirePhoto && !isQuizBlock(it) && '📸 인증', needsQuiz(it) && '🧠 복습 문제'].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+                <span>✏️</span>
+              </div>
+            ))}
+          </div>
+          {items.length > 0 && <p class="small muted">{data[day]?.source === 'student' ? '✏️ 내가 넣은 일정' : `📋 ${s.managerName}이(가) 넣은 일정`} · 눌러서 고치거나 지울 수 있어요</p>}
+          <div class="row wrap">
+            <button
+              class="btn primary"
+              onClick={() => {
+                const last = [...items].sort((a, b) => toMinutes(b.end) - toMinutes(a.end))[0];
+                const start = last && toMinutes(last.end) < 23 * 60 ? last.end : '09:00';
+                setEditing({ id: '', start, end: plusMin(start, 60), title: '', subject: '', detail: '', kind: 'study', requirePhoto: true, criteria: '', quiz: emptyQuiz() });
+              }}
+            >
+              + 일정 추가
+            </button>
+            <button class="btn" onClick={() => setPaper(true)}>
+              📝 사진으로 올리기
+            </button>
+            {items.length === 0 && prevItems.length > 0 && (
+              <button class="btn ghost" onClick={() => void save(day, prevItems.map((it) => ({ ...it, id: randomId(12) })), `전날 일정 ${prevItems.length}개를 가져왔어요`)}>
+                📋 전날 일정 가져오기
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {editing && (
+        <PlanEditor
+          item={editing}
+          onClose={() => setEditing(null)}
+          onSave={async (it) => {
+            const ok = editing.id
+              ? await save(day, items.map((x) => (x.id === editing.id ? it : x)), `「${it.title}」 ${it.start}~${it.end} 로 고침`)
+              : await save(day, [...items, { ...it, id: randomId(12) }], `「${it.title}」 ${it.start}~${it.end} 추가`);
+            if (ok) setEditing(null);
+          }}
+          onDelete={
+            editing.id
+              ? async () => {
+                  if (await save(day, items.filter((x) => x.id !== editing.id), `「${editing.title}」 ${editing.start}~${editing.end} 지움`)) setEditing(null);
+                }
+              : undefined
+          }
+        />
+      )}
+      {paper && (
+        <PaperFlow
+          ctx={ctx}
+          initialDate={day}
+          onClose={() => setPaper(false)}
+          readExisting={async (k) => (data[k] !== undefined ? data[k] : await db.readSchedule(k))}
+          onApply={async (k, list, merge, parsed, photo) => {
+            const ex = (data[k] !== undefined ? data[k] : await db.readSchedule(k))?.items ?? [];
+            const subId = randomId(20);
+            const what = !ex.length ? `사진으로 일과표를 넣었어요 (${list.length}개)` : merge ? `사진으로 일정 ${list.length}개를 더했어요` : `사진으로 일과표를 새로 바꿨어요 (${list.length}개)`;
+            const sub: Submission = {
+              id: subId,
+              date: dateKey(),
+              itemId: '',
+              type: 'schedule',
+              status: 'approved',
+              createdAt: Date.now(),
+              data: { title: `종이 일과표 (${k})`, subject: '', attempt: 1, schedule: { items: list, applied: true, targetDate: k } },
+              photo,
+            };
+            await db.saveSubmission(sub).catch(() => {});
+            const ok = await save(k, merge ? [...ex, ...list] : list, what, { paperSubmissionId: subId, ...(parsed.note ? { note: parsed.note } : {}) });
+            if (ok) {
+              void db.addEvent('schedule_submitted', `종이 일과표 (${k}): ${what}`, {}, ctx.conn.deviceId).catch(() => {});
+              setPaper(false);
+              setWeek(false);
+              setDay(k);
+            }
+            return ok;
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; onClose: () => void; onSave: (it: ScheduleItem) => void; onDelete?: () => void }) {
+  const [start, setStart] = useState(item.start);
+  const [end, setEnd] = useState(item.end);
+  const [title, setTitle] = useState(item.title);
+  const [subject, setSubject] = useState(item.subject);
+  const [detail, setDetail] = useState(item.detail);
+  const [kind, setKind] = useState<Kind>(PLAN_KINDS.some(([k]) => k === item.kind) ? item.kind : 'other');
+  const [photo, setPhoto] = useState(item.requirePhoto);
+  const [sure, setSure] = useState(false);
+  const study = kind === 'study';
+  const draft: ScheduleItem = {
+    ...item,
+    start: planTime(start),
+    end: planTime(end),
+    title: title.trim() || (study ? subject.trim() : ''),
+    subject: study ? subject.trim() : '',
+    detail: detail.trim(),
+    kind,
+    requirePhoto: study && photo,
+  };
+  const problem = planProblem(draft);
+  const g = subjectGroup(draft.subject, draft.title);
+  return (
+    <Modal onClose={onClose}>
+      <h3>{item.id ? '일정 고치기' : '일정 추가'}</h3>
+      <div class="plan-form">
+        <div class="row">
+          <label class="grow">
+            시작
+            <input type="time" value={start} onInput={(e) => setStart((e.target as HTMLInputElement).value)} />
+          </label>
+          <span>~</span>
+          <label class="grow">
+            끝
+            <input type="time" value={end} onInput={(e) => setEnd((e.target as HTMLInputElement).value)} />
+          </label>
+        </div>
+        <div class="seg wrap">
+          {PLAN_KINDS.map(([k, label]) => (
+            <button key={k} class={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {study && (
+          <>
+            <div class="seg wrap">
+              {PLAN_SUBJECTS.map((x) => (
+                <button key={x} class={subject === x ? 'on' : ''} onClick={() => setSubject(x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
+            <input value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} placeholder="과목 (예: 통합과학, 수학)" />
+          </>
+        )}
+        <input value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder={study ? '할 일 (비우면 과목 이름)' : '할 일'} />
+        <input value={detail} onInput={(e) => setDetail((e.target as HTMLInputElement).value)} placeholder="범위·교재 (선택)" />
+        {study && (
+          <label class="toggle">
+            <input type="checkbox" checked={photo} onChange={(e) => setPhoto((e.target as HTMLInputElement).checked)} /> 끝나고 📸 사진 인증
+          </label>
+        )}
+        {study && photo && (
+          <p class="small muted">
+            {photoHint(g)}
+            {!quizByDefault(g) && g !== 'other' ? ' (복습 문제는 탐구·한국사만 나와요)' : ''}
+          </p>
+        )}
+        {problem && (title || subject) && <div class="small bad-text">{problem}</div>}
+        <div class="row wrap">
+          {onDelete &&
+            (sure ? (
+              <button class="btn danger" onClick={onDelete}>
+                정말 지우기
+              </button>
+            ) : (
+              <button class="btn ghost" onClick={() => setSure(true)}>
+                🗑 지우기
+              </button>
+            ))}
+          <span class="grow" />
+          <button class="btn ghost" onClick={onClose}>
+            취소
+          </button>
+          <button class="btn primary" disabled={!!problem} onClick={() => onSave(draft)}>
+            저장
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function PaperFlow({
+  ctx,
+  initialDate,
+  onClose,
+  readExisting,
+  onApply,
+}: {
+  ctx: Ctx2;
+  initialDate: string;
+  onClose: () => void;
+  readExisting: (k: string) => Promise<Schedule | null>;
+  onApply: (k: string, items: ScheduleItem[], merge: boolean, parsed: ParsedSchedule, photo: string) => Promise<boolean>;
+}) {
+  const s = ctx.settings;
+  const today = dateKey();
+  const [target, setTarget] = useState(initialDate < today ? today : initialDate);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [photo, setPhoto] = useState('');
+  const [parsed, setParsed] = useState<ParsedSchedule | null>(null);
+  const [keep, setKeep] = useState<boolean[]>([]);
+  const [existing, setExisting] = useState(0);
+  const hasKey = !!ctx.secrets[s.provider === 'gemini' ? 'geminiApiKey' : 'claudeApiKey'];
+  const choices = [...new Set([today, addDays(today, 1), target])];
+  const read = async (f?: File) => {
+    if (!f) return;
+    setErr('');
+    setBusy('AI가 일과표를 읽는 중… (20~40초)');
+    try {
+      const b64 = await photoToBase64(f);
+      setPhoto(b64);
+      const [p, ex] = await Promise.all([parseSchedulePhoto(aiConfig(s, ctx.secrets), { jpegBase64: b64, date: target, quizCount: s.defaultQuizCount }), readExisting(target)]);
+      setParsed(p);
+      setKeep(p.items.map(() => true));
+      setExisting(ex?.items.length ?? 0);
+    } catch (e) {
+      setErr('일과표를 읽지 못했어요: ' + friendly(e));
+    } finally {
+      setBusy('');
+    }
+  };
+  const chosen = () => (parsed?.items ?? []).filter((_, i) => keep[i]);
+  const apply = async (merge: boolean) => {
+    if (!parsed) return;
+    setBusy('저장하는 중…');
+    const ok = await onApply(target, chosen(), merge, parsed, photo);
+    if (!ok) setBusy('');
+  };
+  return (
+    <Modal onClose={() => !busy && onClose()}>
+      <h3>📝 일과표 사진 올리기</h3>
+      {!hasKey && <div class="alert warn">AI 키가 아직 없어서 사진을 읽을 수 없어요. {s.managerName}에게 말하거나 「+ 일정 추가」로 직접 넣어요.</div>}
+      {!parsed && (
+        <>
+          <p class="small muted">어느 날 일과표예요?</p>
+          <div class="seg wrap">
+            {choices.map((k) => (
+              <button key={k} class={target === k ? 'on' : ''} onClick={() => setTarget(k)}>
+                {shortDay(k)}
+                {dayTag(k)}
+              </button>
+            ))}
+          </div>
+          <p class="small muted">종이 전체가 보이게, 글씨가 읽히게 찍어 주세요.</p>
+          <label class={`btn primary big file-btn ${busy || !hasKey ? 'disabled' : ''}`}>
+            📷 일과표 찍기
+            <input type="file" accept="image/*" capture="environment" hidden disabled={!!busy || !hasKey} onChange={(e) => read((e.target as HTMLInputElement).files?.[0])} />
+          </label>
+        </>
+      )}
+      {busy && (
+        <div class="center">
+          <Spinner />
+          <p class="muted">{busy}</p>
+        </div>
+      )}
+      {parsed && !busy && (
+        <>
+          <p>
+            <b>
+              {shortDay(target)} 일과표 ({parsed.items.length}개)
+            </b>{' '}
+            <span class="small muted">맞는지 확인해 주세요. 틀린 건 체크를 빼요.</span>
+          </p>
+          <div class="choice-list">
+            {parsed.items.map((it, i) => (
+              <label class="choice" key={it.id}>
+                <input type="checkbox" checked={keep[i]} onChange={(e) => setKeep((k) => k.map((v, j) => (j === i ? (e.target as HTMLInputElement).checked : v)))} />
+                <span class="muted">
+                  {it.start}~{it.end}
+                </span>
+                <span class="grow">
+                  {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
+                  {it.requirePhoto && ' · 📸'}
+                </span>
+              </label>
+            ))}
+          </div>
+          {parsed.uncertain.length > 0 && <div class="alert warn">AI가 잘 못 읽은 부분: {parsed.uncertain.join(' / ')}</div>}
+          {existing > 0 && <div class="alert warn">이 날 일정이 이미 {existing}개 있어요. 새로 바꿀까요, 있던 일정에 더할까요?</div>}
+          <div class="row wrap">
+            <button class="btn ghost" onClick={() => (setParsed(null), setPhoto(''))}>
+              다시 찍기
+            </button>
+            <span class="grow" />
+            {existing > 0 && (
+              <button class="btn" disabled={!keep.some(Boolean)} onClick={() => apply(true)}>
+                있던 일정에 더하기
+              </button>
+            )}
+            <button class="btn primary" disabled={!keep.some(Boolean)} onClick={() => apply(false)}>
+              {existing > 0 ? '이걸로 바꾸기' : '이대로 넣기'}
+            </button>
+          </div>
+        </>
+      )}
+      {err && <div class="alert err">{err}</div>}
+    </Modal>
   );
 }

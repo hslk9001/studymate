@@ -58,7 +58,8 @@
   border-color: var(--primary);
   background: var(--primary-soft);
 }
-p.center {
+p.center,
+div.center {
   text-align: center;
 }
 .student textarea,
@@ -81,4 +82,45 @@ p.center {
 }
 .toasts {
   bottom: calc(90px + env(safe-area-inset-bottom));
+}
+/* 내 일정 */
+.plan-title {
+  margin: 10px 0 0;
+  font-size: 1.3rem;
+}
+.plan-day {
+  cursor: pointer;
+}
+.plan-day.today {
+  background: var(--primary-soft);
+}
+.plan-mini {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 3px 0;
+  font-size: 0.95rem;
+}
+.plan-mini .muted {
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-row {
+  cursor: pointer;
+}
+.plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plan-form input[type='time'] {
+  width: 100%;
+  margin-top: 4px;
+}
+.bad-text {
+  color: var(--bad);
+}
+.btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
 }
