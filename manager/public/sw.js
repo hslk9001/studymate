@@ -1,8 +1,8 @@
 // 앱 화면만 캐시(오프라인에서도 열리게). 데이터는 항상 Firebase에서 받는다.
-const CACHE = 'studymate-shell-v1';
+const CACHE = 'studymate-shell-v2';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html'])));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(['./', './index.html', './student/'].map((u) => c.add(u).catch(() => {}))))));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -20,6 +20,8 @@ self.addEventListener('fetch', (e) => {
         caches.open(CACHE).then((c) => c.put(e.request, copy));
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html'))),
+      .catch(() =>
+        caches.match(e.request).then((r) => r || caches.match(url.pathname.includes('/student/') ? './student/index.html' : './index.html')),
+      ),
   );
 });

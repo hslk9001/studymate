@@ -40,7 +40,7 @@ import {
   emptyQuiz,
   emptyCommand,
 } from './types';
-import { addDays, b64urlDecode, b64urlEncode, randomId, safeJson } from './util';
+import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
 
 export interface LocalConfig {
   projectId: string;
@@ -474,6 +474,30 @@ export class Db {
       list.sort((a, b) => b.createdAt - a.createdAt);
       cb(list);
     });
+  }
+
+  /** 학생 웹앱: 제출물 올리기 (태블릿 Remote.submission 과 같은 모양) */
+  async saveSubmission(sub: Submission) {
+    await setDoc(this.ref(`submissions/${sub.id}`), {
+      date: sub.date,
+      itemId: sub.itemId,
+      type: sub.type,
+      status: sub.status,
+      data: JSON.stringify(sub.data),
+      photo: sub.photo,
+      createdAt: sub.createdAt,
+    });
+  }
+
+  /** 학생 웹앱: 기록 남기기 (태블릿 Remote.event 와 같은 모양) */
+  async addEvent(type: string, text: string, data: Record<string, unknown> = {}, deviceId = '') {
+    const at = Date.now();
+    await setDoc(this.ref(`events/${randomId(20)}`), { date: dateKey(new Date(at)), type, text, data: JSON.stringify(data), deviceId, at });
+  }
+
+  /** 학생 웹앱: 기기 상태 올리기 */
+  async saveDeviceStatus(d: DeviceStatus) {
+    await this.writeJson(`devices/${d.id}`, d);
   }
 
   /** 형의 검토: 제출물 상태를 바꾸고, 태블릿이 알 수 있게 command.reviews 에도 기록한다. */

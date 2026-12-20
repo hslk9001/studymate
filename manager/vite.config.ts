@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { resolve } from 'node:path';
 import preact from '@preact/preset-vite';
 
 // 빌드마다 바뀌는 값. 웹앱이 version.json 과 비교해서 새 버전이면 새로고침한다 (src/update.ts)
@@ -18,5 +19,11 @@ export default defineConfig({
   base: './',
   plugins: [preact(), versionFile()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
-  build: { target: 'safari15', outDir: 'dist', chunkSizeWarningLimit: 2000 },
+  build: {
+    target: 'safari15',
+    outDir: 'dist',
+    chunkSizeWarningLimit: 2000,
+    // 매니저(index.html)와 학생 웹앱(student/index.html, 아이폰·아이패드용)을 같이 만든다
+    rollupOptions: { input: { main: resolve(__dirname, 'index.html'), student: resolve(__dirname, 'student/index.html') } },
+  },
 });
