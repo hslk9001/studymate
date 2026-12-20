@@ -586,6 +586,84 @@ export class Db {
     await deleteDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`)).catch(() => {});
   }
 
+  // ---- 주간 리포트 (읽기만) ----
+  /**
+   * 여러 날의 제출물을 사진(photo) 없이 가져온다. 사진이 커서 일주일치를 다 받으면 수십 MB라,
+   * Firestore REST runQuery 의 select 로 필요한 필드만 받는다. 안 되면 SDK 로 통째로 받는다.
+   */
+  async readSubmissionsLite(dates: string[]): Promise<Omit<Submission, 'photo'>[]> {
+    if (dates.length === 0) return [];
+    const toSub = (id: string, f: (k: string) => unknown, date: string): Omit<Submission, 'photo'> => ({
+      id,
+      date: String(f('date') ?? date),
+      itemId: String(f('itemId') ?? ''),
+      type: (f('type') as Submission['type']) ?? 'photo',
+      status: (f('status') as SubmissionStatus) ?? 'submitted',
+      createdAt: Number(f('createdAt') ?? 0),
+      data: safeJson<SubmissionData>(f('data'), { title: '', subject: '', attempt: 1 }),
+    });
+    try {
+      const emu = localStorage.getItem('studymate.emulator');
+      const root = emu ? `http://${emu}/v1` : 'https://firestore.googleapis.com/v1';
+      const parent = `projects/${this.cfg.projectId}/databases/(default)/documents/${this.base()}`;
+      const out: Omit<Submission, 'photo'>[] = [];
+      // IN 은 한 번에 30개까지
+      for (let i = 0; i < dates.length; i += 30) {
+        const chunk = dates.slice(i, i + 30);
+        const res = await fetch(`${root}/${parent}:runQuery${emu ? '' : `?key=${encodeURIComponent(this.cfg.apiKey)}`}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'submissions' }],
+              where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'IN', value: { arrayValue: { values: chunk.map((d) => ({ stringValue: d })) } } } },
+              select: { fields: ['date', 'itemId', 'type', 'status', 'createdAt', 'data'].map((fieldPath) => ({ fieldPath })) },
+            },
+          }),
+        });
+        if (!res.ok) throw new Error(`runQuery ${res.status}`);
+        const rows = (await res.json()) as { document?: { name: string; fields?: Record<string, RestValue> } }[];
+        for (const r of rows) {
+          if (!r.document) continue;
+          const fields = r.document.fields ?? {};
+          out.push(toSub(r.document.name.split('/').pop() ?? '', (k) => restValue(fields[k]), chunk[0]));
+        }
+      }
+      return out;
+    } catch {
+      const out: Omit<Submission, 'photo'>[] = [];
+      for (let i = 0; i < dates.length; i += 30) {
+        const snap = await getDocs(query(collection(this.fs, `${this.base()}/submissions`), where('date', 'in', dates.slice(i, i + 30))));
+        for (const d of snap.docs) out.push(toSub(d.id, (k) => d.get(k), dates[i]));
+      }
+      return out;
+    }
+  }
+  async readEvents(dates: string[]): Promise<AppEvent[]> {
+    const out: AppEvent[] = [];
+    for (let i = 0; i < dates.length; i += 30) {
+      const snap = await getDocs(query(collection(this.fs, `${this.base()}/events`), where('date', 'in', dates.slice(i, i + 30))));
+      for (const d of snap.docs)
+        out.push({
+          id: d.id,
+          date: d.get('date') ?? '',
+          at: Number(d.get('at') ?? 0),
+          type: d.get('type') ?? '',
+          text: d.get('text') ?? '',
+          deviceId: d.get('deviceId') ?? undefined,
+          data: safeJson<Record<string, unknown>>(d.get('data'), {}),
+        });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+  async readQuestionsBetween(from: number, to: number): Promise<Question[]> {
+    const snap = await getDocs(query(collection(this.fs, `${this.base()}/qna`), where('createdAt', '>=', from), where('createdAt', '<', to)));
+    return snap.docs
+      .map((d) => normQuestion(safeJson<Partial<Question> | null>(d.get('data'), null), d.id))
+      .filter((x): x is Question => !!x)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
   /** 처음 연결할 때 Firestore 규칙/권한이 맞는지 확인 (쓰기→읽기). */
   async selfTest(): Promise<void> {
     await setDoc(this.ref('config/ping'), { at: Date.now() });
@@ -605,6 +683,16 @@ function normSchedule(s: Schedule | null): Schedule | null {
     ...s,
     items: (s.items ?? []).map((it) => ({ ...it, criteria: it.criteria ?? '', detail: it.detail ?? '', subject: it.subject ?? '', quiz: it.quiz ?? emptyQuiz() })),
   };
+}
+
+type RestValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null };
+function restValue(v: RestValue | undefined): unknown {
+  if (!v) return undefined;
+  if (v.stringValue !== undefined) return v.stringValue;
+  if (v.integerValue !== undefined) return Number(v.integerValue);
+  if (v.doubleValue !== undefined) return v.doubleValue;
+  if (v.booleanValue !== undefined) return v.booleanValue;
+  return undefined;
 }
 
 function normQuestion(q: Partial<Question> | null, id: string): Question | null {

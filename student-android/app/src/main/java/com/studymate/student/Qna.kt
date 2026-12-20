@@ -155,7 +155,12 @@ object Qna {
         // 아직 서버에 안 올라간 내 질문은 남겨 둔다
         val pending = st.questions.filter { it.id !in ids && now - it.createdAt < 3 * 24 * 3600_000L }
         val merged = (remote + pending).sortedByDescending { it.createdAt }.take(KEEP)
-        val fresh = merged.filter { q -> before.containsKey(q.id) && q.answers.size > (before[q.id]?.answers?.size ?: 0) }
+        // 새 답이 달린 내 질문 + 형이 먼저 보낸 글(주간 리포트 등, deviceId = manager)
+        val fresh = merged.filter { q ->
+            val old = before[q.id]
+            if (old != null) q.answers.size > old.answers.size
+            else st.questionsFetchedAt != 0L && q.deviceId == "manager" && q.answers.isNotEmpty()
+        }
         Store.update { s ->
             // 처음 받아 올 때는 예전 답들을 이미 읽은 것으로 친다
             val seen = if (s.questionsFetchedAt == 0L) merged.associate { it.id to it.answers.size } else s.qnaSeen.filterKeys { k -> merged.any { it.id == k } }
@@ -164,7 +169,8 @@ object Qna {
         for (q in fresh) {
             val a = q.answers.last()
             val who = if (a.by == "ai") "🤖 AI" else st.settings.managerName
-            Notifier.simple(ctx, 40 + (q.id.hashCode() and 0xff), "💬 $who 답이 왔어요", a.text.take(200))
+            val title = if (q.deviceId == "manager") "💬 ${st.settings.managerName}: ${q.text.take(40)}" else "💬 $who 답이 왔어요"
+            Notifier.simple(ctx, 40 + (q.id.hashCode() and 0xff), title, a.text.take(200))
         }
     }
 

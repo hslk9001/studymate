@@ -27,6 +27,7 @@ export const FEATURE_TOKENS: Record<AiFeature, [number, number]> = {
   quiz: [3600, 2000],
   qna: [2200, 2000],
   apps: [900, 400],
+  report: [2600, 1800],
 };
 
 export function priceOf(model: string): [number, number] | null {

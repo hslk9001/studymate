@@ -25,6 +25,7 @@ import {
 } from './types';
 import { Setup, FirstPerson } from './pages/Setup';
 import { Dashboard } from './pages/Dashboard';
+import { Report } from './pages/Report';
 import { ScheduleEditor } from './pages/ScheduleEditor';
 import { Review } from './pages/Review';
 import { SettingsPage } from './pages/SettingsPage';
@@ -346,6 +347,7 @@ function PersonView(p: {
           {tab === 'schedule' && <ScheduleEditor initialDate={focusDate} />}
           {tab === 'review' && <Review initialDate={focusDate} />}
           {tab === 'qna' && <Qna />}
+          {tab === 'report' && <Report />}
           {tab === 'settings' && <SettingsPage initialSection={section} />}
           {tab === 'people' && <People />}
         </main>
@@ -356,6 +358,7 @@ function PersonView(p: {
               ['schedule', '🗓️', '일과표'],
               ['review', '📸', '제출물'],
               ['qna', '❓', '질문'],
+              ['report', '📈', '리포트'],
               ['settings', '⚙️', '설정'],
             ] as const
           ).map(([t, icon, label]) => (

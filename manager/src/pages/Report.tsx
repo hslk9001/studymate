@@ -1,0 +1,486 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useApp } from '../state';
+import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
+import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
+import { addDays, dateKey, randomId, sortItems, toMinutes } from '../util';
+
+type Lite = Omit<Submission, 'photo'>;
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 그 날이 들어 있는 주의 월요일 */
+export function weekStart(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const dow = new Date(y, m - 1, d).getDay();
+  return addDays(key, dow === 0 ? -6 : 1 - dow);
+}
+function md(key: string): string {
+  const [, m, d] = key.split('-').map(Number);
+  return `${m}/${d}`;
+}
+function dowOf(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  return DOW[new Date(y, m - 1, d).getDay()];
+}
+function msOf(key: string): number {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+export function fmtMin(min: number): string {
+  if (min < 60) return `${min}분`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+function duration(it: ScheduleItem): number {
+  return (toMinutes(it.end) - toMinutes(it.start) + 1440) % 1440;
+}
+
+export type ItemOutcome = 'done' | 'exempt' | 'missed' | 'later' | 'none';
+
+/** 지난 날의 일정 하나가 어떻게 끝났는지 (제출물·형의 확인 기준) */
+export function outcomeOf(date: string, it: ScheduleItem, subs: Lite[], cmd: Command | undefined, now = new Date()): ItemOutcome {
+  if (!(it.requirePhoto || it.kind === 'quiz')) return 'none';
+  const review = cmd?.reviews?.[`${date}_${it.id}`]?.status;
+  const mine = subs.filter((s) => s.date === date && s.itemId === it.id);
+  if (review === 'exempt' || mine.some((s) => s.status === 'exempt')) return 'exempt';
+  if (review === 'approved' || mine.some((s) => ['submitted', 'approved', 'flagged'].includes(s.status))) return 'done';
+  const today = dateKey(now);
+  if (date > today || (date === today && toMinutes(it.end) > now.getHours() * 60 + now.getMinutes())) return 'later';
+  return 'missed';
+}
+
+export interface WeekData {
+  dates: string[];
+  schedules: (Schedule | null)[];
+  subs: Lite[];
+  events: AppEvent[];
+  questions: Question[];
+}
+
+export function summarize(w: WeekData, cmd: Command | undefined, now = new Date()) {
+  const days = w.dates.map((date, i) => {
+    const items = sortItems(w.schedules[i]?.items ?? []);
+    const outs = items.map((it) => ({ it, out: outcomeOf(date, it, w.subs, cmd, now) }));
+    const count = (o: ItemOutcome) => outs.filter((x) => x.out === o).length;
+    const study = items.filter((it) => it.kind === 'study' || it.kind === 'quiz');
+    return {
+      date,
+      hasSchedule: items.length > 0,
+      done: count('done'),
+      exempt: count('exempt'),
+      missed: count('missed'),
+      later: count('later'),
+      studyMin: study.reduce((n, it) => n + duration(it), 0),
+      doneStudyMin: outs.filter((x) => x.out === 'done' && (x.it.kind === 'study' || x.it.kind === 'quiz')).reduce((n, x) => n + duration(x.it), 0),
+      distractions: w.events.filter((e) => e.date === date && e.type === 'distraction').length,
+      locks: w.events.filter((e) => e.date === date && e.type === 'lock').length,
+      missedItems: outs.filter((x) => x.out === 'missed').map((x) => x.it),
+    };
+  });
+  const subjects = new Map<string, { planned: number; done: number }>();
+  w.dates.forEach((date, i) => {
+    for (const it of w.schedules[i]?.items ?? []) {
+      if (it.kind !== 'study' && it.kind !== 'quiz') continue;
+      const key = it.subject?.trim() || '기타';
+      const v = subjects.get(key) ?? { planned: 0, done: 0 };
+      v.planned += duration(it);
+      if (outcomeOf(date, it, w.subs, cmd, now) === 'done') v.done += duration(it);
+      subjects.set(key, v);
+    }
+  });
+  const quizzes = w.subs.filter((s) => s.type === 'quiz' && s.data.quiz);
+  const wrong = quizzes.flatMap((s) =>
+    (s.data.quiz?.questions ?? []).flatMap((q, i) =>
+      s.data.quiz?.results?.[i] && s.data.quiz.results[i].correct === false
+        ? [{ date: s.date, title: s.data.title, subject: s.data.subject, q, answer: s.data.quiz.answers?.[i] ?? '', feedback: s.data.quiz.results[i].feedback }]
+        : [],
+    ),
+  );
+  const sum = (f: (d: (typeof days)[number]) => number) => days.reduce((n, d) => n + f(d), 0);
+  const quizScore = quizzes.reduce((n, s) => n + (s.data.quiz?.score ?? 0), 0);
+  const quizTotal = quizzes.reduce((n, s) => n + (s.data.quiz?.total ?? 0), 0);
+  return {
+    days,
+    subjects: [...subjects.entries()].map(([subject, v]) => ({ subject, ...v })).sort((a, b) => b.planned - a.planned),
+    done: sum((d) => d.done),
+    exempt: sum((d) => d.exempt),
+    missed: sum((d) => d.missed),
+    studyMin: sum((d) => d.studyMin),
+    doneStudyMin: sum((d) => d.doneStudyMin),
+    distractions: sum((d) => d.distractions),
+    locks: sum((d) => d.locks),
+    quizCount: quizzes.length,
+    quizScore,
+    quizTotal,
+    wrong,
+    aiRejected: w.subs.filter((s) => s.type === 'photo' && s.status === 'ai_rejected').length,
+    flagged: w.subs.filter((s) => s.type === 'photo' && s.status === 'flagged').length,
+    questions: w.questions.length,
+    aiAnswered: w.questions.filter((q) => q.answers.some((a) => a.by === 'ai')).length,
+  };
+}
+
+export function Report() {
+  const { db, command, settings, global, hubSecrets, person, toast, go } = useApp();
+  const [start, setStart] = useState(() => weekStart(dateKey()));
+  const [data, setData] = useState<WeekData | null>(null);
+  const [err, setErr] = useState('');
+  const [review, setReview] = useState<WeeklyReview | null>(null);
+  const [sentAt, setSentAt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const thisWeek = weekStart(dateKey());
+  const end = addDays(start, 6);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    setErr('');
+    setReview(null);
+    setSentAt(0);
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    (async () => {
+      try {
+        const [schedules, subs, events, questions, saved] = await Promise.all([
+          Promise.all(dates.map((d) => db.readSchedule(d))),
+          db.readSubmissionsLite(dates),
+          db.readEvents(dates),
+          db.readQuestionsBetween(msOf(start), msOf(addDays(start, 7))),
+          db.readJson<{ review: WeeklyReview | null; sentAt?: number }>(`reports/${start}`, { review: null }),
+        ]);
+        if (!alive) return;
+        setData({ dates, schedules, subs, events, questions });
+        setReview(saved.review);
+        setSentAt(saved.sentAt ?? 0);
+      } catch (e) {
+        if (alive) setErr((e as Error).message);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [db, start]);
+
+  const r = useMemo(() => (data ? summarize(data, command) : null), [data, command]);
+  const due = r ? r.done + r.missed : 0;
+  const rate = due ? Math.round((r!.done / due) * 100) : 0;
+  const quizPct = r && r.quizTotal ? Math.round((r.quizScore / r.quizTotal) * 100) : 0;
+  const maxSubject = r ? Math.max(1, ...r.subjects.map((s) => s.planned)) : 1;
+  const canAi = hasAiKey(global, hubSecrets, 'report');
+
+  async function makeReview() {
+    if (!r) return;
+    setBusy(true);
+    try {
+      const payload = {
+        week: `${start} ~ ${end}`,
+        days: r.days.map((d) => ({
+          date: d.date,
+          dow: dowOf(d.date),
+          hasSchedule: d.hasSchedule,
+          verified: d.done,
+          missed: d.missed,
+          exempt: d.exempt,
+          notYet: d.later,
+          plannedStudyMin: d.studyMin,
+          verifiedStudyMin: d.doneStudyMin,
+          distractions: d.distractions,
+          locks: d.locks,
+          missedTitles: d.missedItems.map((it) => it.title),
+        })),
+        subjects: r.subjects,
+        quiz: { count: r.quizCount, correct: r.quizScore, total: r.quizTotal, wrongQuestions: r.wrong.slice(0, 8).map((w) => `${w.subject || w.title}: ${w.q.q}`) },
+        photo: { aiRejected: r.aiRejected, flaggedSuspicious: r.flagged },
+        questionsAsked: r.questions,
+      };
+      const out = await weeklyReview(aiConfig(global, hubSecrets, 'report'), { studentName: person.name, managerName: settings.managerName || '형', report: payload });
+      setReview(out);
+      setSentAt(0);
+      await db.writeJson(`reports/${start}`, { review: out, at: Date.now() }).catch(() => {});
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 학생 질문함에 「주간 리포트」 글로 보낸다 → 학생 앱·웹의 ❓ 에 새 답으로 떠요 */
+  async function sendToStudent(message: string) {
+    if (!r) return;
+    setBusy(true);
+    try {
+      const now = Date.now();
+      const lines = [
+        message.trim(),
+        '',
+        `📸 인증 ${r.done}/${due}개${due ? ` (${rate}%)` : ''} · ⏱️ 공부 계획 ${fmtMin(r.studyMin)}${r.quizTotal ? ` · 🧠 퀴즈 ${quizPct}%` : ''}${r.distractions ? ` · 🎮 오락 시도 ${r.distractions}번` : ''}`,
+      ];
+      await db.saveQuestion({
+        id: randomId(12),
+        text: `📈 ${md(start)}~${md(end)} 주간 리포트`,
+        hasPhoto: false,
+        subject: '기타',
+        createdAt: now,
+        deviceId: 'manager',
+        answers: [{ text: lines.join('\n'), at: now, by: 'manager' }],
+        status: 'answered',
+        studentSeenAt: 0,
+      });
+      await db.writeJson(`reports/${start}`, { review, at: now, sentAt: now });
+      setSentAt(now);
+      toast(`${person.name}에게 보냈어요 (질문함에 떠요)`);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="page report">
+      <div class="datenav">
+        <button class="btn ghost" onClick={() => setStart(addDays(start, -7))} aria-label="지난주">
+          ◀
+        </button>
+        <h2>
+          📈 {md(start)} ~ {md(end)}
+          {start === thisWeek && <span class="muted small"> 이번 주</span>}
+        </h2>
+        <button class="btn ghost" onClick={() => setStart(addDays(start, 7))} disabled={start >= thisWeek} aria-label="다음 주">
+          ▶
+        </button>
+        {start !== thisWeek && (
+          <button class="btn ghost small" onClick={() => setStart(thisWeek)}>
+            이번 주
+          </button>
+        )}
+      </div>
+      {err && <div class="alert err">불러오지 못했어요: {err}</div>}
+      {!r && !err && <div class="card muted">불러오는 중…</div>}
+      {r && (
+        <>
+          <div class="stats">
+            <div class={`stat ${due && rate >= 80 ? 'ok' : due && rate < 50 ? 'bad' : ''}`}>
+              <span class="stat-label">📸 인증률</span>
+              <span class="stat-val">
+                {due ? rate : '–'}
+                <small>%</small>
+              </span>
+              <div class="progress">
+                <span style={{ width: `${rate}%` }} />
+              </div>
+              <span class="stat-sub">
+                {r.done}/{due}개{r.missed ? ` · 놓침 ${r.missed}` : ''}
+                {r.exempt ? ` · 면제 ${r.exempt}` : ''}
+              </span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">⏱️ 공부 계획</span>
+              <span class="stat-now">{fmtMin(r.studyMin)}</span>
+              <span class="stat-sub">인증된 공부 {fmtMin(r.doneStudyMin)}</span>
+            </div>
+            <div class={`stat ${r.quizTotal && quizPct >= 80 ? 'ok' : ''}`}>
+              <span class="stat-label">🧠 퀴즈 정답률</span>
+              <span class="stat-val">
+                {r.quizTotal ? quizPct : '–'}
+                <small>%</small>
+              </span>
+              <span class="stat-sub">
+                {r.quizCount}번 · 틀린 문제 {r.wrong.length}개
+              </span>
+            </div>
+            <div class={`stat ${r.distractions > 0 ? 'bad' : 'ok'}`}>
+              <span class="stat-label">🎮 오락 시도</span>
+              <span class="stat-val">
+                {r.distractions}
+                <small>번</small>
+              </span>
+              <span class="stat-sub">잠김 {r.locks}번</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">❓ 질문</span>
+              <span class="stat-val">
+                {r.questions}
+                <small>개</small>
+              </span>
+              <span class="stat-sub">AI가 답한 것 {r.aiAnswered}개</span>
+            </div>
+          </div>
+
+          <section class="card">
+            <h3>요일별 인증</h3>
+            <div class="week-chart">
+              {r.days.map((d) => {
+                const dDue = d.done + d.missed;
+                const total = Math.max(1, d.done + d.missed + d.exempt + d.later);
+                return (
+                  <button key={d.date} class={`wc-day ${d.date === dateKey() ? 'today' : ''}`} onClick={() => go('review', { date: d.date })} title="이 날 제출물 보기">
+                    <div class="wc-bar">
+                      {d.hasSchedule ? (
+                        <>
+                          <span class="wc-later" style={{ height: `${(d.later / total) * 100}%` }} />
+                          <span class="wc-exempt" style={{ height: `${(d.exempt / total) * 100}%` }} />
+                          <span class="wc-missed" style={{ height: `${(d.missed / total) * 100}%` }} />
+                          <span class="wc-done" style={{ height: `${(d.done / total) * 100}%` }} />
+                        </>
+                      ) : null}
+                    </div>
+                    <div class="wc-val">{d.hasSchedule ? (dDue ? `${d.done}/${dDue}` : d.later ? '예정' : '–') : '없음'}</div>
+                    <div class="wc-label">
+                      {dowOf(d.date)} <small>{md(d.date)}</small>
+                    </div>
+                    {d.distractions > 0 && <div class="wc-dist">🎮 {d.distractions}</div>}
+                  </button>
+                );
+              })}
+            </div>
+            <p class="small muted legend">
+              <span class="dot done" /> 인증 <span class="dot missed" /> 놓침 <span class="dot exempt" /> 면제 <span class="dot later" /> 아직 · 막대를 누르면 그 날 제출물로 가요.
+            </p>
+          </section>
+
+          {r.subjects.length > 0 && (
+            <section class="card">
+              <h3>과목별 공부 시간</h3>
+              <div class="bars">
+                {r.subjects.map((s) => (
+                  <div class="bar-row" key={s.subject}>
+                    <span class="bar-label">{s.subject}</span>
+                    <span class="bar-track">
+                      <span class="bar-fill plan" style={{ width: `${(s.planned / maxSubject) * 100}%` }} />
+                      <span class="bar-fill" style={{ width: `${(s.done / maxSubject) * 100}%` }} />
+                    </span>
+                    <span class="bar-val">
+                      {fmtMin(s.planned)} <span class="muted">· 인증 {fmtMin(s.done)}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p class="small muted">진한 막대 = 사진·퀴즈로 인증한 시간, 연한 막대 = 일과표에 계획한 시간</p>
+            </section>
+          )}
+
+          <section class="card">
+            <h3>🤖 AI 총평</h3>
+            {review ? (
+              <div class="review-out">
+                <p>{review.summary}</p>
+                {review.good.length > 0 && (
+                  <>
+                    <h4>👍 잘한 점</h4>
+                    <ul>
+                      {review.good.map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {review.improve.length > 0 && (
+                  <>
+                    <h4>🤔 아쉬운 점</h4>
+                    <ul>
+                      {review.improve.map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {review.next_week.length > 0 && (
+                  <>
+                    <h4>🗓️ 다음 주에 해 볼 것</h4>
+                    <ul>
+                      {review.next_week.map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {review.message_to_student && (
+                  <div class="note-to-student">
+                    <span class="muted small">{person.name}에게 한마디</span>
+                    <p>💬 {review.message_to_student}</p>
+                    <div class="row wrap">
+                      <button class="btn primary small" disabled={busy} onClick={() => sendToStudent(review.message_to_student)}>
+                        {sentAt ? '✓ 보냄 · 다시 보내기' : `💬 ${person.name}에게 보내기`}
+                      </button>
+                      <button
+                        class="btn ghost small"
+                        onClick={() =>
+                          navigator.clipboard?.writeText(review.message_to_student).then(
+                            () => toast('복사했어요'),
+                            () => toast('복사하지 못했어요', 'err'),
+                          )
+                        }
+                      >
+                        📋 복사
+                      </button>
+                    </div>
+                    <p class="small muted">보내면 {person.name}의 ❓ 질문함에 「주간 리포트」로 떠요 (이번 주 숫자도 같이).</p>
+                  </div>
+                )}
+                <button class="btn ghost small" disabled={busy || !canAi} onClick={makeReview}>
+                  {busy ? '쓰는 중…' : '↻ 다시 쓰기'}
+                </button>
+              </div>
+            ) : (
+              <>
+                <p class="muted small">이번 주 숫자(인증률·공부 시간·퀴즈·오락 시도)를 AI에게 보내 잘한 점·아쉬운 점·다음 주 제안을 받아요. 사진은 보내지 않아요.</p>
+                <button class="btn primary" disabled={busy || !canAi} onClick={makeReview}>
+                  {busy ? '쓰는 중…' : '🤖 AI 총평 받기'}
+                </button>
+                {!canAi && <p class="small muted">설정 → 🤖 AI 에서 키를 먼저 넣어 주세요.</p>}
+              </>
+            )}
+          </section>
+
+          {r.wrong.length > 0 && (
+            <section class="card">
+              <h3>📒 틀린 문제 ({r.wrong.length})</h3>
+              <ul class="wrong-list">
+                {r.wrong.map((w, i) => (
+                  <li key={i}>
+                    <div class="small muted">
+                      {md(w.date)} ({dowOf(w.date)}) · {w.title}
+                    </div>
+                    <div class="wq">{w.q.q}</div>
+                    <div class="small">
+                      <span class="chip bad">쓴 답</span> {w.answer || '(빈칸)'} <span class="chip ok">정답</span> {w.q.answer}
+                    </div>
+                    {(w.q.explanation || w.feedback) && <div class="small muted">💡 {w.q.explanation || w.feedback}</div>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {(r.missed > 0 || r.locks > 0) && (
+            <section class="card">
+              <h3>⚠️ 놓친 인증 · 잠금</h3>
+              <ul class="events">
+                {r.days.flatMap((d) =>
+                  d.missedItems.map((it) => (
+                    <li key={`${d.date}_${it.id}`}>
+                      <span class="ev-time">
+                        {md(d.date)} {dowOf(d.date)}
+                      </span>{' '}
+                      ⏰ {it.start} {it.title} <span class="muted small">인증 안 함</span>
+                    </li>
+                  )),
+                )}
+                {data!.events
+                  .filter((e) => e.type === 'lock')
+                  .map((e) => (
+                    <li key={e.id}>
+                      <span class="ev-time">
+                        {md(e.date)} {dowOf(e.date)}
+                      </span>{' '}
+                      🔒 {e.text}
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

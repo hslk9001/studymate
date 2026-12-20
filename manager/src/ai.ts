@@ -612,6 +612,29 @@ export async function draftAnswer(ai: AiConfig, opts: { question: string; subjec
   return out.answer.trim();
 }
 
+// ---------------------------------------------------------------- 주간 리포트 총평
+
+const WeeklyOut = z.object({
+  summary: z.string(),
+  good: z.array(z.string()),
+  improve: z.array(z.string()),
+  next_week: z.array(z.string()),
+  message_to_student: z.string(),
+});
+export type WeeklyReview = z.infer<typeof WeeklyOut>;
+
+/** 일주일 기록(숫자 요약)을 보고 형에게 총평을 써 준다. 사진은 보내지 않는다. */
+export async function weeklyReview(ai: AiConfig, opts: { studentName: string; managerName: string; report: unknown }): Promise<WeeklyReview> {
+  const system = [
+    `너는 학생의 공부 습관을 돌봐 주는 코치야. ${opts.managerName}(관리하는 사람)에게 ${opts.studentName}의 지난 일주일 기록을 보고 총평을 써 줘.`,
+    '한국어로, 짧고 구체적으로. 숫자(인증률, 공부 시간, 퀴즈 점수, 오락 시도)를 근거로 말해.',
+    'summary: 2~3문장 요약. good: 잘한 점 2~3개. improve: 아쉬운 점 1~3개. next_week: 다음 주에 해 볼 구체적인 제안 2~3개 (일과표·과목 배분·쉬는 시간 등).',
+    `message_to_student: ${opts.studentName}에게 보낼 따뜻하고 짧은 한마디 (반말, 1~2문장, 잔소리보다 응원).`,
+    '기록이 거의 없으면 그렇다고 솔직히 말하고, 없는 사실을 지어내지 마.',
+  ].join('\n');
+  return structured(ai, system, [{ text: JSON.stringify(opts.report) }], WeeklyOut, 'low');
+}
+
 // ---------------------------------------------------------------- 키 확인
 
 export async function testKey(ai: AiConfig): Promise<string> {

@@ -24,7 +24,7 @@ export interface AppState {
   disconnect: () => void;
 }
 
-export type Tab = 'today' | 'schedule' | 'review' | 'qna' | 'settings' | 'people';
+export type Tab = 'today' | 'schedule' | 'review' | 'qna' | 'report' | 'settings' | 'people';
 
 export const Ctx = createContext<AppState | null>(null);
 

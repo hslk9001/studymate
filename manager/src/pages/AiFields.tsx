@@ -325,6 +325,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
           quiz: { provider: 'claude', model: 'claude-haiku-5-5' },
           qna: { provider: 'claude', model: 'claude-haiku-5-5' },
           apps: { provider: 'claude', model: 'claude-haiku-5-5' },
+          report: { provider: 'claude', model: 'claude-haiku-5-5' },
         },
       });
     else if (has('openai'))
@@ -335,6 +336,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
           quiz: { provider: 'openai', model: 'gpt-5.6-luna' },
           qna: { provider: 'openai', model: 'gpt-5.6-luna' },
           apps: { provider: 'openai', model: 'gpt-5.6-luna' },
+          report: { provider: 'openai', model: 'gpt-5.6-luna' },
         },
       });
     else set({ aiRoutes: {} });
