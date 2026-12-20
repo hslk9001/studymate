@@ -1,0 +1,122 @@
+export function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+export function dateKey(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export function addDays(key: string, days: number): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  return dateKey(dt);
+}
+
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+export function dateLabel(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const today = dateKey();
+  let rel = '';
+  if (key === today) rel = ' (오늘)';
+  else if (key === addDays(today, 1)) rel = ' (내일)';
+  else if (key === addDays(today, -1)) rel = ' (어제)';
+  return `${m}월 ${d}일 ${WEEK[dt.getDay()]}요일${rel}`;
+}
+
+export function timeLabel(ms: number): string {
+  if (!ms) return '-';
+  const d = new Date(ms);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+export function agoLabel(ms: number): string {
+  if (!ms) return '기록 없음';
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return '방금 전';
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  return `${Math.floor(s / 86400)}일 전`;
+}
+
+export function toMinutes(hhmm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return NaN;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function normalizeTime(v: string): string {
+  const m = /^(\d{1,2})(?::|시\s*)?(\d{0,2})/.exec(v.trim());
+  if (!m) return v;
+  const h = Math.min(23, Number(m[1]));
+  const mi = Math.min(59, Number(m[2] || 0));
+  return `${pad2(h)}:${pad2(mi)}`;
+}
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+export function randomId(len = 20): string {
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
+  return out;
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function b64urlEncode(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function b64urlDecode(text: string): string {
+  const norm = text.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(norm + '==='.slice((norm.length + 3) % 4));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+/** 사진 파일을 긴 변 maxSide 픽셀의 JPEG base64(접두어 없음)로 줄인다. */
+export async function fileToJpegBase64(file: Blob, maxSide = 1568, quality = 0.82): Promise<string> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close?.();
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  return dataUrl.slice(dataUrl.indexOf(',') + 1);
+}
+
+export function jpegSrc(b64: string): string {
+  return `data:image/jpeg;base64,${b64}`;
+}
+
+export function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function sortItems<T extends { start: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
+}
+
+export function safeJson<T>(text: unknown, fallback: T): T {
+  if (typeof text !== 'string' || !text) return fallback;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}

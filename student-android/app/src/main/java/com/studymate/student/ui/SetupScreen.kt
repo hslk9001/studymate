@@ -1,0 +1,154 @@
+package com.studymate.student.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.studymate.student.Protect
+
+private fun open(ctx: Context, i: Intent) {
+    try {
+        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        try {
+            ctx.startActivity(Protect.appDetails(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+    }
+}
+
+@Composable
+fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
+    val p = remember(tick) { Protect.check(ctx) }
+    val camOk = remember(tick) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    var showSkip by remember { mutableStateOf(false) }
+
+    val required = p.notifications && camOk && p.accessibility && p.overlay && p.deviceAdmin
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(if (firstTime) "처음 설정" else "보호 기능 설정", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "아래 항목을 차례대로 켜 주세요. 형(또는 엄마)이 같이 해 주면 좋아요. " +
+                    "켜 둔 기능을 나중에 끄면 형에게 알림이 가요.",
+                fontSize = 16.sp, color = C.Muted,
+            )
+            Step(
+                "1. 알림 허용", "일정 시작·끝, 인증 재촉 알림을 받아요.", p.notifications,
+            ) {
+                if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else open(ctx, Protect.appDetails(ctx))
+            }
+            Step("2. 카메라 허용", "공부 인증 사진과 종이 일과표를 찍어요.", camOk) {
+                camLauncher.launch(Manifest.permission.CAMERA)
+            }
+            Step(
+                "3. 다른 앱 위에 표시", "잠겼을 때 잠금 화면을 바로 띄우려면 필요해요. 목록에서 「스터디메이트」를 찾아 켜 주세요.", p.overlay,
+            ) { open(ctx, Protect.overlaySettings(ctx)) }
+            Step(
+                "4. 접근성 서비스 켜기",
+                "설정 → 접근성 → 설치된 앱(또는 설치된 서비스) → 「스터디메이트 지킴이」 → 켜기.\n" +
+                    "켜기가 회색으로 막혀 있으면: 아래 「앱 정보」 → 오른쪽 위 ⋮ → 「제한된 설정 허용」을 누른 뒤 다시 해 보세요.",
+                p.accessibility,
+                extra = { TextButton({ open(ctx, Protect.appDetails(ctx)) }) { Text("앱 정보 열기") } },
+            ) { open(ctx, Protect.accessibilitySettings()) }
+            Step(
+                "5. 기기 관리자 켜기", "켜 두면 스터디메이트를 함부로 지울 수 없어요.", p.deviceAdmin,
+            ) { open(ctx, Protect.adminRequest(ctx)) }
+            Step(
+                "6. 배터리 최적화 제외", "앱이 꺼지지 않고 제때 알림을 보내요. 「허용」을 눌러 주세요.\n" +
+                    "삼성 태블릿이면 설정 → 배터리 → 백그라운드 사용 제한 → 「절전 예외 앱」에도 스터디메이트를 추가해 주세요.",
+                p.batteryOptIgnored, optional = true,
+            ) { open(ctx, Protect.batterySettings(ctx)) }
+            if (!p.exactAlarm) {
+                Step("7. 알람 및 리마인더 허용", "정확한 시간에 알림을 보내요.", p.exactAlarm, optional = true) {
+                    open(ctx, Protect.exactAlarmSettings(ctx))
+                }
+            }
+            if (!p.autoTime) {
+                Step("자동 날짜 및 시간 켜기", "시계를 바꿔도 앱은 서버 시간으로 동작해요. 그래도 켜 두는 게 좋아요.", p.autoTime, optional = true) {
+                    open(ctx, Protect.dateSettings())
+                }
+            }
+            Section(title = if (p.deviceOwner) "✅ 강력 잠금 모드 켜짐" else "(선택) 강력 잠금 모드", container = if (p.deviceOwner) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
+                Text(
+                    if (p.deviceOwner) "잠기면 홈·최근 앱 버튼까지 막히고, 공부 시간엔 딴짓 앱이 아예 실행되지 않아요."
+                    else "컴퓨터에 연결해서 한 번 설정하면, 잠겼을 때 홈 버튼까지 막는 더 강한 잠금을 쓸 수 있어요. 방법은 설명서(README)의 「강력 잠금」을 보세요.",
+                    fontSize = 15.sp,
+                )
+            }
+            if (required) {
+                BigButton(if (firstTime) "시작하기" else "확인", onDone, Modifier.fillMaxWidth(), color = C.Ok)
+            } else {
+                Alert("필수 항목(1~5)을 모두 켜야 시작할 수 있어요.")
+                if (showSkip) {
+                    Alert("일부를 건너뛰면 잠금·딴짓 차단이 제대로 안 될 수 있고, 형 앱에 경고가 떠요.", fg = C.Bad, bg = C.BadSoft)
+                    SoftButton("그래도 시작", onDone)
+                } else {
+                    TextButton({ showSkip = true }) { Text("기기에서 안 되는 항목이 있나요?") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(
+    title: String,
+    desc: String,
+    ok: Boolean,
+    optional: Boolean = false,
+    extra: @Composable () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    Section(container = if (ok) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (ok) "✅" else if (optional) "⚪" else "⬜", fontSize = 26.sp)
+            Column(Modifier.weight(1f)) {
+                Text(title + if (optional) " (권장)" else "", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(desc, fontSize = 15.sp, color = C.Muted)
+            }
+            if (!ok) BigButton("켜기", onClick)
+        }
+        if (!ok) extra()
+    }
+}

@@ -1,0 +1,140 @@
+package com.studymate.student
+
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.studymate.student.ui.AdminScreen
+import com.studymate.student.ui.C
+import com.studymate.student.ui.CaptureScreen
+import com.studymate.student.ui.HomeScreen
+import com.studymate.student.ui.LockScreen
+import com.studymate.student.ui.PairScreen
+import com.studymate.student.ui.PaperScreen
+import com.studymate.student.ui.QuizScreen
+import com.studymate.student.ui.SetupScreen
+import com.studymate.student.ui.StudyTheme
+import com.studymate.student.ui.rememberNow
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Capture(val itemId: String) : Screen
+    data class Quiz(val itemId: String) : Screen
+    data object Paper : Screen
+    data object Setup : Screen
+    data object Admin : Screen
+}
+
+/** 화면 이동 상태 (간단해서 내비게이션 라이브러리 없이) */
+class Nav {
+    var screen by mutableStateOf<Screen>(Screen.Home)
+    var blocked by mutableStateOf("")
+    var blockedAt by mutableLongStateOf(0L)
+    var focusItem by mutableStateOf("")
+
+    fun home() {
+        screen = Screen.Home
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_BLOCKED = "blocked"
+        const val EXTRA_OPEN = "open"
+    }
+
+    val nav = Nav()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Protect.applyOwnerPolicies(this)
+        handle(intent)
+        setContent {
+            StudyTheme { AppRoot(this, nav) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Store.current.pairing != null) {
+            GuardService.start(this)
+            Sync.kick(this)
+        }
+    }
+
+    private fun handle(i: Intent?) {
+        i ?: return
+        i.getStringExtra(EXTRA_BLOCKED)?.let {
+            nav.blocked = it
+            nav.blockedAt = Clock.now()
+            if (nav.screen == Screen.Admin || nav.screen == Screen.Setup) nav.home()
+        }
+        i.getStringExtra(EXTRA_OPEN)?.let { if (it.startsWith("item:")) nav.focusItem = it.removePrefix("item:") }
+    }
+
+    /** 기기 소유자(강력 잠금) 모드면 잠긴 동안 화면 고정(lock task) 으로 홈/최근 앱 버튼도 막는다. */
+    fun updateLockTask(locked: Boolean) {
+        if (!Protect.isDeviceOwner(this)) return
+        try {
+            val inTask = Protect.inLockTask(this)
+            if (locked && !inTask) startLockTask() else if (!locked && inTask) stopLockTask()
+        } catch (e: Exception) {
+            Log.w("StudyMate", "lock task: ${e.message}")
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(act: MainActivity, nav: Nav) {
+    val st by Store.state.collectAsStateWithLifecycle()
+    val now by rememberNow()
+    val locked = Policy.locked(st, now) && st.setupDone
+    LaunchedEffect(locked) { act.updateLockTask(locked) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(if (locked) C.LockBg else C.Bg)
+            .safeDrawingPadding(),
+    ) {
+        val screen = nav.screen
+        when {
+            st.pairing == null -> PairScreen()
+            !st.setupDone || screen == Screen.Setup -> SetupScreen(
+                firstTime = !st.setupDone,
+                onDone = {
+                    Store.update { it.copy(setupDone = true) }
+                    Sync.kick(act)
+                    nav.home()
+                },
+            )
+            locked && screen !is Screen.Capture && screen !is Screen.Quiz -> LockScreen(st, now, nav)
+            else -> when (screen) {
+                is Screen.Capture -> CaptureScreen(screen.itemId, nav)
+                is Screen.Quiz -> QuizScreen(screen.itemId, nav)
+                Screen.Paper -> PaperScreen(nav)
+                Screen.Admin -> AdminScreen(nav)
+                else -> HomeScreen(st, now, nav)
+            }
+        }
+    }
+}

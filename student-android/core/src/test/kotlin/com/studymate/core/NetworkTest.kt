@@ -1,0 +1,156 @@
+package com.studymate.core
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class NetworkTest {
+    private fun claudeReply(json: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(
+        AppJson.encodeToString(
+            JsonObject.serializer(),
+            AppJson.parseToJsonElement(
+                """{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5",
+                "content":[{"type":"text","text":${AppJson.encodeToString(kotlinx.serialization.serializer<String>(), json)}}],
+                "stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":5}}""",
+            ).jsonObject,
+        ),
+    )
+
+    @Test
+    fun judgeRequestShapeAndParsing() {
+        val server = MockWebServer()
+        server.enqueue(claudeReply("""{"verdict":"retake","score":20,"summary":"빈 노트","reasons":["풀이 없음"],"student_feedback":"풀이가 보이게 찍어줘","manager_note":""}"""))
+        server.start()
+        val c = Claude("sk-test", "claude-opus-5-5", server.url("/").toString().trimEnd('/'))
+        val item = ScheduleItem(id = "m", start = "09:00", end = "10:30", title = "수학 쎈", subject = "수학", detail = "p.30", requirePhoto = true, criteria = "풀이 과정")
+        val v = c.judgePhoto(item, "QUJD", Settings(strictness = "strict"), 2, "더 가까이", "10:31", DuplicateInfo("old", 3))
+        assertEquals("retake", v.verdict)
+        assertEquals("풀이가 보이게 찍어줘", v.studentFeedback)
+        val req = server.takeRequest()
+        assertEquals("/v1/messages", req.path?.substringBefore('?'))
+        assertTrue(req.getHeader("anthropic-beta")!!.contains("server-side-fallback-2026-07-01"))
+        assertEquals("sk-test", req.getHeader("x-api-key") ?: req.getHeader("authorization")?.removePrefix("Bearer "))
+        val body = AppJson.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals("claude-opus-5-5", body["model"]!!.jsonPrimitive.content)
+        assertEquals("default", body["fallbacks"]!!.jsonPrimitive.content)
+        val oc = body["output_config"]!!.jsonObject
+        assertEquals("medium", oc["effort"]!!.jsonPrimitive.content)
+        assertEquals("json_schema", oc["format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertTrue(oc["format"]!!.jsonObject["schema"]!!.jsonObject["required"]!!.jsonArray.size == 6)
+        assertTrue(body["system"]!!.jsonPrimitive.content.contains("Strictness: strict"))
+        val content = body["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("image", content[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("image/jpeg", content[0].jsonObject["source"]!!.jsonObject["media_type"]!!.jsonPrimitive.content)
+        val txt = content[1].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(txt.contains("인증 기준(형이 적음): 풀이 과정"))
+        assertTrue(txt.contains("2번째"))
+        assertTrue(txt.contains("예전에 낸 사진과 거의 같아요"))
+        assertTrue(!body.containsKey("thinking"))
+        server.shutdown()
+    }
+
+    @Test
+    fun haikuHasNoFallbackAndQuizParses() {
+        val server = MockWebServer()
+        server.enqueue(claudeReply("""{"questions":[{"type":"mc","q":"apple?","choices":["사과","배","감","귤"],"answer":"사과","explanation":"."},{"type":"short","q":"2+2?","choices":[],"answer":"4","explanation":""}]}"""))
+        server.enqueue(claudeReply("""{"results":[{"correct":true,"feedback":"좋아"},{"correct":false,"feedback":"정답은 4야"}]}"""))
+        server.start()
+        val c = Claude("sk-test", "claude-haiku-5-5", server.url("/").toString().trimEnd('/'))
+        val qs = c.generateQuiz(ScheduleItem(title = "영어", subject = "영어"), 2, listOf("QUJD"))
+        assertEquals(2, qs.size)
+        assertEquals(4, qs[0].choices.size)
+        assertEquals(0, qs[1].choices.size)
+        val r1 = server.takeRequest()
+        assertTrue(r1.getHeader("anthropic-beta") == null || !r1.getHeader("anthropic-beta")!!.contains("fallback"))
+        assertTrue(!AppJson.parseToJsonElement(r1.body.readUtf8()).jsonObject.containsKey("fallbacks"))
+        val g = c.gradeShort(qs, listOf("사과", "5"))
+        assertEquals(listOf(true, false), g.map { it.correct })
+        val r2 = AppJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("low", r2["output_config"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        server.shutdown()
+    }
+
+    @Test
+    fun scheduleParse() {
+        val server = MockWebServer()
+        server.enqueue(claudeReply("""{"items":[{"start":"13:00","end":"15:00","title":"과학","subject":"과학","detail":"","kind":"study","require_photo":true},{"start":"9:00","end":"10:30","title":"수학","subject":"수학","detail":"p.3","kind":"study","require_photo":true},{"start":"bad","end":"x","title":"?","subject":"","detail":"","kind":"rest","require_photo":false}],"note":"n","uncertain":[]}"""))
+        server.start()
+        var n = 0
+        val r = Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).parseSchedule("QUJD", "2026-12-21", 3) { "id${n++}" }
+        assertEquals(listOf("09:00", "13:00"), r.items.map { it.start })
+        assertEquals("auto", r.items[0].quiz.mode)
+        server.shutdown()
+    }
+
+    @Test
+    fun refusalIsAnError() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
+            """{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":"refusal","stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}""",
+        ))
+        server.start()
+        try {
+            Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).generateQuiz(ScheduleItem(title = "x"), 1, emptyList())
+            throw AssertionError("expected refusal")
+        } catch (e: AiException) {
+            assertTrue(e.message!!.contains("처리하지"))
+        }
+        server.shutdown()
+    }
+
+    @Test
+    fun ntfyTextAndPhoto() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(MockResponse().setBody("{}"))
+        server.start()
+        val base = server.url("/").toString().trimEnd('/')
+        Ntfy().send(base, "topic-x", NtfyMsg("🔒 잠겼어요", "수학 인증 안 함", listOf("lock"), 4), "https://example.com/")
+        val r1 = server.takeRequest()
+        assertEquals("POST", r1.method)
+        val b = AppJson.parseToJsonElement(r1.body.readUtf8()).jsonObject
+        assertEquals("topic-x", b["topic"]!!.jsonPrimitive.content)
+        assertEquals("🔒 잠겼어요", b["title"]!!.jsonPrimitive.content)
+        Ntfy().send(base, "topic-x", NtfyMsg("📸 수학 인증", "AI 통과"), "", byteArrayOf(1, 2, 3))
+        val r2 = server.takeRequest()
+        assertEquals("PUT", r2.method)
+        assertEquals("/topic-x", r2.path)
+        assertTrue(r2.getHeader("Title")!!.startsWith("=?UTF-8?B?"))
+        assertEquals(3L, r2.bodySize)
+        server.shutdown()
+    }
+
+    /** FIRESTORE_EMULATOR=127.0.0.1:8080 일 때만: 실제 규칙이 걸린 에뮬레이터와 주고받기 */
+    @Test
+    fun firestoreRoundTrip() {
+        val emu = System.getenv("FIRESTORE_EMULATOR") ?: ""
+        assumeTrue(emu.isNotBlank())
+        val fid = Ids.random(28)
+        val fs = FirestoreRest(Pairing("demo-studymate", "demo-key", fid), baseUrl = "http://$emu")
+        assertEquals(null, fs.get("config/command"))
+        val status = DeviceStatus(lastSeen = 123, battery = 50, locked = true, lockReasons = listOf(LockReason("manual", message = "다시 해")))
+        fs.setJson("config/device", status)
+        val back = fs.getJson<DeviceStatus>("config/device")!!
+        assertEquals(50, back.battery)
+        assertEquals("다시 해", back.lockReasons[0].message)
+        fs.set("submissions/abc", mapOf("date" to "2026-12-21", "data" to "{}", "photo" to "QUJD"), mapOf("createdAt" to 99L))
+        val sub = fs.get("submissions/abc")!!
+        assertEquals("QUJD", sub.strings["photo"])
+        assertEquals(99L, sub.ints["createdAt"])
+        // 짧은 가족 id 는 규칙에서 막힌다
+        val bad = FirestoreRest(Pairing("demo-studymate", "demo-key", "short"), baseUrl = "http://$emu")
+        try {
+            bad.set("config/x", mapOf("a" to "b"))
+            throw AssertionError("rules should reject")
+        } catch (e: FirestoreException) {
+            assertEquals(403, e.code)
+        }
+    }
+}

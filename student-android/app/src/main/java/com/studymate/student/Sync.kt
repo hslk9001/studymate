@@ -1,0 +1,371 @@
+package com.studymate.student
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.util.Log
+import com.studymate.core.AppJson
+import com.studymate.core.Command
+import com.studymate.core.DeviceStatus
+import com.studymate.core.Engine
+import com.studymate.core.FirestoreRest
+import com.studymate.core.ItemProgress
+import com.studymate.core.ItemProgressSummary
+import com.studymate.core.LockReason
+import com.studymate.core.Schedule
+import com.studymate.core.ScheduleItem
+import com.studymate.core.Secrets
+import com.studymate.core.Settings
+import com.studymate.core.TodaySummary
+import com.studymate.core.progressKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+
+/**
+ * 한 번의 "틱": 서버에서 받아오기 → 엔진 돌리기 → 알림/잠금 → 상태 올리기 → 다음 알람 예약.
+ * 서비스 루프(20초), 정확한 알람, 화면 켜짐, 앱 화면에서 부른다. 동시에 두 번 돌지 않는다.
+ */
+object Sync {
+    private const val TAG = "StudyMate.Sync"
+    private const val MIN = 60_000L
+    private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun kick(ctx: Context, force: Boolean = false, reason: String = "") {
+        val app = ctx.applicationContext
+        scope.launch { tick(app, force) }
+        if (reason.isNotBlank()) Log.d(TAG, "kick: $reason")
+    }
+
+    suspend fun tick(ctx: Context, forceFetch: Boolean = false) {
+        mutex.withLock {
+            try {
+                doTick(ctx, forceFetch)
+            } catch (e: Exception) {
+                Log.w(TAG, "tick 실패", e)
+                Store.update { it.copy(lastError = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun input(s: LocalState, now: Long, date: String, dayStart: Long) = Engine.Input(
+        now = now,
+        dayStart = dayStart,
+        date = date,
+        settings = s.settings,
+        command = s.command,
+        schedule = s.schedules[date],
+        progress = s.progress,
+        pinOverrideUntil = s.pinOverrideUntil,
+        previousReasons = s.lockReasons,
+    )
+
+    fun inputNow(s: LocalState, now: Long = Clock.now()): Engine.Input {
+        val d = Clock.today(now)
+        return input(s, now, d.toString(), Clock.dayStart(d))
+    }
+
+    private fun doTick(ctx: Context, forceFetch: Boolean) {
+        val pairing = Store.current.pairing ?: return
+        Outbox.flush(pairing) // 먼저 보내야 방금 바꾼 일과표를 서버 것으로 덮어쓰지 않는다
+        val fs = Remote.fs(pairing)
+        fetch(fs, forceFetch)
+
+        val now = Clock.now()
+        val date = Clock.today(now)
+        val dk = date.toString()
+        val dayStart = Clock.dayStart(date)
+        val before = Store.current
+
+        markSeen(now, dk, dayStart)
+        handleForgive(ctx, now, dk, dayStart)
+
+        var out: Engine.Output? = null
+        Store.update { s ->
+            val o = Engine.run(input(s, now, dk, dayStart))
+            out = o
+            s.copy(
+                progress = prune(o.progress, date),
+                seen = s.seen.filterKeys { it.substringBefore('_') >= date.minusDays(8).toString() },
+                lockReasons = o.lockReasons,
+                states = o.states,
+                stateDate = dk,
+                currentItemId = o.currentItem?.id ?: "",
+                activeStudyItemId = o.activeStudyItem?.id ?: "",
+                nextWakeAt = o.nextWakeAt,
+            )
+        }
+        val o = out ?: return
+        val st = Store.current
+
+        for (a in o.actions) Notifier.action(ctx, a)
+        if (o.actions.any { it.openApp }) bringToFront(ctx, "")
+
+        lockTransitions(ctx, before, st, now)
+        protections(ctx, st)
+        ownerSuspend(ctx, Store.current, now)
+        uploadStatus(ctx, fs, Store.current, now, dk)
+        Outbox.flush(pairing)
+        if (before.fetchedDate != Store.current.fetchedDate) cleanupFiles(date)
+
+        Alarms.schedule(ctx, o.nextWakeAt)
+        Notifier.refreshOngoing(ctx)
+        if (Policy.locked(Store.current, now)) GuardAccessibilityService.enforceNow()
+    }
+
+    // ---------------------------------------------------------------- 받아오기
+
+    private fun fetch(fs: FirestoreRest, force: Boolean) {
+        val st = Store.current
+        val now = Clock.now()
+        val today = Clock.today(now)
+        val dk = today.toString()
+        val tk = today.plusDays(1).toString()
+        try {
+            val cmd = fs.getJson<Command>("config/command") ?: Command()
+            val full = force || cmd.rev != st.command.rev || now - st.lastFetchAt > 10 * MIN || st.fetchedDate != dk
+            if (!full) {
+                Store.update { it.copy(command = cmd, lastSyncOk = now, lastError = "") }
+                return
+            }
+            val settings = fs.getJson<Settings>("config/settings")
+            val secrets = fs.getJson<Secrets>("config/secrets")
+            val todaySch = fs.getJson<Schedule>("schedules/$dk")
+            val tomorrowSch = fs.getJson<Schedule>("schedules/$tk")
+            Store.update { s ->
+                s.copy(
+                    command = cmd,
+                    settings = settings ?: s.settings,
+                    secrets = secrets ?: s.secrets,
+                    schedules = buildMap {
+                        todaySch?.let { put(dk, it) }
+                        tomorrowSch?.let { put(tk, it) }
+                    },
+                    fetchedDate = dk,
+                    lastFetchAt = now,
+                    lastSyncOk = now,
+                    lastError = "",
+                )
+            }
+        } catch (e: IOException) {
+            Store.update { it.copy(lastError = "인터넷 연결 안 됨 (${e.message?.take(60)})") }
+        }
+    }
+
+    /** 이 기기가 일정이 끝난 뒤에야 알게 된 경우(늦게 연결, 형이 나중에 추가)는 그 일정으로 잠그지 않는다. */
+    private fun markSeen(now: Long, dk: String, dayStart: Long) {
+        Store.update { s ->
+            val items = s.schedules[dk]?.items ?: return@update s
+            var seen = s.seen
+            var progress = s.progress
+            var changed = false
+            for (item in items) {
+                val key = progressKey(dk, item.id)
+                if (key in seen) continue
+                seen = seen + (key to now)
+                changed = true
+                if (item.isRequired && item.endMin > 0 && now >= dayStart + item.endMin * MIN) {
+                    val p = progress[key] ?: ItemProgress(date = dk, itemId = item.id)
+                    progress = progress + (key to p.copy(forgiven = true, notifiedStart = true, notifiedBeforeEnd = true, notifiedEnd = true))
+                }
+            }
+            if (changed) s.copy(seen = seen, progress = progress) else s
+        }
+    }
+
+    private fun handleForgive(ctx: Context, now: Long, dk: String, dayStart: Long) {
+        val st = Store.current
+        if (st.lastForgiveRev < 0) {
+            Store.update { it.copy(lastForgiveRev = it.command.forgiveRev) }
+            return
+        }
+        if (st.command.forgiveRev > st.lastForgiveRev) {
+            Store.update { s -> s.copy(progress = Engine.forgive(input(s, now, dk, dayStart)), lastForgiveRev = s.command.forgiveRev) }
+            Notifier.simple(ctx, 3, "🔓 ${st.settings.managerName}이(가) 잠금을 풀어줬어요", "남은 일정도 잘 해 보자!")
+        }
+    }
+
+    private fun prune(p: Map<String, ItemProgress>, today: LocalDate): Map<String, ItemProgress> {
+        val min = today.minusDays(8).toString()
+        return p.filterValues { it.date.isBlank() || it.date >= min }
+    }
+
+    private fun cleanupFiles(today: LocalDate) {
+        val cutoff = Clock.dayStart(today.minusDays(8))
+        Store.photosDir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        Store.update { s -> s.copy(hashes = s.hashes.filter { it.at >= Clock.dayStart(today.minusDays(30)) }.takeLast(300)) }
+    }
+
+    // ---------------------------------------------------------------- 잠금
+
+    fun describe(r: LockReason, s: Settings): String = when (r.type) {
+        "manual" -> "${s.managerName}이(가) 잠갔어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
+        "missing_photo" -> "「${r.title}」 인증 사진을 안 냈어요"
+        "quiz" -> "「${r.title}」 복습 퀴즈를 안 풀었어요"
+        "rejected" -> "${s.managerName}이(가) 「${r.title}」 사진을 반려했어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
+        "escalated" -> "「${r.title}」 사진이 AI 확인을 ${s.maxRetakes + 1}번 통과 못 해서 ${s.managerName}이(가) 확인해야 해요"
+        "distraction" -> r.message.ifBlank { "「${r.title}」 시간에 딴짓 앱을 너무 많이 열었어요" }
+        else -> r.title.ifBlank { r.type }
+    }
+
+    private fun lockTransitions(ctx: Context, before: LocalState, after: LocalState, now: Long) {
+        val s = after.settings
+        val prevKeys = before.lockReasons.map { it.type + ":" + it.itemId }.toSet()
+        val added = after.lockReasons.filter { (it.type + ":" + it.itemId) !in prevKeys }
+        if (added.isNotEmpty()) {
+            val text = added.joinToString("\n") { describe(it, s) }
+            Remote.event("lock", text, mapOf("reasons" to AppJson.encodeToString(added)), now)
+            val onlyManual = added.all { it.type == "manual" }
+            Remote.push(
+                if (onlyManual) "🔒 ${s.studentName} 태블릿을 잠갔어요" else "🔒 ${s.studentName} 태블릿이 잠겼어요",
+                text,
+                priority = if (onlyManual) 2 else 4,
+                tags = listOf("lock"),
+            )
+            if (before.lockReasons.isEmpty()) Notifier.simple(ctx, 2, "🔒 태블릿이 잠겼어요", text, urgent = true)
+            bringToFront(ctx, "")
+        }
+        if (before.lockReasons.isNotEmpty() && after.lockReasons.isEmpty()) {
+            val byPin = now < after.pinOverrideUntil
+            val why = if (byPin) "엄마 PIN" else "할 일을 끝냈거나 ${s.managerName}이(가) 풀어줌"
+            Remote.event("unlock", "잠금이 풀렸어요 ($why)", now = now)
+            if (!byPin) Remote.push("🔓 ${s.studentName} 태블릿 잠금 풀림", why, priority = 2, tags = listOf("unlock"))
+        }
+    }
+
+    fun bringToFront(ctx: Context, blockedPkg: String) {
+        val i = Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (blockedPkg.isNotBlank()) i.putExtra(MainActivity.EXTRA_BLOCKED, blockedPkg)
+        try {
+            ctx.startActivity(i)
+        } catch (e: Exception) {
+            Log.w(TAG, "화면 띄우기 실패: ${e.message}")
+        }
+    }
+
+    // ---------------------------------------------------------------- 딴짓 / 보호 기능
+
+    fun onDistraction(ctx: Context, pkg: String, item: ScheduleItem) {
+        val now = Clock.now()
+        val dk = Clock.today(now).toString()
+        val key = progressKey(dk, item.id)
+        var count = -1
+        Store.update { s ->
+            val p = s.progress[key] ?: ItemProgress(date = dk, itemId = item.id)
+            val np = Engine.recordDistraction(p, now) ?: return@update s
+            count = np.distractions
+            s.copy(progress = s.progress + (key to np))
+        }
+        if (count > 0) {
+            val label = Policy.appLabel(ctx, pkg)
+            Remote.event(
+                "distraction",
+                "「${item.title}」 시간에 $label 열려고 함 (${count}번째)",
+                mapOf("pkg" to pkg, "itemId" to item.id),
+                now,
+            )
+            kick(ctx)
+        }
+    }
+
+    fun reportTamper(ctx: Context, text: String) {
+        val s = Store.current.settings
+        Remote.event("tamper", text)
+        Remote.push("⚠️ ${s.studentName} 태블릿 보호 기능 꺼짐", text, priority = 5, tags = listOf("warning"))
+        kick(ctx)
+    }
+
+    private fun protections(ctx: Context, st: LocalState) {
+        val p = Protect.check(ctx)
+        val old = st.protections
+        if (st.protectionsKnown && st.setupDone) {
+            val lost = buildList {
+                if (old.accessibility && !p.accessibility) add("접근성 서비스")
+                if (old.deviceAdmin && !p.deviceAdmin) add("기기 관리자")
+                if (old.overlay && !p.overlay) add("다른 앱 위에 표시")
+                if (old.notifications && !p.notifications) add("알림")
+                if (old.deviceOwner && !p.deviceOwner) add("강력 잠금(기기 소유자)")
+                if (old.autoTime && !p.autoTime) add("자동 날짜/시간")
+            }
+            if (lost.isNotEmpty()) reportTamper(ctx, "${lost.joinToString(", ")}이(가) 꺼졌어요")
+            val back = buildList {
+                if (!old.accessibility && p.accessibility) add("접근성 서비스")
+                if (!old.deviceAdmin && p.deviceAdmin) add("기기 관리자")
+            }
+            if (back.isNotEmpty()) Remote.event("protection", "${back.joinToString(", ")}이(가) 다시 켜졌어요")
+        }
+        if (p.deviceOwner && (!old.deviceOwner || !st.protectionsKnown)) Protect.applyOwnerPolicies(ctx)
+        if (p != old || !st.protectionsKnown) Store.update { it.copy(protections = p, protectionsKnown = true) }
+    }
+
+    /** 기기 소유자 모드: 공부 시간 동안 딴짓 앱을 정지(회색 아이콘, 실행 불가)했다가 끝나면 푼다. */
+    private fun ownerSuspend(ctx: Context, st: LocalState, now: Long) {
+        if (!st.protections.deviceOwner) return
+        val study = Policy.activeStudy(st, now)
+        val forKey = if (study != null && st.settings.blockDistractions) progressKey(Clock.today(now).toString(), study.id) else ""
+        if (forKey == st.suspendedFor) return
+        val want = if (forKey.isNotBlank()) Policy.suspendTargets(ctx, st) else emptyList()
+        val toRelease = st.suspended - want.toSet()
+        val toSuspend = want - st.suspended.toSet()
+        Protect.setSuspended(ctx, toRelease, false)
+        val failed = Protect.setSuspended(ctx, toSuspend, true).toSet()
+        Store.update { it.copy(suspended = want.filter { p -> p !in failed }, suspendedFor = forKey) }
+    }
+
+    // ---------------------------------------------------------------- 상태 올리기
+
+    private fun uploadStatus(ctx: Context, fs: FirestoreRest, st: LocalState, now: Long, dk: String) {
+        val items = st.schedules[dk]?.items ?: emptyList()
+        val today = TodaySummary(
+            date = dk,
+            items = items.associate { item ->
+                val p = st.progress[progressKey(dk, item.id)]
+                item.id to ItemProgressSummary(
+                    state = st.states[item.id] ?: "",
+                    attempts = p?.attempts ?: 0,
+                    lastVerdict = p?.lastVerdict ?: "",
+                    distractions = p?.distractions ?: 0,
+                )
+            },
+        )
+        val locked = Policy.locked(st, now)
+        val key = listOf(locked, st.lockReasons, st.currentItemId, today, st.protections, st.pinOverrideUntil, st.command.rev).hashCode().toString()
+        if (key == st.lastStatusKey && now - st.lastStatusAt < 60_000) return
+        val bat = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = bat?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val plugged = (bat?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val status = DeviceStatus(
+            lastSeen = now,
+            appVersion = BuildConfig.VERSION_NAME,
+            battery = if (level >= 0 && scale > 0) level * 100 / scale else 0,
+            charging = plugged,
+            locked = locked,
+            lockReasons = st.lockReasons,
+            pinOverrideUntil = st.pinOverrideUntil,
+            currentItemId = st.currentItemId,
+            protections = st.protections,
+            today = today,
+            lastCommandRev = st.command.rev,
+            foregroundApp = GuardAccessibilityService.foregroundPkg,
+            clockSkewSec = Clock.skewSec(),
+        )
+        try {
+            fs.setJson("config/device", status, now = now)
+            Store.update { it.copy(lastStatusAt = now, lastStatusKey = key) }
+        } catch (e: IOException) {
+            // 다음 틱에 다시
+        }
+    }
+
+    fun photoFile(name: String): File? = name.takeIf { it.isNotBlank() }?.let { File(Store.photosDir, it) }?.takeIf { it.exists() }
+}

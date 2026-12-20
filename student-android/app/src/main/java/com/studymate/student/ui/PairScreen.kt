@@ -1,0 +1,99 @@
+package com.studymate.student.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.studymate.student.Flows
+import kotlinx.coroutines.launch
+
+@Composable
+fun PairScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    fun connect(c: String) {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            val err = Flows.pair(ctx, c)
+            busy = false
+            if (err != null) error = err
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("📚 스터디메이트", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+            Text("형 아이패드의 관리 앱과 연결해요.", fontSize = 18.sp, color = C.Muted)
+            Section(title = "1. QR 코드로 연결") {
+                Text("형 아이패드: 관리 앱 → 설정 → 「동생 태블릿 연결」에 나오는 QR 코드를 찍어 주세요.", fontSize = 16.sp)
+                if (scanning) {
+                    CameraPermissionGate {
+                        CameraView(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(360.dp),
+                            analyzer = remember {
+                                QrAnalyzer { text ->
+                                    scanning = false
+                                    code = text
+                                    connect(text)
+                                }
+                            },
+                            hint = "QR 코드를 화면 가운데에 맞춰 주세요",
+                        )
+                    }
+                    SoftButton("취소", { scanning = false })
+                } else {
+                    BigButton("📷 QR 코드 찍기", { scanning = true }, Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+            Section(title = "2. 또는 코드 붙여넣기") {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.trim() },
+                    label = { Text("SM1. 으로 시작하는 연결 코드") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BigButton("연결하기", { connect(code) }, enabled = code.startsWith("SM1.") && !busy)
+                }
+            }
+            if (busy) Busy("연결하는 중…")
+            if (error.isNotBlank()) Alert(error, fg = C.Bad, bg = C.BadSoft)
+        }
+    }
+}

@@ -1,0 +1,269 @@
+package com.studymate.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EngineTest {
+    private val day = 1_800_000_000_000L - (1_800_000_000_000L % 86_400_000L) // 아무 날의 0시
+    private val date = "2026-12-21"
+    private fun t(h: Int, m: Int) = day + (h * 60 + m) * 60_000L
+
+    private val math = ScheduleItem(
+        id = "m", start = "09:00", end = "10:30", title = "수학", subject = "수학", detail = "p.30~45",
+        kind = "study", requirePhoto = true, quiz = QuizSpec(mode = "auto", count = 3),
+    )
+    private val lunch = ScheduleItem(id = "l", start = "12:00", end = "13:00", title = "점심", kind = "meal")
+    private val eng = ScheduleItem(id = "e", start = "10:40", end = "12:00", title = "영어", kind = "study", requirePhoto = true)
+    private val quizBlock = ScheduleItem(id = "q", start = "21:00", end = "21:20", title = "복습 퀴즈", kind = "quiz", quiz = QuizSpec(mode = "auto"))
+    private val schedule = Schedule(date = date, items = listOf(math, eng, lunch, quizBlock))
+    private val settings = Settings(graceMinutes = 10, maxRetakes = 2, remindBeforeEndMin = 5, repeatEveryMin = 3, distractionLockThreshold = 3)
+
+    private fun input(
+        now: Long,
+        progress: Map<String, ItemProgress> = emptyMap(),
+        command: Command = Command(),
+        s: Settings = settings,
+        pin: Long = 0,
+        prev: List<LockReason> = emptyList(),
+    ) = Engine.Input(now, day, date, s, command, schedule, progress, pin, prev)
+
+    private fun key(id: String) = progressKey(date, id)
+
+    @Test
+    fun startNotificationOnceAndNoLockBeforeEnd() {
+        val o = Engine.run(input(t(9, 1)))
+        assertEquals(listOf(Engine.NotifyKind.START), o.actions.map { it.kind })
+        assertEquals("active", o.states["m"])
+        assertFalse(o.locked)
+        assertEquals("m", o.activeStudyItem?.id)
+        // 두 번째 실행에서는 다시 알리지 않는다
+        val o2 = Engine.run(input(t(9, 2), o.progress))
+        assertTrue(o2.actions.isEmpty())
+        // 다음 깨어날 시각: 끝나기 5분 전(10:25)보다 먼저, 늦어도 15분마다 깨어난다
+        assertEquals(t(9, 17), o2.nextWakeAt)
+        assertEquals(t(10, 25), Engine.run(input(t(10, 15), o2.progress)).nextWakeAt)
+    }
+
+    @Test
+    fun staleStartIsNotNotified() {
+        val o = Engine.run(input(t(10, 0)))
+        assertTrue(o.actions.none { it.kind == Engine.NotifyKind.START && it.itemId == "m" })
+        assertTrue(o.progress[key("m")]!!.notifiedStart)
+    }
+
+    @Test
+    fun reminderEndNagAndLockAfterGrace() {
+        var p = Engine.run(input(t(9, 1))).progress
+        var o = Engine.run(input(t(10, 25), p))
+        assertEquals(listOf(Engine.NotifyKind.BEFORE_END), o.actions.map { it.kind })
+        p = o.progress
+        o = Engine.run(input(t(10, 30), p))
+        assertEquals(Engine.NotifyKind.END_REQUIRED, o.actions.single().kind)
+        assertTrue(o.actions.single().openApp)
+        assertEquals("awaiting", o.states["m"])
+        assertFalse(o.locked)
+        p = o.progress
+        // 3분 뒤 재촉
+        o = Engine.run(input(t(10, 33), p))
+        assertEquals(Engine.NotifyKind.NAG, o.actions.single().kind)
+        p = o.progress
+        // 여유 시간(10분) 지나면 잠금
+        o = Engine.run(input(t(10, 40), p))
+        assertTrue(o.locked)
+        assertEquals("missing_photo", o.lockReasons.single().type)
+        assertEquals("missed", o.states["m"])
+        assertEquals(t(10, 40), o.lockReasons.single().since)
+        // 잠긴 시각은 유지된다
+        val o2 = Engine.run(input(t(10, 45), o.progress, prev = o.lockReasons))
+        assertEquals(t(10, 40), o2.lockReasons.single().since)
+    }
+
+    @Test
+    fun passedPhotoThenQuizPending() {
+        val base = Engine.run(input(t(10, 31))).progress
+        val (p, status) = Engine.applyVerdict(base[key("m")]!!, AiVerdict(verdict = "pass", score = 90), settings, t(10, 31), "s1", "f.jpg")
+        assertEquals("submitted", status)
+        val withQuiz = base + (key("m") to p.copy(quizState = "pending"))
+        var o = Engine.run(input(t(10, 35), withQuiz))
+        assertEquals("quiz", o.states["m"])
+        assertFalse(o.locked)
+        // 퀴즈 안 풀고 여유 시간이 지나면 퀴즈 때문에 잠긴다
+        o = Engine.run(input(t(10, 41), o.progress))
+        assertEquals("quiz", o.lockReasons.single().type)
+        // 퀴즈를 풀면 끝
+        val done = o.progress + (key("m") to o.progress[key("m")]!!.copy(quizState = "done"))
+        o = Engine.run(input(t(10, 42), done))
+        assertFalse(o.locked)
+        assertEquals("done", o.states["m"])
+    }
+
+    @Test
+    fun retakesThenEscalation() {
+        var p = ItemProgress(date = date, itemId = "m")
+        val bad = AiVerdict(verdict = "retake", score = 10)
+        var r = Engine.applyVerdict(p, bad, settings, t(10, 31), "a", "")
+        assertEquals("ai_rejected", r.second); p = r.first
+        r = Engine.applyVerdict(p, bad, settings, t(10, 32), "b", "")
+        assertEquals("ai_rejected", r.second); p = r.first
+        r = Engine.applyVerdict(p, bad, settings, t(10, 33), "c", "")
+        assertEquals("escalated", r.second); p = r.first
+        val o = Engine.run(input(t(10, 34), mapOf(key("m") to p)))
+        assertEquals("escalated", o.lockReasons.single().type)
+        // escalation = pass 이면 잠그지 않는다
+        val o2 = Engine.run(input(t(10, 34), mapOf(key("m") to p), s = settings.copy(escalation = "pass")))
+        assertFalse(o2.locked)
+        // 형이 승인하면 풀린다
+        val cmd = Command(reviews = mapOf(key("m") to Review("approved", "", t(10, 50), "c")))
+        val o3 = Engine.run(input(t(10, 51), mapOf(key("m") to p), command = cmd))
+        assertFalse(o3.locked)
+        assertEquals("done", o3.states["m"])
+    }
+
+    @Test
+    fun managerRejectionRelocksUntilNewPhoto() {
+        val (p, _) = Engine.applyVerdict(ItemProgress(date = date, itemId = "m"), AiVerdict("pass", 80), settings, t(10, 31), "s1", "x")
+        val done = p.copy(quizState = "done")
+        val cmd = Command(reviews = mapOf(key("m") to Review("rejected", "풀이가 없잖아", t(11, 0), "s1")))
+        var o = Engine.run(input(t(11, 1), mapOf(key("m") to done), command = cmd))
+        assertEquals("rejected", o.lockReasons.single().type)
+        assertEquals("풀이가 없잖아", o.lockReasons.single().message)
+        // 새 사진이 통과하면 풀린다
+        val (p2, _) = Engine.applyVerdict(o.progress[key("m")]!!, AiVerdict("pass", 85), settings, t(11, 5), "s2", "y")
+        o = Engine.run(input(t(11, 6), mapOf(key("m") to p2.copy(quizState = "done")), command = cmd))
+        assertFalse(o.locked)
+    }
+
+    @Test
+    fun manualLockAndPinOverride() {
+        val cmd = Command(manualLock = ManualLock(true, "영어 다시 해", t(9, 0)))
+        var o = Engine.run(input(t(9, 10), command = cmd))
+        assertEquals("manual", o.lockReasons.first().type)
+        o = Engine.run(input(t(9, 10), command = cmd, pin = t(10, 10)))
+        assertFalse(o.locked)
+        assertTrue(o.pinOverride)
+        assertTrue(o.nextWakeAt <= t(10, 10))
+    }
+
+    @Test
+    fun distractionLockAndForgive() {
+        var p = ItemProgress(date = date, itemId = "m")
+        p = Engine.recordDistraction(p, t(9, 10))!!
+        assertNull(Engine.recordDistraction(p, t(9, 10) + 5_000)) // 30초 안 중복은 무시
+        p = Engine.recordDistraction(p, t(9, 11))!!
+        var o = Engine.run(input(t(9, 12), mapOf(key("m") to p)))
+        assertFalse(o.locked)
+        p = Engine.recordDistraction(p, t(9, 13))!!
+        o = Engine.run(input(t(9, 14), mapOf(key("m") to p)))
+        assertEquals("distraction", o.lockReasons.single().type)
+        // 용서하면 딴짓 기록이 지워지고, 아직 안 끝난 수학은 그대로 인증이 필요
+        val forgiven = Engine.forgive(input(t(9, 20), o.progress))
+        o = Engine.run(input(t(9, 21), forgiven))
+        assertFalse(o.locked)
+        assertFalse(forgiven[key("m")]!!.forgiven)
+        assertEquals(0, forgiven[key("m")]!!.distractions)
+    }
+
+    @Test
+    fun forgiveExemptsPastMissedItems() {
+        val o = Engine.run(input(t(10, 41)))
+        assertTrue(o.locked)
+        val f = Engine.forgive(input(t(10, 42), o.progress))
+        val o2 = Engine.run(input(t(10, 43), f))
+        assertFalse(o2.locked)
+        assertEquals("exempt", o2.states["m"])
+        // 아직 안 끝난 영어는 면제되지 않는다
+        assertFalse(f[key("e")]!!.forgiven)
+    }
+
+    @Test
+    fun exemptReviewClearsRequirement() {
+        val cmd = Command(reviews = mapOf(key("m") to Review("exempt", "", t(10, 0), "")))
+        val o = Engine.run(input(t(11, 0), command = cmd))
+        assertFalse(o.lockReasons.any { it.itemId == "m" })
+        assertEquals("exempt", o.states["m"])
+    }
+
+    @Test
+    fun mealIsFreeAndEndFreeNotification() {
+        val o = Engine.run(input(t(12, 30)))
+        assertEquals("active", o.states["l"])
+        assertEquals("l", o.currentItem?.id)
+        assertNull(o.activeStudyItem)
+        val p = o.progress
+        val o2 = Engine.run(input(t(13, 0), p))
+        assertEquals("free", o2.states["l"])
+    }
+
+    @Test
+    fun quizBlockRequiresQuiz() {
+        val o = Engine.run(input(t(21, 1)))
+        assertEquals("quiz", o.states["q"])
+        val start = o.actions.first { it.itemId == "q" }
+        assertEquals(Engine.NotifyKind.START, start.kind)
+        assertTrue(start.openApp)
+        val o2 = Engine.run(input(t(21, 31), o.progress))
+        assertTrue(o2.lockReasons.any { it.itemId == "q" && it.type == "quiz" })
+    }
+
+    @Test
+    fun otherDayScheduleIsIgnored() {
+        val o = Engine.run(Engine.Input(t(10, 41), day, "2026-12-22", settings, Command(), schedule, emptyMap(), 0))
+        assertFalse(o.locked)
+        assertTrue(o.states.isEmpty())
+    }
+
+    @Test
+    fun noScheduleWakesWithin15Minutes() {
+        val o = Engine.run(Engine.Input(t(8, 0), day, date, settings, Command(), null, emptyMap(), 0))
+        assertEquals(t(8, 15), o.nextWakeAt)
+    }
+
+    @Test
+    fun grading() {
+        val mc = QuizQuestion(type = "mc", q = "apple?", choices = listOf("사과", "배"), answer = "사과")
+        assertTrue(Engine.gradeMc(mc, "사과"))
+        assertFalse(Engine.gradeMc(mc, "배"))
+        val sh = QuizQuestion(type = "short", answer = "광합성")
+        assertTrue(Engine.gradeShortSimple(sh, " 광합성. "))
+        assertTrue(Engine.gradeShortSimple(sh, "광합성 작용"))
+        assertFalse(Engine.gradeShortSimple(sh, ""))
+    }
+
+    @Test
+    fun pairingAndPin() {
+        val json = """{"p":"demo-proj","k":"AIzaKey","f":"abcdefghijklmnopqrstuvwxyz12"}"""
+        val code = "SM1." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
+        val p = Pairing.parse(code)
+        assertNotNull(p)
+        assertEquals("demo-proj", p!!.projectId)
+        assertNull(Pairing.parse("hello"))
+        assertNull(Pairing.parse("SM1.%%%"))
+        val s = Settings(pinSalt = "salt", pinHash = Pin.hash("salt", "1234"))
+        assertTrue(Pin.check(s, "1234"))
+        assertFalse(Pin.check(s, "0000"))
+        // 관리 앱(웹)의 sha256Hex(salt + pin) 과 같은 값인지
+        assertEquals("ea32961dbd579ef5697c367f9267921ee07f14d77fb2d4fb9500d4221d615695", Pin.hash("salt", "1234"))
+    }
+
+    @Test
+    fun photoHash() {
+        val a = IntArray(PhotoHash.W * PhotoHash.H) { (it * 37) % 256 }
+        val b = a.copyOf().also { it[5] = 255 - it[5] }
+        val c = IntArray(PhotoHash.W * PhotoHash.H) { (it * 91 + 13) % 256 }
+        val ha = PhotoHash.dHash(a)
+        assertEquals(64, ha.length)
+        assertTrue(PhotoHash.distance(ha, PhotoHash.dHash(b)) <= 2)
+        assertTrue(PhotoHash.distance(ha, PhotoHash.dHash(c)) > PhotoHash.DUPLICATE_DISTANCE)
+    }
+
+    @Test
+    fun normalizeTimes() {
+        assertEquals("09:00", normalizeHm("9:00"))
+        assertEquals("13:05", normalizeHm("13:5"))
+        assertEquals("15:00", normalizeHm("15시"))
+    }
+}

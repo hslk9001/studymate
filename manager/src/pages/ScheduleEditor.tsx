@@ -1,0 +1,495 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { useApp } from '../state';
+import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz } from '../types';
+import { addDays, dateLabel, fileToJpegBase64, normalizeTime, randomId, sortItems, toMinutes } from '../util';
+import { DateNav, Modal, Spinner } from '../components';
+import { generateQuiz, parseSchedulePhoto } from '../ai';
+
+function newItem(prev?: ScheduleItem): ScheduleItem {
+  const start = prev?.end ?? '09:00';
+  const endMin = Math.min(toMinutes(start) + 60, 23 * 60 + 59);
+  const end = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+  return {
+    id: randomId(8),
+    start,
+    end,
+    title: '',
+    subject: '수학',
+    detail: '',
+    kind: 'study',
+    requirePhoto: true,
+    criteria: '',
+    quiz: { ...emptyQuiz(), mode: 'auto' },
+  };
+}
+
+function validate(items: ScheduleItem[]): string[] {
+  const errs: string[] = [];
+  for (const it of items) {
+    const s = toMinutes(it.start);
+    const e = toMinutes(it.end);
+    const name = it.title || '(제목 없음)';
+    if (Number.isNaN(s) || Number.isNaN(e)) errs.push(`${name}: 시간이 올바르지 않아요`);
+    else if (e <= s) errs.push(`${name}: 끝나는 시간이 시작보다 빨라요`);
+    if (!it.title.trim()) errs.push(`${it.start} 항목: 제목을 적어 주세요`);
+    if (it.kind === 'quiz' && it.quiz.mode === 'manual' && it.quiz.questions.length === 0)
+      errs.push(`${name}: 퀴즈 문제가 없어요 (자동 출제로 바꾸거나 문제를 넣어 주세요)`);
+  }
+  return errs;
+}
+
+export function ScheduleEditor({ initialDate }: { initialDate: string }) {
+  const { db, settings, secrets, toast } = useApp();
+  const [date, setDate] = useState(initialDate);
+  const [remote, setRemote] = useState<Schedule | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [items, setItems] = useState<ScheduleItem[]>([]);
+  const [note, setNote] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [uncertain, setUncertain] = useState<string[]>([]);
+  const [editing, setEditing] = useState<ScheduleItem | null>(null);
+  const [repeatDays, setRepeatDays] = useState(0);
+  const [copyFrom, setCopyFrom] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
+  useEffect(() => {
+    setLoaded(false);
+    setDirty(false);
+    setUncertain([]);
+    return db.watchSchedule(date, (s) => {
+      setRemote(s);
+      if (!dirtyRef.current) {
+        setItems(sortItems(s?.items ?? []));
+        setNote(s?.note ?? '');
+      }
+      setLoaded(true);
+    });
+  }, [db, date]);
+
+  function change(next: ScheduleItem[]) {
+    setItems(next);
+    setDirty(true);
+  }
+  function patch(id: string, p: Partial<ScheduleItem>) {
+    change(items.map((it) => (it.id === id ? { ...it, ...p } : it)));
+  }
+
+  async function onPhoto(file: File) {
+    if (!secrets.claudeApiKey) return toast('설정에서 Claude API 키를 먼저 넣어 주세요', 'err');
+    if (items.length > 0 && !confirm('지금 있는 항목을 사진 내용으로 바꿀까요? (취소하면 아래에 추가돼요)')) {
+      await runParse(file, true);
+    } else {
+      await runParse(file, false);
+    }
+  }
+  async function runParse(file: File, append: boolean) {
+    setBusy('AI가 일과표를 읽는 중… (10~30초)');
+    try {
+      const b64 = await fileToJpegBase64(file);
+      const res = await parseSchedulePhoto({
+        apiKey: secrets.claudeApiKey,
+        model: settings.model,
+        jpegBase64: b64,
+        date,
+        quizCount: settings.defaultQuizCount,
+      });
+      change(sortItems(append ? [...items, ...res.items] : res.items));
+      setNote(res.note);
+      setUncertain(res.uncertain);
+      toast(`${res.items.length}개 항목을 읽었어요. 확인하고 저장해 주세요.`);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function save() {
+    const sorted = sortItems(items.map((it) => ({ ...it, start: normalizeTime(it.start), end: normalizeTime(it.end) })));
+    const errs = validate(sorted);
+    if (errs.length) return toast(errs[0], 'err');
+    setBusy('저장 중…');
+    try {
+      const dates = [date, ...Array.from({ length: repeatDays }, (_, i) => addDays(date, i + 1))];
+      for (const d of dates) {
+        const s: Schedule = {
+          date: d,
+          items: d === date ? sorted : sorted.map((it) => ({ ...it, id: randomId(8) })),
+          note,
+          source: 'manager',
+          paperSubmissionId: d === date ? (remote?.paperSubmissionId ?? '') : '',
+          updatedAt: Date.now(),
+        };
+        await db.saveSchedule(s);
+      }
+      setDirty(false);
+      setItems(sorted);
+      toast(dates.length > 1 ? `${dates.length}일치 일과표를 저장했어요` : '저장했어요. 태블릿에 곧 반영돼요.');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function doCopy() {
+    if (!copyFrom) return;
+    const s = await db.readSchedule(copyFrom);
+    if (!s || s.items.length === 0) return toast('그 날짜에는 일과표가 없어요', 'err');
+    change(sortItems(s.items.map((it) => ({ ...it, id: randomId(8) }))));
+    setNote(s.note);
+    toast(`${dateLabel(copyFrom)} 일과표를 가져왔어요. 저장을 눌러 주세요.`);
+  }
+
+  return (
+    <div class="page">
+      <DateNav
+        date={date}
+        onChange={(d) => {
+          if (dirty && !confirm('저장하지 않은 변경이 있어요. 버릴까요?')) return;
+          setDirty(false);
+          setDate(d);
+        }}
+      />
+
+      {remote?.source === 'student' && (
+        <div class="alert">🗓️ 이 일과표는 {settings.studentName}이(가) 종이를 찍어 올린 거예요. 확인하고 고칠 게 있으면 고쳐서 저장하세요.</div>
+      )}
+
+      <section class="card">
+        <div class="row wrap">
+          <button class="btn primary" disabled={!!busy} onClick={() => fileRef.current?.click()}>
+            📷 종이 일과표 사진으로 입력
+          </button>
+          <button class="btn" onClick={() => change([...items, newItem(items[items.length - 1])])}>
+            ＋ 항목 추가
+          </button>
+          <span class="spacer" />
+          <input type="date" value={copyFrom} onChange={(e) => setCopyFrom((e.target as HTMLInputElement).value)} />
+          <button class="btn ghost" disabled={!copyFrom} onClick={doCopy}>
+            이 날짜에서 복사
+          </button>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = (e.target as HTMLInputElement).files?.[0];
+            (e.target as HTMLInputElement).value = '';
+            if (f) onPhoto(f);
+          }}
+        />
+        {busy && (
+          <div class="alert">
+            <Spinner /> {busy}
+          </div>
+        )}
+        {uncertain.length > 0 && (
+          <div class="alert warn">
+            AI가 확실하지 않았던 부분:
+            <ul>
+              {uncertain.map((u) => (
+                <li key={u}>{u}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section class="card">
+        {!loaded ? (
+          <div class="muted">불러오는 중…</div>
+        ) : items.length === 0 ? (
+          <div class="empty">이 날의 일과표가 비어 있어요. 사진으로 입력하거나 항목을 추가하세요.</div>
+        ) : (
+          <div class="items">
+            {items.map((it) => (
+              <div class={`item-row kind-${it.kind}`} key={it.id}>
+                <div class="times">
+                  <input type="time" value={it.start} onChange={(e) => patch(it.id, { start: (e.target as HTMLInputElement).value })} />
+                  <span>~</span>
+                  <input type="time" value={it.end} onChange={(e) => patch(it.id, { end: (e.target as HTMLInputElement).value })} />
+                </div>
+                <input
+                  class="title-in"
+                  placeholder="할 일 (예: 수학 쎈 B단계)"
+                  value={it.title}
+                  onInput={(e) => patch(it.id, { title: (e.target as HTMLInputElement).value })}
+                />
+                <select value={it.kind} onChange={(e) => {
+                  const kind = (e.target as HTMLSelectElement).value as Kind;
+                  patch(it.id, { kind, requirePhoto: kind === 'study', quiz: kind === 'quiz' ? { ...it.quiz, mode: it.quiz.mode === 'none' ? 'auto' : it.quiz.mode } : it.quiz });
+                }}>
+                  {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
+                    <option key={k} value={k}>
+                      {KIND_LABEL[k]}
+                    </option>
+                  ))}
+                </select>
+                {it.kind !== 'quiz' && (
+                  <label class="toggle">
+                    <input
+                      type="checkbox"
+                      checked={it.requirePhoto}
+                      onChange={(e) => patch(it.id, { requirePhoto: (e.target as HTMLInputElement).checked })}
+                    />
+                    사진 인증
+                  </label>
+                )}
+                <button class="btn ghost small" onClick={() => setEditing(it)}>
+                  자세히{it.criteria ? ' ✎' : ''}
+                  {it.quiz.mode !== 'none' ? ' 🧠' : ''}
+                </button>
+                <button class="btn ghost small danger-text" onClick={() => change(items.filter((x) => x.id !== it.id))}>
+                  삭제
+                </button>
+                {it.detail && <div class="item-detail muted small">{it.subject} · {it.detail}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+        <label class="block">
+          메모
+          <input value={note} onInput={(e) => { setNote((e.target as HTMLInputElement).value); setDirty(true); }} />
+        </label>
+      </section>
+
+      <div class="savebar">
+        <label>
+          같은 일과표를 다음
+          <select value={repeatDays} onChange={(e) => setRepeatDays(Number((e.target as HTMLSelectElement).value))}>
+            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          일에도 적용
+        </label>
+        <button class="btn primary" disabled={!!busy || (!dirty && repeatDays === 0)} onClick={save}>
+          {dirty ? '💾 저장' : '저장됨'}
+        </button>
+      </div>
+
+      {editing && (
+        <ItemModal
+          item={editing}
+          dayItems={items}
+          onClose={() => setEditing(null)}
+          onSave={(it) => {
+            patch(it.id, it);
+            setEditing(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ItemModal({
+  item,
+  dayItems,
+  onClose,
+  onSave,
+}: {
+  item: ScheduleItem;
+  dayItems: ScheduleItem[];
+  onClose: () => void;
+  onSave: (it: ScheduleItem) => void;
+}) {
+  const { settings, secrets, toast } = useApp();
+  const [it, setIt] = useState<ScheduleItem>(structuredClone(item));
+  const [busy, setBusy] = useState(false);
+  const set = (p: Partial<ScheduleItem>) => setIt({ ...it, ...p });
+  const setQ = (qs: QuizQuestion[]) => setIt({ ...it, quiz: { ...it.quiz, questions: qs } });
+
+  async function aiQuiz() {
+    if (!secrets.claudeApiKey) return toast('설정에서 Claude API 키를 먼저 넣어 주세요', 'err');
+    setBusy(true);
+    try {
+      const target =
+        it.kind === 'quiz'
+          ? {
+              ...it,
+              title: it.title || '오늘 공부 종합 복습',
+              detail:
+                (it.detail ? it.detail + '\n' : '') +
+                '오늘 공부한 것: ' +
+                dayItems
+                  .filter((x) => x.kind === 'study')
+                  .map((x) => `${x.subject} ${x.title} ${x.detail}`)
+                  .join(' / '),
+            }
+          : it;
+      const qs = await generateQuiz({
+        apiKey: secrets.claudeApiKey,
+        model: settings.model,
+        item: target,
+        count: it.quiz.count || settings.defaultQuizCount,
+      });
+      setIt({ ...it, quiz: { ...it.quiz, mode: 'manual', questions: [...it.quiz.questions, ...qs] } });
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} wide>
+      <h3>
+        {it.start}~{it.end} {it.title || '항목'}
+      </h3>
+      <div class="form">
+        <div class="row">
+          <label>
+            과목
+            <select value={it.subject} onChange={(e) => set({ subject: (e.target as HTMLSelectElement).value })}>
+              {[...new Set([...SUBJECTS, it.subject])].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label class="grow">
+            범위 / 분량
+            <input value={it.detail} placeholder="예: 쎈 p.30~45, 오답 정리" onInput={(e) => set({ detail: (e.target as HTMLInputElement).value })} />
+          </label>
+        </div>
+        <label>
+          인증 기준 <span class="muted small">(AI가 사진을 판단할 때 써요. 예: "풀이 과정이 보여야 함, 채점 표시 필수, 단어 30개")</span>
+          <textarea rows={3} value={it.criteria} onInput={(e) => set({ criteria: (e.target as HTMLTextAreaElement).value })} />
+        </label>
+
+        <h4>🧠 복습 퀴즈</h4>
+        <div class="row wrap">
+          <select
+            value={it.quiz.mode}
+            onChange={(e) => set({ quiz: { ...it.quiz, mode: (e.target as HTMLSelectElement).value as ScheduleItem['quiz']['mode'] } })}
+          >
+            {it.kind !== 'quiz' && <option value="none">퀴즈 없음</option>}
+            <option value="auto">{it.kind === 'quiz' ? '자동 출제 (오늘 인증 사진을 보고 AI가 출제)' : '자동 출제 (인증 사진을 보고 AI가 출제)'}</option>
+            <option value="manual">직접 넣은 문제</option>
+          </select>
+          <label>
+            문제 수
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={it.quiz.count}
+              onInput={(e) => set({ quiz: { ...it.quiz, count: Number((e.target as HTMLInputElement).value) || 3 } })}
+            />
+          </label>
+        </div>
+        {it.quiz.mode === 'manual' && (
+          <div class="quiz-editor">
+            {it.quiz.questions.map((q, qi) => (
+              <div class="q-card" key={q.id}>
+                <div class="row">
+                  <b>Q{qi + 1}</b>
+                  <select
+                    value={q.type}
+                    onChange={(e) => {
+                      const type = (e.target as HTMLSelectElement).value as QuizQuestion['type'];
+                      setQ(it.quiz.questions.map((x) => (x.id === q.id ? { ...x, type, choices: type === 'mc' ? (x.choices.length ? x.choices : ['', '', '', '']) : [] } : x)));
+                    }}
+                  >
+                    <option value="mc">객관식</option>
+                    <option value="short">주관식</option>
+                  </select>
+                  <span class="spacer" />
+                  <button class="btn ghost small danger-text" onClick={() => setQ(it.quiz.questions.filter((x) => x.id !== q.id))}>
+                    삭제
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="문제"
+                  value={q.q}
+                  onInput={(e) => setQ(it.quiz.questions.map((x) => (x.id === q.id ? { ...x, q: (e.target as HTMLTextAreaElement).value } : x)))}
+                />
+                {q.type === 'mc' &&
+                  q.choices.map((c, ci) => (
+                    <div class="row" key={ci}>
+                      <input
+                        type="radio"
+                        name={`ans-${q.id}`}
+                        checked={q.answer === c && c !== ''}
+                        onChange={() => setQ(it.quiz.questions.map((x) => (x.id === q.id ? { ...x, answer: c } : x)))}
+                      />
+                      <input
+                        class="grow"
+                        placeholder={`보기 ${ci + 1}`}
+                        value={c}
+                        onInput={(e) => {
+                          const v = (e.target as HTMLInputElement).value;
+                          setQ(
+                            it.quiz.questions.map((x) =>
+                              x.id === q.id
+                                ? { ...x, choices: x.choices.map((cc, i) => (i === ci ? v : cc)), answer: x.answer === c ? v : x.answer }
+                                : x,
+                            ),
+                          );
+                        }}
+                      />
+                    </div>
+                  ))}
+                {q.type === 'short' && (
+                  <input
+                    placeholder="모범 답안"
+                    value={q.answer}
+                    onInput={(e) => setQ(it.quiz.questions.map((x) => (x.id === q.id ? { ...x, answer: (e.target as HTMLInputElement).value } : x)))}
+                  />
+                )}
+                <input
+                  placeholder="해설 (선택)"
+                  value={q.explanation}
+                  onInput={(e) => setQ(it.quiz.questions.map((x) => (x.id === q.id ? { ...x, explanation: (e.target as HTMLInputElement).value } : x)))}
+                />
+              </div>
+            ))}
+            <div class="row wrap">
+              <button
+                class="btn"
+                onClick={() =>
+                  setQ([...it.quiz.questions, { id: randomId(8), type: 'mc', q: '', choices: ['', '', '', ''], answer: '', explanation: '' }])
+                }
+              >
+                ＋ 객관식
+              </button>
+              <button
+                class="btn"
+                onClick={() => setQ([...it.quiz.questions, { id: randomId(8), type: 'short', q: '', choices: [], answer: '', explanation: '' }])}
+              >
+                ＋ 주관식
+              </button>
+              <button class="btn primary" disabled={busy} onClick={aiQuiz}>
+                {busy ? <Spinner /> : '🤖'} AI로 {it.quiz.count || 3}문제 만들기
+              </button>
+            </div>
+          </div>
+        )}
+        {it.quiz.mode === 'auto' && (
+          <p class="muted small">
+            {it.kind === 'quiz'
+              ? '이 시간이 되면 오늘 인증 사진들을 보고 AI가 문제를 내요.'
+              : '인증 사진이 통과하면, 사진 속 내용을 보고 AI가 바로 문제를 내요. 퀴즈를 다 풀어야 이 일정이 끝나요.'}
+          </p>
+        )}
+        <div class="row">
+          <button class="btn primary" onClick={() => onSave(it)}>
+            확인
+          </button>
+          <button class="btn ghost" onClick={onClose}>
+            취소
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,226 @@
+package com.studymate.student
+
+import android.app.ActivityManager
+import android.app.AlarmManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.os.UserManager
+import android.provider.Settings
+import android.util.Log
+import android.view.inputmethod.InputMethodManager
+import androidx.core.app.NotificationManagerCompat
+import com.studymate.core.Engine
+import com.studymate.core.Protections
+import com.studymate.core.ScheduleItem
+import java.util.concurrent.ConcurrentHashMap
+
+/** 보호 기능(권한) 확인과 설정 화면 열기. */
+object Protect {
+    fun admin(ctx: Context) = ComponentName(ctx, AdminReceiver::class.java)
+    private fun dpm(ctx: Context) = ctx.getSystemService(DevicePolicyManager::class.java)
+
+    fun check(ctx: Context): Protections {
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        return Protections(
+            accessibility = accessibilityOn(ctx),
+            deviceAdmin = dpm(ctx).isAdminActive(admin(ctx)),
+            overlay = Settings.canDrawOverlays(ctx),
+            notifications = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
+            exactAlarm = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms(),
+            batteryOptIgnored = pm.isIgnoringBatteryOptimizations(ctx.packageName),
+            deviceOwner = isDeviceOwner(ctx),
+            autoTime = Clock.autoTimeOn(ctx),
+        )
+    }
+
+    fun requiredOk(p: Protections) = p.accessibility && p.deviceAdmin && p.overlay && p.notifications
+
+    fun accessibilityOn(ctx: Context): Boolean {
+        val me = ComponentName(ctx, GuardAccessibilityService::class.java)
+        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    fun isDeviceOwner(ctx: Context) = dpm(ctx).isDeviceOwnerApp(ctx.packageName)
+
+    // ---- 설정 화면 열기 ----
+    fun accessibilitySettings() = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    fun appDetails(ctx: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+    fun overlaySettings(ctx: Context) = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+    fun batterySettings(ctx: Context) =
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+    fun exactAlarmSettings(ctx: Context) =
+        if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")) else appDetails(ctx)
+    fun adminRequest(ctx: Context) = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(ctx))
+        .putExtra(
+            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+            "켜 두면 스터디메이트를 함부로 지울 수 없어요. 끄면 형에게 바로 알림이 가요.",
+        )
+    fun dateSettings() = Intent(Settings.ACTION_DATE_SETTINGS)
+    fun wifiPanel() = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
+
+    // ---- 기기 소유자(강력 잠금) 모드 ----
+
+    /** 기기 소유자일 때 한 번씩: 잠금 모드 허용, 삭제 막기, 안전 모드 막기 */
+    fun applyOwnerPolicies(ctx: Context) {
+        if (!isDeviceOwner(ctx)) return
+        val d = dpm(ctx)
+        val a = admin(ctx)
+        try {
+            d.setLockTaskPackages(a, arrayOf(ctx.packageName))
+            if (Build.VERSION.SDK_INT >= 28) {
+                d.setLockTaskFeatures(a, DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD)
+            }
+            d.setUninstallBlocked(a, ctx.packageName, true)
+            d.addUserRestriction(a, UserManager.DISALLOW_SAFE_BOOT)
+        } catch (e: SecurityException) {
+            Log.w("StudyMate", "owner policy", e)
+        }
+    }
+
+    /** 기기 소유자 해제 (엄마 PIN 확인 후에만 부른다) */
+    fun releaseOwner(ctx: Context) {
+        if (!isDeviceOwner(ctx)) return
+        val d = dpm(ctx)
+        val a = admin(ctx)
+        try {
+            setSuspended(ctx, Store.current.suspended, false)
+            d.setUninstallBlocked(a, ctx.packageName, false)
+            d.clearUserRestriction(a, UserManager.DISALLOW_SAFE_BOOT)
+            d.setLockTaskPackages(a, arrayOf())
+            @Suppress("DEPRECATION")
+            d.clearDeviceOwnerApp(ctx.packageName)
+        } catch (e: SecurityException) {
+            Log.w("StudyMate", "release owner", e)
+        }
+    }
+
+    /** 기기 소유자일 때 공부 시간에 딴짓 앱을 아예 못 열게 정지한다. 실패한 목록을 돌려준다. */
+    fun setSuspended(ctx: Context, pkgs: List<String>, suspended: Boolean): List<String> {
+        if (pkgs.isEmpty() || !isDeviceOwner(ctx)) return emptyList()
+        return try {
+            dpm(ctx).setPackagesSuspended(admin(ctx), pkgs.toTypedArray(), suspended).toList()
+        } catch (e: Exception) {
+            Log.w("StudyMate", "suspend", e)
+            pkgs
+        }
+    }
+
+    fun inLockTask(ctx: Context): Boolean =
+        ctx.getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+}
+
+/** 어떤 앱을 허용/차단할지 판단한다. 접근성 서비스와 동기화 루프가 같이 쓴다. */
+object Policy {
+    private val ALWAYS_ALLOWED = setOf(
+        "android",
+        "com.android.systemui",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        // 전화(긴급 전화 포함)는 언제나 허용
+        "com.android.phone",
+        "com.android.server.telecom",
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.android.emergency",
+        "com.google.android.apps.safetyhub",
+    )
+    private val SETTINGS_PKGS = setOf("com.android.settings", "com.samsung.android.settings")
+
+    /** types.ts 의 DEFAULT_DISTRACTING_APPS 와 같은 목록 (설정이 비어 있을 때) */
+    val DEFAULT_DISTRACTING = listOf(
+        "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.instagram.android",
+        "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.facebook.katana", "com.twitter.android",
+        "com.netflix.mediaclient", "com.discord", "tv.twitch.android.app", "com.nhn.android.webtoon",
+        "com.kakao.page", "com.kakao.talk", "com.nhn.android.navercafe", "com.android.chrome",
+        "com.sec.android.app.sbrowser", "com.nhn.android.search", "com.roblox.client",
+    )
+
+    private val gameCache = ConcurrentHashMap<String, Boolean>()
+    @Volatile private var imePkgs: Set<String> = emptySet()
+    @Volatile private var imeAt = 0L
+
+    fun isAlwaysAllowed(ctx: Context, pkg: String): Boolean {
+        if (pkg == ctx.packageName || pkg in ALWAYS_ALLOWED) return true
+        return pkg in imePackages(ctx)
+    }
+
+    fun isSettings(pkg: String) = pkg in SETTINGS_PKGS
+
+    private fun imePackages(ctx: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        if (now - imeAt > 60_000) {
+            imePkgs = try {
+                ctx.getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }.toSet()
+            } catch (e: Exception) {
+                imePkgs
+            }
+            imeAt = now
+        }
+        return imePkgs
+    }
+
+    fun isGame(ctx: Context, pkg: String): Boolean = gameCache.getOrPut(pkg) {
+        try {
+            val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+            @Suppress("DEPRECATION")
+            ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    fun distractingList(st: LocalState) = st.settings.distractingApps.ifEmpty { DEFAULT_DISTRACTING }
+
+    fun isDistracting(ctx: Context, st: LocalState, pkg: String): Boolean {
+        if (!st.settings.blockDistractions) return false
+        if (pkg in distractingList(st)) return true
+        return st.settings.blockGames && isGame(ctx, pkg)
+    }
+
+    fun locked(st: LocalState, now: Long = Clock.now()) = st.pairing != null && st.lockReasons.isNotEmpty() && now >= st.pinOverrideUntil
+
+    /** 지금 진행 중인 공부 일정 (면제/엄마 PIN 상태면 null). 틱을 기다리지 않고 시계로 바로 계산한다. */
+    fun activeStudy(st: LocalState, now: Long = Clock.now()): ScheduleItem? {
+        if (now < st.pinOverrideUntil) return null
+        val date = Clock.today(now).toString()
+        val min = Clock.minuteOfDay(now)
+        val sch = st.schedules[date] ?: return null
+        return sch.items.firstOrNull { it.isStudy && min >= it.startMin && min < it.endMin && it.endMin > it.startMin }
+            ?.takeIf { Engine.review(st.command, date, it.id)?.status != "exempt" }
+    }
+
+    fun appLabel(ctx: Context, pkg: String): String = try {
+        ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        pkg
+    }
+
+    /** 기기 소유자 모드에서 정지할 앱: 설정된 딴짓 앱 + (게임 차단이면) 설치된 게임 */
+    fun suspendTargets(ctx: Context, st: LocalState): List<String> {
+        val pm = ctx.packageManager
+        val installed = try {
+            pm.getInstalledApplications(0)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val list = distractingList(st).toSet()
+        return installed.filter { ai ->
+            ai.packageName != ctx.packageName && !isAlwaysAllowed(ctx, ai.packageName) && (ai.packageName in list ||
+                (st.settings.blockGames && (ai.category == ApplicationInfo.CATEGORY_GAME)))
+        }.map { it.packageName }.sorted()
+    }
+}

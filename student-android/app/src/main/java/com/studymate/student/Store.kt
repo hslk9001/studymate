@@ -1,0 +1,122 @@
+package com.studymate.student
+
+import android.content.Context
+import android.util.Log
+import com.studymate.core.AppJson
+import com.studymate.core.Command
+import com.studymate.core.ItemProgress
+import com.studymate.core.LockReason
+import com.studymate.core.Pairing
+import com.studymate.core.Protections
+import com.studymate.core.Schedule
+import com.studymate.core.Secrets
+import com.studymate.core.Settings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import java.io.File
+
+/** 예전에 낸 사진의 지문. 같은 사진을 또 내는지 확인할 때 쓴다. */
+@Serializable
+data class HashRec(val hash: String, val date: String, val itemId: String, val title: String, val at: Long)
+
+/** 태블릿에만 저장되는 상태 전부. 파일 하나(state.json)에 통째로 저장한다. */
+@Serializable
+data class LocalState(
+    val pairing: Pairing? = null,
+    val setupDone: Boolean = false,
+    // ---- 서버에서 받아 둔 것 (오프라인이어도 이걸로 동작) ----
+    val settings: Settings = Settings(),
+    val secrets: Secrets = Secrets(),
+    val command: Command = Command(),
+    /** 날짜(yyyy-MM-dd) → 일과표. 오늘과 내일만 보관 */
+    val schedules: Map<String, Schedule> = emptyMap(),
+    val fetchedDate: String = "",
+    val lastFetchAt: Long = 0,
+    val lastSyncOk: Long = 0,
+    val lastError: String = "",
+    // ---- 엔진 상태 ----
+    val progress: Map<String, ItemProgress> = emptyMap(),
+    val states: Map<String, String> = emptyMap(),
+    val stateDate: String = "",
+    val lockReasons: List<LockReason> = emptyList(),
+    val currentItemId: String = "",
+    val activeStudyItemId: String = "",
+    val nextWakeAt: Long = 0,
+    /** 일정마다 이 기기가 처음 본 시각. 이미 끝난 뒤에 알게 된 일정으로는 잠그지 않는다 */
+    val seen: Map<String, Long> = emptyMap(),
+    val lastForgiveRev: Long = -1,
+    // ---- 엄마 PIN ----
+    val pinOverrideUntil: Long = 0,
+    val pinFailures: Int = 0,
+    val pinBlockedUntil: Long = 0,
+    // ---- 기타 ----
+    val hashes: List<HashRec> = emptyList(),
+    val protections: Protections = Protections(),
+    val protectionsKnown: Boolean = false,
+    val lastStatusAt: Long = 0,
+    val lastStatusKey: String = "",
+    val lastUnlockRequestAt: Long = 0,
+    val suspended: List<String> = emptyList(),
+    val suspendedFor: String = "",
+    /** 잠금 화면에서 와이파이 설정을 잠깐 열어 줄 때 */
+    val settingsAllowedUntil: Long = 0,
+)
+
+object Store {
+    private const val TAG = "StudyMate.Store"
+    private val lock = Any()
+    private lateinit var file: File
+    lateinit var filesDir: File
+        private set
+    private val _state = MutableStateFlow(LocalState())
+    val state: StateFlow<LocalState> = _state
+    val current: LocalState get() = _state.value
+
+    val photosDir: File get() = File(filesDir, "photos").apply { mkdirs() }
+
+    fun init(ctx: Context) {
+        filesDir = ctx.filesDir
+        file = File(filesDir, "state.json")
+        if (file.exists()) {
+            try {
+                _state.value = AppJson.decodeFromString<LocalState>(file.readText())
+            } catch (e: Exception) {
+                Log.e(TAG, "state.json 을 못 읽었어요. 백업하고 새로 시작해요", e)
+                file.copyTo(File(filesDir, "state.broken.json"), overwrite = true)
+            }
+        }
+    }
+
+    /** 상태를 바꾸고 바로 저장한다. f 안에서는 네트워크 같은 느린 일을 하지 말 것. */
+    fun update(f: (LocalState) -> LocalState): LocalState = synchronized(lock) {
+        val old = _state.value
+        val next = f(old)
+        if (next != old) {
+            _state.value = next
+            save(next)
+        }
+        next
+    }
+
+    private fun save(s: LocalState) {
+        try {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(AppJson.encodeToString(s))
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "저장 실패", e)
+        }
+    }
+
+    /** 연결 끊기: 사진과 보낼 것까지 전부 지운다. */
+    fun wipe() = synchronized(lock) {
+        _state.value = LocalState()
+        file.delete()
+        photosDir.deleteRecursively()
+        Outbox.clear()
+    }
+}

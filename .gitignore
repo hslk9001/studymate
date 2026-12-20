@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+*.apk
+.DS_Store
+.idea/
+*.iml
+.firebase/
+*.log
