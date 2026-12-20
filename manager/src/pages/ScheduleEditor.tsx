@@ -4,6 +4,7 @@ import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LA
 import { addDays, dateLabel, fileToJpegBase64, normalizeTime, randomId, sortItems, toMinutes } from '../util';
 import { DateNav, Modal, Spinner } from '../components';
 import { generateQuiz, parseSchedulePhoto } from '../ai';
+import { GROUP_LABEL, applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 
 function newItem(prev?: ScheduleItem): ScheduleItem {
   const start = prev?.end ?? '09:00';
@@ -19,7 +20,7 @@ function newItem(prev?: ScheduleItem): ScheduleItem {
     kind: 'study',
     requirePhoto: true,
     criteria: '',
-    quiz: { ...emptyQuiz(), mode: 'auto' },
+    quiz: emptyQuiz(),
   };
 }
 
@@ -223,7 +224,8 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                 />
                 <select value={it.kind} onChange={(e) => {
                   const kind = (e.target as HTMLSelectElement).value as Kind;
-                  patch(it.id, { kind, requirePhoto: kind === 'study', quiz: kind === 'quiz' ? { ...it.quiz, mode: it.quiz.mode === 'none' ? 'auto' : it.quiz.mode } : it.quiz });
+                  const next = { ...it, kind, requirePhoto: kind === 'study', quiz: kind === 'quiz' ? { ...it.quiz, mode: it.quiz.mode === 'none' ? 'auto' : it.quiz.mode } : it.quiz };
+                  patch(it.id, kind === 'study' ? applySubjectDefaults(next, it.quiz.count) : next);
                 }}>
                   {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
                     <option key={k} value={k}>
@@ -242,7 +244,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                     <input
                       type="checkbox"
                       checked={it.requirePhoto}
-                      onChange={(e) => patch(it.id, { requirePhoto: (e.target as HTMLInputElement).checked })}
+                      onChange={(e) => patch(it.id, applySubjectDefaults({ ...it, requirePhoto: (e.target as HTMLInputElement).checked }, it.quiz.count))}
                     />
                     사진 인증
                   </label>
@@ -355,7 +357,7 @@ function ItemModal({
         <div class="row">
           <label>
             과목
-            <select value={it.subject} onChange={(e) => set({ subject: (e.target as HTMLSelectElement).value })}>
+            <select value={it.subject} onChange={(e) => set(applySubjectDefaults({ ...it, subject: (e.target as HTMLSelectElement).value }, it.quiz.count))}>
               {[...new Set([...SUBJECTS, it.subject])].map((s) => (
                 <option key={s}>{s}</option>
               ))}
@@ -366,6 +368,14 @@ function ItemModal({
             <input value={it.detail} placeholder="예: 쎈 p.30~45, 오답 정리" onInput={(e) => set({ detail: (e.target as HTMLInputElement).value })} />
           </label>
         </div>
+        {it.kind === 'study' && (() => {
+          const g = subjectGroup(it.subject, it.title);
+          return (
+            <p class="muted small">
+              📌 {GROUP_LABEL[g]} 기본 규칙: {photoHint(g)} {quizByDefault(g) ? '복습 퀴즈가 자동으로 나와요.' : '복습 퀴즈는 기본으로 없어요.'}
+            </p>
+          );
+        })()}
         <label>
           인증 기준 <span class="muted small">(AI가 사진을 판단할 때 써요. 예: "풀이 과정이 보여야 함, 채점 표시 필수, 단어 30개")</span>
           <textarea rows={3} value={it.criteria} onInput={(e) => set({ criteria: (e.target as HTMLTextAreaElement).value })} />

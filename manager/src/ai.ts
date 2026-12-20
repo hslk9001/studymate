@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { QuizQuestion, ScheduleItem, Kind } from './types';
 import { emptyQuiz } from './types';
 import { normalizeTime, randomId, sortItems } from './util';
+import { applySubjectDefaults, quizByDefault, subjectGroup } from './subjects';
 
 // 안드로이드 앱의 Prompts.kt 와 같은 내용을 유지한다.
 export const SCHEDULE_SYSTEM = `You read a photo of a handwritten daily plan (일과표) written by a Korean student who is about to start high school (예비 고1), and turn it into structured schedule items.
@@ -127,8 +128,8 @@ export async function parseSchedulePhoto(opts: {
       kind: it.kind as Kind,
       requirePhoto: it.require_photo,
       criteria: '',
-      quiz: it.kind === 'study' && it.require_photo ? { ...emptyQuiz(), mode: 'auto', count: opts.quizCount } : emptyQuiz(),
-    }));
+      quiz: emptyQuiz(),
+    })).map((it) => applySubjectDefaults(it, opts.quizCount));
     return { items: sortItems(items), note: out.note, uncertain: out.uncertain };
   } catch (e) {
     explain(e);
@@ -148,6 +149,9 @@ export async function generateQuiz(opts: {
     `할 일: ${item.title}`,
     item.detail ? `범위/분량: ${item.detail}` : '',
     item.criteria ? `형이 적은 메모: ${item.criteria}` : '',
+    quizByDefault(subjectGroup(item.subject, item.title))
+      ? '사진은 학생이 공부한 개념 페이지예요. 그 페이지의 핵심 개념·용어·사실을 묻는 복습 문제를 내 주세요.'
+      : '',
     `문제 수: ${opts.count}`,
   ]
     .filter(Boolean)

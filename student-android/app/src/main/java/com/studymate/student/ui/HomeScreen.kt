@@ -130,7 +130,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                     if (sub.isNotEmpty()) Text(sub.joinToString(" · "), fontSize = 17.sp)
                     Text("${current.start} ~ ${current.end} · ${current.endMin - minute}분 남음", fontSize = 16.sp, color = C.Muted)
                     LinearProgressIndicator(progress = { elapsed / total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                    if (current.needsPhoto) Text("끝나면 한 것을 사진으로 찍어서 인증해요." + if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "", fontSize = 15.sp, color = C.Muted)
+                    if (current.needsPhoto) Text("끝나면 사진으로 인증해요. " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(current)) + if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "", fontSize = 15.sp, color = C.Muted)
                     p?.lastFeedback?.takeIf { it.isNotBlank() }?.let { Text("💬 $it", fontSize = 15.sp) }
                     if (s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
                         val warns = Engine.warningsBeforeLock(s)

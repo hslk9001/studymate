@@ -76,8 +76,8 @@ fun CaptureScreen(itemId: String, nav: Nav) {
                 val info = listOf(item.subject, item.detail).filter { it.isNotBlank() && it != "기타" }
                 if (info.isNotEmpty()) Text(info.joinToString(" · "), fontSize = 16.sp)
                 Text(
-                    if (item.criteria.isNotBlank()) "✔️ 이렇게 찍어요: ${item.criteria}"
-                    else "✔️ 푼 문제나 쓴 노트가 잘 보이게, 페이지 번호나 날짜가 나오게 찍어요.",
+                    "✔️ " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(item)) +
+                        (if (item.criteria.isNotBlank()) " ${item.criteria}" else " 페이지 번호나 날짜가 나오면 더 좋아요."),
                     fontSize = 15.sp, color = C.Muted,
                 )
             }

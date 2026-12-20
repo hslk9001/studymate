@@ -247,7 +247,9 @@ class Claude(
     }
 
     fun generateQuiz(item: ScheduleItem, count: Int, photosBase64: List<String>, extraInfo: String = ""): List<QuizQuestion> {
-        val info = Prompts.taskInfo(item, listOfNotNull("문제 수: $count", extraInfo.takeIf { it.isNotBlank() }))
+        val concept = "사진은 학생이 공부한 개념 페이지예요. 그 페이지의 핵심 개념·용어·사실을 묻는 복습 문제를 내 주세요."
+            .takeIf { Subjects.quizByDefault(Subjects.group(item)) }
+        val info = Prompts.taskInfo(item, listOfNotNull("문제 수: $count", concept, extraInfo.takeIf { it.isNotBlank() }))
         val blocks = photosBase64.take(3).map { image(it) } +
             text(if (photosBase64.isNotEmpty()) "위 사진은 동생이 이 공부를 하고 낸 인증 사진이에요.\n$info" else info)
         val out = call<QuizOut>(Prompts.QUIZ_SYSTEM, blocks, QUIZ_SCHEMA)
@@ -313,8 +315,8 @@ class Claude(
                 detail = it.detail,
                 kind = kind,
                 requirePhoto = it.requirePhoto,
-                quiz = if (kind == "study" && it.requirePhoto) QuizSpec(mode = "auto", count = quizCount) else QuizSpec(),
-            )
+                quiz = QuizSpec(),
+            ).let { item -> Subjects.applyDefaults(item, quizCount) }
         }.filter { it.startMin >= 0 && it.endMin > it.startMin }.sortedBy { it.startMin }
         return ParsedSchedule(items, out.note, out.uncertain)
     }

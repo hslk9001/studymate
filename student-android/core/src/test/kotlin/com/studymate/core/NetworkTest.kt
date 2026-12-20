@@ -85,7 +85,8 @@ class NetworkTest {
         var n = 0
         val r = Claude("k", "claude-opus-5-5", server.url("/").toString().trimEnd('/')).parseSchedule("QUJD", "2026-12-21", 3) { "id${n++}" }
         assertEquals(listOf("09:00", "13:00"), r.items.map { it.start })
-        assertEquals("auto", r.items[0].quiz.mode)
+        assertEquals("none", r.items[0].quiz.mode) // 수학: 복습 퀴즈 없음
+        assertEquals("auto", r.items[1].quiz.mode) // 과학: 개념 페이지로 복습 퀴즈
         server.shutdown()
     }
 
