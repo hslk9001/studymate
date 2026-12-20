@@ -1135,7 +1135,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
     <Modal onClose={onClose}>
       <h3>{item.id ? '일정 고치기' : '일정 추가'}</h3>
       <div class="plan-form">
-        <div class="row">
+        <div class="row plan-time-row">
           <label class="grow">
             시작
             <input type="time" value={start} onInput={(e) => setStart((e.target as HTMLInputElement).value)} />

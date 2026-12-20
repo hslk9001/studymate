@@ -166,12 +166,17 @@ div.center {
   display: inline-block;
 }
 .plan-actions {
-  position: sticky;
-  bottom: -4px;
   background: #fff;
-  padding: 10px 0 4px;
-  margin-top: 4px;
+  padding: 12px 0 4px;
+  margin-top: 8px;
   border-top: 1px solid var(--line);
+}
+.plan-time-row {
+  align-items: flex-end;
+}
+.plan-time-row > span {
+  padding-bottom: 14px;
+  color: var(--muted);
 }
 .plan-form input[type='time'] {
   padding-left: 10px;
