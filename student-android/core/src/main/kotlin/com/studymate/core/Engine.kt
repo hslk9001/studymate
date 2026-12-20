@@ -250,9 +250,12 @@ object Engine {
         return out
     }
 
-    /** 집중 시간에 딴짓 앱을 열려고 했을 때. 30초 안에 다시 열면 한 번으로 센다 (경고를 닫고 바로 다시 연 것). */
+    /** 집중 시간에 딴짓 앱을 열려고 했을 때. 한 번 열 때 화면 이벤트가 여러 번 오므로 5초 안의 중복만 한 번으로 센다.
+     *  경고를 닫고 다시 열면 바로 열어도 한 번 더 센다. */
+    const val DISTRACTION_DEDUP_MS = 5_000L
+
     fun recordDistraction(p: ItemProgress, now: Long, app: String = ""): ItemProgress? {
-        if (now - p.lastDistractionAt < 30_000) return null
+        if (now - p.lastDistractionAt < DISTRACTION_DEDUP_MS) return null
         return p.copy(distractions = p.distractions + 1, lastDistractionAt = now, lastDistractionApp = app)
     }
 

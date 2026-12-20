@@ -306,7 +306,7 @@ export function SettingsPage({ onDisconnect }: { onDisconnect: () => void }) {
           />
           <span class="muted small">
             {s.distractionLockThreshold > 1
-              ? `→ 경고 ${s.distractionLockThreshold - 1}번, ${s.distractionLockThreshold}번째에 잠금 (일정마다 새로 세요. 30초 안에 다시 연 건 한 번으로 쳐요)`
+              ? `→ 경고 ${s.distractionLockThreshold - 1}번, ${s.distractionLockThreshold}번째에 잠금 (일정마다 새로 세요. 태블릿은 바로 다시 열어도 한 번 더, PC는 30초 안 중복은 한 번으로 쳐요)`
               : s.distractionLockThreshold === 1
                 ? '→ 경고 없이 처음부터 바로 잠금'
                 : '→ 경고만 하고 잠그지 않음'}

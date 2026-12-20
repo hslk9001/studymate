@@ -167,7 +167,8 @@ class EngineTest {
     fun distractionLockAndForgive() {
         var p = ItemProgress(date = date, itemId = "m")
         p = Engine.recordDistraction(p, t(9, 10))!!
-        assertNull(Engine.recordDistraction(p, t(9, 10) + 5_000)) // 30초 안 중복은 무시
+        assertNull(Engine.recordDistraction(p, t(9, 10) + 2_000)) // 한 번 열 때 오는 중복 이벤트는 무시
+        assertEquals(2, Engine.recordDistraction(p, t(9, 10) + 8_000)!!.distractions) // 경고 닫고 바로 다시 열면 센다
         p = Engine.recordDistraction(p, t(9, 11))!!
         var o = Engine.run(input(t(9, 12), mapOf(key("m") to p)))
         assertFalse(o.locked)
