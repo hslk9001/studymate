@@ -62,10 +62,13 @@ export interface Settings {
   /** 목록에 없는 앱·프로그램·사이트를 AI가 오락인지 판단 (앱마다 한 번, 결과는 기기에 저장) */
   aiAppCheck: boolean;
   defaultQuizCount: number;
-  /** AI 회사: Claude 또는 제미나이 */
+  /** 기본 AI 회사: Claude · 제미나이 · OpenAI */
   provider: AiProvider;
-  model: string; // Claude 모델
-  geminiModel: string;
+  model: string; // Claude 기본 모델
+  geminiModel: string; // 제미나이 기본 모델
+  openaiModel: string; // OpenAI 기본 모델
+  /** 기능별로 따로 고른 AI (없는 기능은 기본 AI). 고른 회사의 키가 없으면 기본 AI로 한다 */
+  aiRoutes: Partial<Record<AiFeature, AiRoute>>;
   pinSalt: string;
   pinHash: string; // sha256(salt + pin) hex, 엄마용 긴급 해제
   pinUnlockMinutes: number;
@@ -100,6 +103,7 @@ export const QNA_GUIDE_MAX = 1500;
 export interface Secrets {
   claudeApiKey: string;
   geminiApiKey?: string;
+  openaiApiKey?: string;
 }
 
 export interface Review {
@@ -380,6 +384,8 @@ export function defaultSettings(): Settings {
     provider: 'claude',
     model: 'claude-opus-5-5',
     geminiModel: DEFAULT_GEMINI_MODEL,
+    openaiModel: DEFAULT_OPENAI_MODEL,
+    aiRoutes: {},
     pinSalt: '',
     pinHash: '',
     pinUnlockMinutes: 60,
@@ -461,8 +467,27 @@ export interface Person {
   createdAt: number;
 }
 
-export type AiProvider = 'claude' | 'gemini';
+export type AiProvider = 'claude' | 'gemini' | 'openai';
+export const AI_PROVIDERS: AiProvider[] = ['claude', 'gemini', 'openai'];
+export const PROVIDER_LABEL: Record<AiProvider, string> = { claude: 'Claude', gemini: '제미나이', openai: 'OpenAI' };
+export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_OPENAI_MODEL = 'gpt-5.6-luna';
+
+/** AI를 쓰는 기능. 기능마다 다른 회사·모델을 고를 수 있다 (안드로이드 Model.kt 의 AiFeatures, PC model.go 와 같은 키) */
+export type AiFeature = 'photo' | 'schedule' | 'quiz' | 'qna' | 'apps';
+export const AI_FEATURES: { id: AiFeature; label: string; help: string }[] = [
+  { id: 'photo', label: '📸 인증 사진 판정', help: '공부 인증 사진이 진짜인지 봐요. 정확해야 해서 좋은 모델이 좋아요.' },
+  { id: 'schedule', label: '📝 일과표 사진 읽기', help: '손글씨 일과표를 일정으로 바꿔요.' },
+  { id: 'quiz', label: '🧠 복습 퀴즈 (만들기·채점)', help: '공부한 내용으로 문제를 내고 서술형 답을 채점해요.' },
+  { id: 'qna', label: '❓ 질문 답변', help: '학생 질문에 풀이·설명을 써요.' },
+  { id: 'apps', label: '🎮 앱·사이트 판단', help: '목록에 없는 앱·사이트가 오락인지 판단해요. 쉬운 일이라 가장 싼 모델로 충분해요.' },
+];
+/** 기능별 AI. model 이 비면 그 회사의 기본 모델 */
+export interface AiRoute {
+  provider: AiProvider;
+  model: string;
+}
 
 /** 모든 사람에게 같이 쓰는 설정 (형 이름, AI, 알림). 바꾸면 모든 사람의 설정에 복사된다 */
 export interface GlobalSettings {
@@ -470,12 +495,14 @@ export interface GlobalSettings {
   provider: AiProvider;
   model: string;
   geminiModel: string;
+  openaiModel: string;
+  aiRoutes: Partial<Record<AiFeature, AiRoute>>;
   ntfyServer: string;
   ntfyTopic: string;
   ntfyPhotos: boolean;
   managerUrl: string;
 }
-export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'managerUrl'];
+export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'managerUrl'];
 
 export function pickGlobal(s: Settings): GlobalSettings {
   const out = {} as Record<string, unknown>;
@@ -511,6 +538,20 @@ export interface Question {
   status: 'open' | 'answered' | 'closed';
   /** 학생이 마지막으로 답을 본 시각 */
   studentSeenAt: number;
+}
+
+// ---------------------------------------------------------------- AI 사용량
+
+/** families/{id}/aiUsage/{id} (month = "YYYY-MM", at, data = 이 JSON). 모든 기기가 AI를 부를 때마다 남긴다 */
+export interface UsageDoc {
+  feature: AiFeature | '';
+  provider: AiProvider;
+  model: string;
+  inTok: number;
+  outTok: number;
+  at: number;
+  deviceId: string;
+  source: 'manager' | 'web' | 'android' | 'pc';
 }
 
 /** 지금 한국 시간의 시(0~23) */

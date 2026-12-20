@@ -245,6 +245,83 @@ class NetworkTest {
     }
 
     @Test
+    fun openaiResponsesRequestShapeParsingAndErrors() {
+        val server = MockWebServer()
+        val inner = """{"answer":"인수분해 해 봐"}"""
+        val enc = AppJson.encodeToString(kotlinx.serialization.serializer<String>(), inner)
+        // 1) 추론 모델이 아니라며 reasoning 을 거절 → 빼고 다시
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Unsupported parameter: 'reasoning.effort' is not supported with this model.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_parameter"}}"""))
+        server.enqueue(MockResponse().setBody("""{"status":"completed","output":[{"type":"reasoning","summary":[]},{"type":"message","content":[{"type":"output_text","text":$enc}]}],"usage":{"input_tokens":1200,"output_tokens":300}}"""))
+        // 2) 크레딧 없음
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}"""))
+        // 3) 거절
+        server.enqueue(MockResponse().setBody("""{"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"no"}]}]}"""))
+        server.start()
+        val got = mutableListOf<AiUsage>()
+        Ai.usageListener = { got += it }
+        val ai = Ai("Bearer sk-proj-ABC", "gpt-5.6-luna", server.url("/").toString().trimEnd('/'), provider = "openai", feature = "qna")
+        assertEquals("인수분해 해 봐", ai.answerQuestion("x^2-5x+6=0", "수학", "QUJD"))
+        val r1 = server.takeRequest()
+        assertEquals("/v1/responses", r1.path)
+        assertEquals("Bearer sk-proj-ABC", r1.getHeader("Authorization"))
+        val b1 = AppJson.parseToJsonElement(r1.body.readUtf8()).jsonObject
+        assertEquals("gpt-5.6-luna", b1["model"]!!.jsonPrimitive.content)
+        assertTrue(b1["instructions"]!!.jsonPrimitive.content.contains("tutor"))
+        assertEquals("medium", b1["reasoning"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        assertEquals("false", b1["store"]!!.jsonPrimitive.content)
+        val content = b1["input"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("input_image", content[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("data:image/jpeg;base64,QUJD", content[0].jsonObject["image_url"]!!.jsonPrimitive.content)
+        assertEquals("input_text", content[1].jsonObject["type"]!!.jsonPrimitive.content)
+        val fmt = b1["text"]!!.jsonObject["format"]!!.jsonObject
+        assertEquals("json_schema", fmt["type"]!!.jsonPrimitive.content)
+        assertEquals("true", fmt["strict"]!!.jsonPrimitive.content)
+        assertEquals("false", fmt["schema"]!!.jsonObject["additionalProperties"]!!.jsonPrimitive.content)
+        val b2 = AppJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(null, b2["reasoning"])
+        assertEquals(listOf(AiUsage("qna", "openai", "gpt-5.6-luna", 1200, 300)), got)
+        val e1 = runCatching { ai.answerQuestion("a", "", null) }.exceptionOrNull()
+        assertTrue(e1?.message, e1 is AiException && e1.message!!.contains("크레딧"))
+        val e2 = runCatching { ai.answerQuestion("a", "", null) }.exceptionOrNull()
+        assertTrue(e2?.message, e2 is AiException && e2.message!!.contains("처리하지 않았어요"))
+        Ai.usageListener = null
+        server.shutdown()
+    }
+
+    @Test
+    fun aiRoutesPickProviderPerFeatureAndFallBack() {
+        val s = Settings(
+            provider = "claude",
+            model = "claude-sonnet-5-5",
+            aiRoutes = mapOf(
+                "photo" to AiRoute("openai", "gpt-5.6-terra"),
+                "apps" to AiRoute("claude", "claude-haiku-5-5"),
+                "qna" to AiRoute("gemini", ""),
+            ),
+        )
+        val all = Secrets(claudeApiKey = "sk-ant", geminiApiKey = "AQ.x", openaiApiKey = "sk-proj")
+        assertEquals(AiRoute("openai", "gpt-5.6-terra"), Ai.resolve(s, all, "photo"))
+        assertEquals(AiRoute("claude", "claude-haiku-5-5"), Ai.resolve(s, all, "apps"))
+        assertEquals(AiRoute("gemini", DEFAULT_GEMINI_MODEL), Ai.resolve(s, all, "qna"))
+        assertEquals(AiRoute("claude", "claude-sonnet-5-5"), Ai.resolve(s, all, "quiz"))
+        val ai = Ai.of(s, all, "photo")!!
+        assertEquals("openai", ai.provider)
+        assertEquals("gpt-5.6-terra", ai.model)
+        assertEquals("photo", ai.feature)
+        // OpenAI 키가 없으면 기본 AI(Claude)로
+        val noOpenAi = all.copy(openaiApiKey = "")
+        assertEquals(AiRoute("claude", "claude-sonnet-5-5"), Ai.resolve(s, noOpenAi, "photo"))
+        assertTrue(Ai.hasKey(s, noOpenAi, "photo"))
+        // 아무 키도 없으면 null
+        assertEquals(null, Ai.of(s, Secrets(), "photo"))
+        // 예전 설정 JSON (aiRoutes·openaiModel 없음)도 읽힌다
+        val old = AppJson.decodeFromString<Settings>("""{"provider":"gemini","geminiModel":"gemini-x"}""")
+        assertEquals(AiRoute("gemini", "gemini-x"), old.routeFor("photo"))
+        assertEquals(DEFAULT_OPENAI_MODEL, old.openaiModel)
+        assertEquals("sk-proj-1", Ai.cleanKey("Authorization: Bearer sk-proj-1"))
+    }
+
+    @Test
     fun aiOfPicksProvider() {
         assertEquals(null, Ai.of(Settings(provider = "gemini"), Secrets(claudeApiKey = "sk")))
         assertEquals("gemini", Ai.of(Settings(provider = "gemini"), Secrets(geminiApiKey = "AIza"))!!.provider)

@@ -78,3 +78,74 @@ func TestGeminiAqKeyRetriesInQuery(t *testing.T) {
 		t.Fatal("clean")
 	}
 }
+
+func TestOpenAIClassifyRetriesWithoutReasoningAndReportsUsage(t *testing.T) {
+	var bodies []map[string]any
+	var auth, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth, path = r.Header.Get("Authorization"), r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		bodies = append(bodies, m)
+		if _, ok := m["reasoning"]; ok {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"message":"Unsupported parameter: 'reasoning.effort'","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_parameter"}}`))
+			return
+		}
+		inner, _ := json.Marshal(map[string]any{"entertainment": true, "category": "video", "label": "유튜브", "site": "YouTube", "reason": "영상"})
+		resp, _ := json.Marshal(map[string]any{"status": "completed", "output": []any{
+			map[string]any{"type": "reasoning"},
+			map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(inner)}}},
+		}, "usage": map[string]any{"input_tokens": 700, "output_tokens": 90}})
+		_, _ = w.Write(resp)
+	}))
+	defer srv.Close()
+	c := NewFor("openai", "Bearer sk-proj-X", "", srv.URL)
+	var got []Usage
+	c.OnUsage = func(u Usage) { got = append(got, u) }
+	v, err := c.Classify(context.Background(), Target{Site: true, Label: "Chrome", Title: "재밌는 영상 - YouTube"}, time.Unix(100, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/responses" || auth != "Bearer sk-proj-X" || c.Model() != "gpt-5.6-luna" || c.Provider() != "openai" {
+		t.Fatalf("요청: %s %s %s", path, auth, c.Model())
+	}
+	if len(bodies) != 2 || bodies[0]["reasoning"] == nil || bodies[1]["reasoning"] != nil || bodies[1]["store"] != false {
+		t.Fatalf("reasoning 빼고 다시: %v", bodies)
+	}
+	f := bodies[1]["text"].(map[string]any)["format"].(map[string]any)
+	if f["type"] != "json_schema" || f["strict"] != true {
+		t.Fatalf("형식: %v", f)
+	}
+	if !v.Entertainment || v.Type != "site" || v.App != "YouTube" {
+		t.Fatalf("판단: %+v", v)
+	}
+	if len(got) != 1 || got[0].In != 700 || got[0].Out != 90 || got[0].Provider != "openai" {
+		t.Fatalf("사용량: %+v", got)
+	}
+}
+
+func TestOpenAIRefusalAndQuotaError(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 1 {
+			_, _ = w.Write([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"no"}]}]}`))
+			return
+		}
+		w.WriteHeader(429)
+		_, _ = w.Write([]byte(`{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}`))
+	}))
+	defer srv.Close()
+	c := NewFor("openai", "sk-1", "gpt-x", srv.URL)
+	if _, err := c.Classify(context.Background(), Target{Exe: "a.exe"}, time.Now()); err != ErrRefused {
+		t.Fatalf("거절: %v", err)
+	}
+	if _, err := c.Classify(context.Background(), Target{Exe: "a.exe"}, time.Now()); err == nil || err.Error() != "openai 429 [insufficient_quota]" {
+		t.Fatalf("한도: %v", err)
+	}
+	if CleanKey("Authorization: Bearer sk-proj-1") != "sk-proj-1" || CleanKey("OPENAI_API_KEY=sk-2") != "sk-2" {
+		t.Fatal("clean")
+	}
+}

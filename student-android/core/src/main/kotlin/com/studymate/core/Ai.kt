@@ -41,17 +41,22 @@ import java.util.concurrent.TimeUnit
 
 class AiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** AI를 한 번 부를 때 쓴 토큰 (비용 추정용) */
+data class AiUsage(val feature: String, val provider: String, val model: String, val inTok: Long, val outTok: Long)
+
 /**
  * AI 호출 (사진 판정, 퀴즈 출제/채점, 종이 일과표 읽기, 앱 판단, 질문 답하기).
- * provider: "claude" (Anthropic) 또는 "gemini" (Google). 지시문과 출력 모양은 같다.
+ * provider: "claude" (Anthropic), "gemini" (Google), "openai". 지시문과 출력 모양은 같다.
  */
 class Ai(
     private val apiKey: String,
-    private val model: String,
+    val model: String,
     /** 테스트용. 비우면 실제 API */
     private val baseUrl: String = "",
     val provider: String = "claude",
     private val http: OkHttpClient = FirestoreRest.defaultHttp,
+    /** 어느 기능에 쓰는지 (사용량 기록용) */
+    val feature: String = "",
 ) {
     private val client: AnthropicClient by lazy {
         AnthropicOkHttpClient.builder()
@@ -62,7 +67,17 @@ class Ai(
             .build()
     }
     private val isGemini get() = provider == "gemini"
-    private val who get() = if (isGemini) "제미나이" else "Claude"
+    private val isOpenAi get() = provider == "openai"
+    private val who get() = when (provider) {
+        "gemini" -> "제미나이"
+        "openai" -> "OpenAI"
+        else -> "Claude"
+    }
+
+    private fun report(inTok: Long, outTok: Long) {
+        if (inTok <= 0 && outTok <= 0) return
+        runCatching { usageListener?.invoke(AiUsage(feature, provider, model, inTok, outTok)) }
+    }
 
     /** 사진 또는 글 한 조각 */
     sealed class Part {
@@ -90,7 +105,8 @@ class Ai(
         /** 붙여 넣은 키 정리 (공백·줄바꿈·따옴표·「x-goog-api-key:」 같은 앞부분). 제미나이 키는 AIza… 와 새 AQ.… 둘 다 */
         fun cleanKey(k: String): String {
             var v = k.replace(Regex("""[\s\u200b\ufeff]+"""), "")
-            v = v.replace(Regex("""^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)""", RegexOption.IGNORE_CASE), "")
+            v = v.replace(Regex("""^(authorization:)?bearer(?=sk-)""", RegexOption.IGNORE_CASE), "")
+            v = v.replace(Regex("""^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=|OPENAI_API_KEY=)""", RegexOption.IGNORE_CASE), "")
             return v.trim('"', '\'', '`')
         }
 
@@ -123,12 +139,46 @@ class Ai(
             }
         }
 
-        fun of(settings: Settings, secrets: Secrets, http: OkHttpClient = FirestoreRest.defaultHttp): Ai? =
-            if (settings.provider == "gemini") {
-                cleanKey(secrets.geminiApiKey).takeIf { it.isNotBlank() }?.let { Ai(it, settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }, provider = "gemini", http = http) }
-            } else {
-                cleanKey(secrets.claudeApiKey).takeIf { it.isNotBlank() }?.let { Ai(it, settings.model.ifBlank { "claude-opus-5-5" }, http = http) }
+        /** AI를 부를 때마다 쓴 토큰을 받아 본다 (앱이 Firestore 에 모아 둔다) */
+        @Volatile
+        var usageListener: ((AiUsage) -> Unit)? = null
+
+        /** 이 기능에 쓸 회사·모델. 기능별로 고른 회사의 키가 없으면 기본 AI */
+        fun resolve(settings: Settings, secrets: Secrets, feature: String?): AiRoute {
+            var r = settings.routeFor(feature)
+            if (cleanKey(secrets.keyFor(r.provider)).isBlank() && feature != null) {
+                val base = settings.routeFor(null)
+                if (cleanKey(secrets.keyFor(base.provider)).isNotBlank()) r = base
             }
+            return r
+        }
+
+        /** 설정에 맞는 AI. 키가 없으면 null */
+        fun of(settings: Settings, secrets: Secrets, feature: String? = null, http: OkHttpClient = FirestoreRest.defaultHttp): Ai? {
+            val r = resolve(settings, secrets, feature)
+            val key = cleanKey(secrets.keyFor(r.provider)).takeIf { it.isNotBlank() } ?: return null
+            return Ai(key, r.model, provider = r.provider, http = http, feature = feature.orEmpty())
+        }
+
+        fun hasKey(settings: Settings, secrets: Secrets, feature: String? = null): Boolean =
+            cleanKey(secrets.keyFor(resolve(settings, secrets, feature).provider)).isNotBlank()
+
+        /** OpenAI 가 알려 준 오류를 알아들을 수 있는 말로 */
+        fun explainOpenAi(code: Int, raw: String): String {
+            val e = runCatching { AppJson.parseToJsonElement(raw).jsonObject["error"]?.jsonObject }.getOrNull()
+            val msg = e?.get("message")?.jsonPrimitive?.content ?: ""
+            val c = (e?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: (e?.get("type") as? JsonPrimitive)?.content ?: ""
+            val tag = if (c.isBlank()) "" else " [$c]"
+            return when {
+                code == 401 -> "OpenAI가 이 키를 받지 않았어요$tag. 형한테 매니저 설정에서 키를 다시 넣어 달라고 해요"
+                code == 429 && Regex("insufficient_quota|billing|quota", RegexOption.IGNORE_CASE).containsMatchIn(c + msg) -> "OpenAI 계정에 남은 크레딧이 없어요$tag. 형한테 충전해 달라고 해요"
+                code == 429 -> "OpenAI에 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
+                code == 404 || c == "model_not_found" -> "OpenAI 모델을 찾을 수 없어요$tag"
+                code == 403 -> "이 OpenAI 키로는 쓸 수 없어요 (권한)$tag"
+                code >= 500 -> "OpenAI 서버 오류 ($code)"
+                else -> "OpenAI 오류 ($code)$tag ${msg.take(120)}"
+            }
+        }
 
         // ---- 출력 JSON 스키마 ----
         private fun str() = mapOf("type" to "string")
@@ -273,7 +323,11 @@ class Ai(
         effort: BetaOutputConfig.Effort = BetaOutputConfig.Effort.MEDIUM,
     ): T {
         if (apiKey.isBlank()) throw AiException("$who API 키가 설정되지 않았어요")
-        val text = if (isGemini) geminiText(system, parts, schema) else claudeText(system, parts, schema, effort)
+        val text = when {
+            isGemini -> geminiText(system, parts, schema)
+            isOpenAi -> openaiText(system, parts, schema, if (effort == BetaOutputConfig.Effort.LOW) "low" else "medium")
+            else -> claudeText(system, parts, schema, effort)
+        }
         return try {
             AppJson.decodeFromString<T>(text)
         } catch (e: Exception) {
@@ -298,6 +352,7 @@ class Ai(
         } catch (e: AnthropicIoException) {
             throw AiException("인터넷 연결을 확인해 주세요", e)
         }
+        runCatching { msg.usage().let { u -> report(u.inputTokens() + u.cacheReadInputTokens().orElse(0L) + u.cacheCreationInputTokens().orElse(0L), u.outputTokens()) } }
         if (msg.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw AiException("Claude가 이 요청을 처리하지 않았어요")
         return msg.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
     }
@@ -346,6 +401,11 @@ class Ai(
         }
         if (code !in 200..299) throw AiException(explainGemini(code, raw, model))
         val o = AppJson.parseToJsonElement(raw).jsonObject
+        runCatching {
+            val um = o["usageMetadata"]?.jsonObject
+            fun n(k: String) = um?.get(k)?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+            report(n("promptTokenCount"), n("candidatesTokenCount") + n("thoughtsTokenCount"))
+        }
         if (o["promptFeedback"]?.jsonObject?.get("blockReason") != null) throw AiException("제미나이가 이 요청을 처리하지 않았어요")
         val cand = (o["candidates"] as? JsonArray)?.firstOrNull()?.jsonObject ?: throw AiException("제미나이가 답을 주지 않았어요")
         val finish = cand["finishReason"]?.jsonPrimitive?.content ?: ""
@@ -355,6 +415,71 @@ class Ai(
             val po = el.jsonObject
             if (po["thought"]?.jsonPrimitive?.booleanOrNull == true) null else po["text"]?.jsonPrimitive?.content
         }.joinToString("")
+    }
+
+    /** OpenAI Responses API: 출력은 JSON 스키마(strict)로 고정. 추론 모델이 아니면 reasoning 을 빼고 다시 보낸다 */
+    private fun openaiText(system: String, parts: List<Part>, schema: Map<String, Any>, effort: String): String {
+        fun body(withReasoning: Boolean) = buildJsonObject {
+            put("model", model)
+            put("instructions", system)
+            putJsonArray("input") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        for (p in parts) addJsonObject {
+                            when (p) {
+                                is Part.Image -> { put("type", "input_image"); put("image_url", "data:image/jpeg;base64,${p.b64}") }
+                                is Part.Text -> { put("type", "input_text"); put("text", p.text) }
+                            }
+                        }
+                    }
+                }
+            }
+            putJsonObject("text") {
+                putJsonObject("format") {
+                    put("type", "json_schema")
+                    put("name", "result")
+                    put("schema", toJson(schema))
+                    put("strict", true)
+                }
+            }
+            if (withReasoning) putJsonObject("reasoning") { put("effort", effort) }
+            put("max_output_tokens", 16000)
+            put("store", false)
+        }.toString()
+        val base = baseUrl.ifBlank { "https://api.openai.com" }.trimEnd('/')
+        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        fun call(withReasoning: Boolean): Pair<Int, String> {
+            val req = Request.Builder().url("$base/v1/responses")
+                .header("Authorization", "Bearer ${cleanKey(apiKey)}")
+                .post(body(withReasoning).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            return try {
+                client.newCall(req).execute().use { res -> res.code to (res.body?.string() ?: "") }
+            } catch (e: IOException) {
+                throw AiException("인터넷 연결을 확인해 주세요", e)
+            }
+        }
+        var (code, raw) = call(true)
+        if (code == 400 && Regex("reasoning", RegexOption.IGNORE_CASE).containsMatchIn(raw)) {
+            val r = call(false)
+            code = r.first
+            raw = r.second
+        }
+        if (code !in 200..299) throw AiException(explainOpenAi(code, raw))
+        val o = AppJson.parseToJsonElement(raw).jsonObject
+        runCatching {
+            val u = o["usage"]?.jsonObject
+            report(u?.get("input_tokens")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L, u?.get("output_tokens")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L)
+        }
+        val content = ((o["output"] as? JsonArray) ?: JsonArray(emptyList()))
+            .map { it.jsonObject }
+            .filter { it["type"]?.jsonPrimitive?.content == "message" }
+            .flatMap { ((it["content"] as? JsonArray) ?: JsonArray(emptyList())).map { c -> c.jsonObject } }
+        val incomplete = (o["incomplete_details"] as? JsonObject)?.get("reason")?.jsonPrimitive?.content
+        if (content.any { it["type"]?.jsonPrimitive?.content == "refusal" } || incomplete == "content_filter") throw AiException("OpenAI가 이 요청을 처리하지 않았어요")
+        if (o["status"]?.jsonPrimitive?.content == "incomplete") throw AiException("OpenAI 답이 중간에 끊겼어요. 다시 해 주세요")
+        return content.filter { it["type"]?.jsonPrimitive?.content == "output_text" }.joinToString("") { it["text"]?.jsonPrimitive?.content ?: "" }
     }
 
     private fun image(b64: String) = BetaContentBlockParam.ofImage(

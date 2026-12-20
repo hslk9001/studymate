@@ -3,6 +3,7 @@ package com.studymate.student
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.studymate.core.AiFeatures
 import com.studymate.core.AppJson
 import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
@@ -95,12 +96,12 @@ object Qna {
             tags = listOf("question"),
         )
         Store.current.pairing?.let { p -> scope.launch { runCatching { Outbox.flush(p) } } }
-        if (st.settings.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st)) scope.launch { autoAnswer(q, b64) }
+        if (st.settings.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st, AiFeatures.QNA)) scope.launch { autoAnswer(q, b64) }
         q
     }
 
     private fun autoAnswer(q: Question, photoB64: String?) {
-        val ai = Remote.ai() ?: return
+        val ai = Remote.ai(AiFeatures.QNA) ?: return
         val text = try {
             ai.answerQuestion(q.text, q.subject, photoB64, Store.current.settings.qnaGuide, Store.current.settings.qnaGuides)
         } catch (e: Exception) {

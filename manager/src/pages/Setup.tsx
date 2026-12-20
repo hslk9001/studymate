@@ -14,6 +14,7 @@ import {
 import { randomId, sha256Hex } from '../util';
 import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
+import { cleanSecrets, keyFor } from '../ai';
 import type { FbConfig } from '../auth';
 
 type Toast = (m: string, k?: 'ok' | 'err') => void;
@@ -252,13 +253,13 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
     ntfyTopic: `studymate-${randomId(18).toLowerCase()}`,
     managerUrl: location.origin + location.pathname,
   }));
-  const [sec, setSec] = useState<Secrets>({ claudeApiKey: '', geminiApiKey: '' });
+  const [sec, setSec] = useState<Secrets>({ claudeApiKey: '', geminiApiKey: '', openaiApiKey: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   async function create() {
-    const key = g.provider === 'gemini' ? sec.geminiApiKey : sec.claudeApiKey;
-    if (!key?.trim() && !confirm('AI 키 없이 시작할까요? 사진 판정·일과표 읽기·퀴즈가 안 돼요. (나중에 설정에서 넣을 수 있어요)')) return;
+    const key = keyFor(g.provider, sec);
+    if (!key && !confirm('AI 키 없이 시작할까요? 사진 판정·일과표 읽기·퀴즈가 안 돼요. (나중에 설정에서 넣을 수 있어요)')) return;
     setBusy(true);
     setMsg('');
     try {
@@ -266,7 +267,7 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
       const hub = new Hub(h);
       try {
         await hub.db.writeJson('config/global', { ...g, managerName: g.managerName.trim() || '형' });
-        await hub.db.writeJson('config/secrets', { claudeApiKey: sec.claudeApiKey.trim(), geminiApiKey: (sec.geminiApiKey ?? '').trim() });
+        await hub.db.writeJson('config/secrets', cleanSecrets(sec));
         await hub.savePeople([]);
       } finally {
         await hub.close();
@@ -287,7 +288,7 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
         <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
       <h4>🤖 AI</h4>
-      <AiFields g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
+      <AiFields compact g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
       {msg && <div class="alert err">{msg}</div>}
       <div class="row">
         <button class="btn primary" disabled={busy} onClick={create}>

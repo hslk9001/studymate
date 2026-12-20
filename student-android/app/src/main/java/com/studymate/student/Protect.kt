@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.core.app.NotificationManagerCompat
+import com.studymate.core.AiFeatures
 import com.studymate.core.Engine
 import com.studymate.core.Protections
 import com.studymate.core.ScheduleItem
@@ -207,7 +208,7 @@ object Policy {
     /** 목록에 없는 앱이라 AI에게 물어봐야 하는지 */
     fun needsAiCheck(ctx: Context, st: LocalState, pkg: String): Boolean {
         val s = st.settings
-        if (!s.blockDistractions || !s.aiAppCheck || !Remote.hasAi(st)) return false
+        if (!s.blockDistractions || !s.aiAppCheck || !Remote.hasAi(st, AiFeatures.APPS)) return false
         if (pkg in st.aiApps || pkg in s.allowedApps || pkg in distractingList(st)) return false
         if (isAlwaysAllowed(ctx, pkg) || isSettings(pkg) || pkg in homePackages(ctx)) return false
         // 아이콘이 있는(직접 여는) 앱만. 시스템 창·위젯·알림 패널 같은 건 묻지 않는다

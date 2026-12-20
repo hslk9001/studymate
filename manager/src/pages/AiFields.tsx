@@ -1,43 +1,172 @@
 import { useState } from 'preact/hooks';
-import type { AiProvider, GlobalSettings, Secrets } from '../types';
-import { DEFAULT_GEMINI_MODEL } from '../types';
-import { cleanApiKey, geminiCheckUrl, listGeminiModels, testKey } from '../ai';
+import type { AiFeature, AiProvider, AiRoute, GlobalSettings, Secrets } from '../types';
+import { AI_FEATURES, AI_PROVIDERS, DEFAULT_GEMINI_MODEL, PROVIDER_LABEL } from '../types';
+import { cleanApiKey, defaultModelFor, geminiCheckUrl, keyFor, listGeminiModels, listOpenAiModels, routeFor, testKey } from '../ai';
+import { estimateLabel } from '../prices';
 
 export const CLAUDE_MODELS: [string, string][] = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (빠르고 저렴)'],
-  ['claude-haiku-5-5', 'Claude Haiku 5.5 (가장 저렴)'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (빠르고 꼼꼼함)'],
+  ['claude-haiku-5-5', 'Claude Haiku 5.5 (가장 저렴·빠름)'],
 ];
 
-const PROVIDERS: [AiProvider, string, string][] = [
-  ['claude', 'Claude', '사진 판정이 꼼꼼해요. 쓴 만큼 돈이 나가요 (Console에서 월 한도를 걸어 두세요).'],
-  ['gemini', '제미나이 (무료 가능)', 'Google AI Studio 키는 무료 한도 안에서 공짜예요. 무료 한도에서는 보낸 사진·글을 구글이 개선에 쓸 수 있어요.'],
+export const OPENAI_MODELS: [string, string][] = [
+  ['gpt-5.6-luna', 'GPT-5.6 Luna (가장 저렴·빠름)'],
+  ['gpt-5.6-terra', 'GPT-5.6 Terra (중간)'],
+  ['gpt-5.6-sol', 'GPT-5.6 Sol (가장 꼼꼼함)'],
 ];
 
-/** AI 회사·모델·키 입력. 처음 설정과 「설정 → AI」에서 같이 쓴다 */
+const KNOWN: Record<string, string> = Object.fromEntries([...CLAUDE_MODELS, ...OPENAI_MODELS]);
+/** 모델 id → 보기 좋은 이름 */
+export function modelLabel(m: string): string {
+  return (KNOWN[m] ?? m).replace(/ \(.*\)$/, '');
+}
+
+type ModelField = 'model' | 'geminiModel' | 'openaiModel';
+const INFO: Record<
+  AiProvider,
+  { icon: string; help: string; keyField: keyof Secrets; modelField: ModelField; placeholder: string; where: [string, string]; keyHint: string }
+> = {
+  claude: {
+    icon: '🟠',
+    help: '사진 판정이 꼼꼼해요. Haiku 5.5는 셋 중 가장 싸요.',
+    keyField: 'claudeApiKey',
+    modelField: 'model',
+    placeholder: 'sk-ant-…',
+    where: ['https://console.anthropic.com/settings/keys', 'console.anthropic.com'],
+    keyHint: 'API 키 → 키 만들기, sk-ant- 로 시작. Console의 「한도」에서 월 사용 한도를 걸어 두세요.',
+  },
+  gemini: {
+    icon: '🔵',
+    help: '무료 키로 쓸 수 있어요 (느리고 한도가 있어요). 무료 한도에서는 보낸 사진·글을 구글이 개선에 쓸 수 있어요.',
+    keyField: 'geminiApiKey',
+    modelField: 'geminiModel',
+    placeholder: 'AQ.… 또는 AIza…',
+    where: ['https://aistudio.google.com/apikey', 'aistudio.google.com/apikey'],
+    keyHint: '「API 키 만들기」, AQ. 또는 AIza 로 시작. 결제 정보 없는 프로젝트의 키가 안전해요.',
+  },
+  openai: {
+    icon: '🟢',
+    help: 'GPT 모델. 미리 충전한 크레딧만큼 써요 (충전 안 하면 안 돼요).',
+    keyField: 'openaiApiKey',
+    modelField: 'openaiModel',
+    placeholder: 'sk-proj-… 또는 sk-…',
+    where: ['https://platform.openai.com/api-keys', 'platform.openai.com/api-keys'],
+    keyHint: '「Create new secret key」, sk- 로 시작. Billing 에서 충전하고 「Usage limits」로 한도를 걸어 두세요.',
+  },
+};
+
+type G = Pick<GlobalSettings, 'provider' | 'model' | 'geminiModel' | 'openaiModel' | 'aiRoutes'>;
+
+/** AI 회사·키·모델·기능별 AI. 처음 설정(compact)과 「설정 → AI」에서 같이 쓴다 */
 export function AiFields({
   g,
   set,
   sec,
   setSec,
   toast,
+  compact,
 }: {
-  g: Pick<GlobalSettings, 'provider' | 'model' | 'geminiModel'>;
+  g: G;
   set: (p: Partial<GlobalSettings>) => void;
   sec: Secrets;
   setSec: (p: Partial<Secrets>) => void;
   toast: (m: string, k?: 'ok' | 'err') => void;
+  compact?: boolean;
 }) {
+  const [open, setOpen] = useState<AiProvider | null>(() => (keyFor(g.provider, sec) ? null : g.provider));
+  const [lists, setLists] = useState<Partial<Record<AiProvider, string[]>>>({});
+  const has = (p: AiProvider) => !!keyFor(p, sec);
+
+  return (
+    <div class="ai-fields">
+      <div class="ai-step">
+        <span class="step-no">1</span>
+        <div>
+          <b>AI 키 넣기</b>
+          <div class="muted small">하나만 있어도 돼요. 여러 회사 키를 넣으면 기능마다 다른 AI를 골라 쓸 수 있어요.</div>
+        </div>
+      </div>
+      <div class="key-list">
+        {AI_PROVIDERS.map((p) => (
+          <ProviderKey
+            key={p}
+            p={p}
+            g={g}
+            set={set}
+            sec={sec}
+            setSec={setSec}
+            toast={toast}
+            open={open === p}
+            toggle={() => setOpen(open === p ? null : p)}
+            list={lists[p] ?? []}
+            setList={(l) => setLists((x) => ({ ...x, [p]: l }))}
+          />
+        ))}
+      </div>
+
+      <div class="ai-step">
+        <span class="step-no">2</span>
+        <div>
+          <b>기본 AI 고르기</b>
+          <div class="muted small">기능별로 따로 고르지 않은 곳은 모두 이 AI가 해요.</div>
+        </div>
+      </div>
+      <div class="choice-grid three">
+        {AI_PROVIDERS.map((p) => (
+          <button key={p} type="button" class={`choice ${g.provider === p ? 'on' : ''}`} onClick={() => set({ provider: p })}>
+            <b>
+              {INFO[p].icon} {PROVIDER_LABEL[p]}
+            </b>
+            <span class="muted small">{modelLabel(defaultModelFor(p, g))}</span>
+            <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>
+          </button>
+        ))}
+      </div>
+      {!has(g.provider) && (
+        <div class="alert warn small">
+          기본 AI로 고른 {PROVIDER_LABEL[g.provider]}의 키가 없어요. 위에서 키를 넣거나, 키가 있는 회사를 골라 주세요.
+        </div>
+      )}
+
+      {!compact && <FeatureRoutes g={g} set={set} sec={sec} lists={lists} />}
+    </div>
+  );
+}
+
+function ProviderKey({
+  p,
+  g,
+  set,
+  sec,
+  setSec,
+  toast,
+  open,
+  toggle,
+  list,
+  setList,
+}: {
+  p: AiProvider;
+  g: G;
+  set: (x: Partial<GlobalSettings>) => void;
+  sec: Secrets;
+  setSec: (x: Partial<Secrets>) => void;
+  toast: (m: string, k?: 'ok' | 'err') => void;
+  open: boolean;
+  toggle: () => void;
+  list: string[];
+  setList: (l: string[]) => void;
+}) {
+  const info = INFO[p];
   const [busy, setBusy] = useState(false);
-  const [geminiList, setGeminiList] = useState<string[]>([]);
-  const isGemini = g.provider === 'gemini';
-  const key = isGemini ? sec.geminiApiKey ?? '' : sec.claudeApiKey;
+  const key = keyFor(p, sec);
+  const model = defaultModelFor(p, g);
 
   async function test() {
     setBusy(true);
     try {
-      const r = await testKey({ provider: g.provider, apiKey: key.trim(), model: isGemini ? g.geminiModel : g.model });
-      toast(`✅ ${r}`);
+      const r = await testKey({ provider: p, apiKey: key, model });
+      toast(`✅ ${PROVIDER_LABEL[p]}: ${r}`);
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -45,12 +174,12 @@ export function AiFields({
     }
   }
 
-  async function loadGemini() {
+  async function load() {
     setBusy(true);
     try {
-      const list = await listGeminiModels((sec.geminiApiKey ?? '').trim());
-      setGeminiList(list);
-      toast(list.length ? `모델 ${list.length}개를 찾았어요` : '쓸 수 있는 모델이 없어요', list.length ? 'ok' : 'err');
+      const l = p === 'gemini' ? await listGeminiModels(key) : await listOpenAiModels(key);
+      setList(l);
+      toast(l.length ? `모델 ${l.length}개를 찾았어요` : '쓸 수 있는 모델이 없어요', l.length ? 'ok' : 'err');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -58,98 +187,220 @@ export function AiFields({
     }
   }
 
-  return (
-    <div class="ai-fields">
-      <div class="choice-grid">
-        {PROVIDERS.map(([v, label, help]) => (
-          <button key={v} type="button" class={`choice ${g.provider === v ? 'on' : ''}`} onClick={() => set({ provider: v })}>
-            <b>{label}</b>
-            <span class="muted small">{help}</span>
-          </button>
-        ))}
-      </div>
+  const options: [string, string][] =
+    p === 'claude'
+      ? CLAUDE_MODELS
+      : p === 'openai'
+        ? [...OPENAI_MODELS, ...list.filter((m) => !KNOWN[m]).map((m): [string, string] => [m, m])]
+        : list.map((m): [string, string] => [m, m]);
 
-      {isGemini ? (
-        <>
+  return (
+    <div class={`key-card ${open ? 'open' : ''}`}>
+      <button type="button" class="key-head" onClick={toggle} aria-expanded={open}>
+        <span class="key-icon">{info.icon}</span>
+        <span class="grow">
+          <b>{PROVIDER_LABEL[p]}</b>
+          <span class="muted small"> · {modelLabel(model)}</span>
+        </span>
+        {g.provider === p && <span class="pill primary">기본</span>}
+        <span class={`pill ${key ? 'ok' : ''}`}>{key ? '✓ 키 있음' : '키 없음'}</span>
+        <span class="chev">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <div class="key-body">
+          <p class="muted small">{info.help}</p>
           <label>
-            제미나이 API 키{' '}
+            API 키{' '}
             <span class="muted small">
-              (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> → 「API 키 만들기」, AQ. 또는 AIza 로 시작)
+              (<a href={info.where[0]} target="_blank" rel="noreferrer">
+                {info.where[1]}
+              </a>{' '}
+              → {info.keyHint})
             </span>
             <input
               type="password"
               autoComplete="off"
-              placeholder="AQ.… 또는 AIza…"
-              value={sec.geminiApiKey ?? ''}
-              onInput={(e) => setSec({ geminiApiKey: cleanApiKey((e.target as HTMLInputElement).value) })}
+              placeholder={info.placeholder}
+              value={(sec[info.keyField] as string | undefined) ?? ''}
+              onInput={(e) => setSec({ [info.keyField]: cleanApiKey((e.target as HTMLInputElement).value) } as Partial<Secrets>)}
             />
           </label>
           <label>
-            모델
-            <div class="row">
-              {geminiList.length ? (
-                <select value={g.geminiModel} onChange={(e) => set({ geminiModel: (e.target as HTMLSelectElement).value })}>
-                  {!geminiList.includes(g.geminiModel) && <option value={g.geminiModel}>{g.geminiModel}</option>}
-                  {geminiList.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input value={g.geminiModel} placeholder={DEFAULT_GEMINI_MODEL} onInput={(e) => set({ geminiModel: (e.target as HTMLInputElement).value.trim() })} />
-              )}
-              <button type="button" class="btn ghost small" disabled={busy || !sec.geminiApiKey} onClick={loadGemini}>
+            기본 모델
+            <ModelInput
+              value={model}
+              options={options}
+              placeholder={p === 'gemini' ? DEFAULT_GEMINI_MODEL : ''}
+              onChange={(v) => set({ [info.modelField]: v } as Partial<GlobalSettings>)}
+            />
+            {p === 'gemini' && <span class="muted small">이름에 flash·lite 가 들어간 모델이 빠르고 무료 한도가 넉넉해요.</span>}
+          </label>
+          <div class="row wrap">
+            <button type="button" class="btn" disabled={busy || !key} onClick={test}>
+              {busy ? '확인 중…' : '연결 테스트'}
+            </button>
+            {p !== 'claude' && (
+              <button type="button" class="btn ghost" disabled={busy || !key} onClick={load}>
                 모델 목록
               </button>
-            </div>
-            <span class="muted small">이름에 flash 가 들어간 모델이 무료 한도가 넉넉해요. 모르면 그대로 두세요.</span>
-          </label>
-        </>
-      ) : (
-        <>
-          <label>
-            Claude API 키 <span class="muted small">(console.anthropic.com → API 키 → 키 만들기, sk-ant- 로 시작)</span>
-            <input
-              type="password"
-              autoComplete="off"
-              placeholder="sk-ant-..."
-              value={sec.claudeApiKey}
-              onInput={(e) => setSec({ claudeApiKey: cleanApiKey((e.target as HTMLInputElement).value) })}
-            />
-          </label>
-          <label>
-            모델
-            <select value={g.model} onChange={(e) => set({ model: (e.target as HTMLSelectElement).value })}>
-              {!CLAUDE_MODELS.some(([v]) => v === g.model) && <option value={g.model}>{g.model}</option>}
-              {CLAUDE_MODELS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
+            )}
+            {p === 'gemini' && key && (
+              <a class="btn ghost" href={geminiCheckUrl(key)} target="_blank" rel="noreferrer noopener">
+                🔎 구글 답 직접 보기
+              </a>
+            )}
+          </div>
+          {p === 'gemini' && key && (
+            <p class="muted small">
+              「연결 테스트」가 안 되면 「🔎 구글 답 직접 보기」를 눌러요. 새 창에 gemini 모델 이름들이 보이면 키는 정상이고, <b>error</b> 가 보이면 키가 틀린 거예요.
+            </p>
+          )}
+        </div>
       )}
-      <div class="row wrap">
-        <button type="button" class="btn" disabled={busy || !key.trim()} onClick={test}>
-          {busy ? '확인 중…' : '연결 테스트'}
-        </button>
-        {isGemini && key.trim() && (
-          <a class="btn ghost" href={geminiCheckUrl(key)} target="_blank" rel="noreferrer noopener">
-            🔎 구글 답 직접 보기
-          </a>
+    </div>
+  );
+}
+
+/** 모델 고르기: 알려진 목록에서 고르거나 직접 입력 */
+function ModelInput({ value, options, placeholder, onChange }: { value: string; options: [string, string][]; placeholder: string; onChange: (v: string) => void }) {
+  const [custom, setCustom] = useState(false);
+  if (!options.length || custom)
+    return (
+      <div class="row">
+        <input class="grow" value={value} placeholder={placeholder} onInput={(e) => onChange((e.target as HTMLInputElement).value.trim())} />
+        {options.length > 0 && (
+          <button type="button" class="btn ghost small" onClick={() => setCustom(false)}>
+            목록
+          </button>
         )}
       </div>
-      {isGemini && key.trim() && (
-        <p class="muted small">
-          「연결 테스트」가 안 되면 「🔎 구글 답 직접 보기」를 눌러요. 새 창에 gemini 모델 이름들이 보이면 키는 정상이고, <b>error</b> 가 보이면 키가 틀린 거예요 (message 와 reason 을 확인해요).
-        </p>
-      )}
+    );
+  return (
+    <select
+      value={value}
+      onChange={(e) => {
+        const v = (e.target as HTMLSelectElement).value;
+        if (v === '__custom__') setCustom(true);
+        else onChange(v);
+      }}
+    >
+      {!options.some(([v]) => v === value) && <option value={value}>{value}</option>}
+      {options.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+      <option value="__custom__">직접 입력…</option>
+    </select>
+  );
+}
+
+const enc = (r: AiRoute | undefined) => (r ? `${r.provider}:${r.model}` : '');
+
+/** 기능마다 다른 AI 고르기 */
+function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSettings>) => void; sec: Secrets; lists: Partial<Record<AiProvider, string[]>> }) {
+  const routes = g.aiRoutes ?? {};
+  const has = (p: AiProvider) => !!keyFor(p, sec);
+  const modelsOf = (p: AiProvider): string[] => {
+    const base = p === 'claude' ? CLAUDE_MODELS.map(([m]) => m) : p === 'openai' ? OPENAI_MODELS.map(([m]) => m) : [];
+    return [...new Set([...base, ...(lists[p] ?? [])])];
+  };
+  const setRoute = (f: AiFeature, v: string) => {
+    const next = { ...routes };
+    if (!v) delete next[f];
+    else {
+      const i = v.indexOf(':');
+      next[f] = { provider: v.slice(0, i) as AiProvider, model: v.slice(i + 1) };
+    }
+    set({ aiRoutes: next });
+  };
+
+  /** 가성비 추천: 사진 판정만 꼼꼼한 모델, 나머지는 가장 싼 모델 */
+  function recommend() {
+    if (has('claude'))
+      set({
+        aiRoutes: {
+          photo: { provider: 'claude', model: 'claude-sonnet-5-5' },
+          schedule: { provider: 'claude', model: 'claude-haiku-5-5' },
+          quiz: { provider: 'claude', model: 'claude-haiku-5-5' },
+          qna: { provider: 'claude', model: 'claude-haiku-5-5' },
+          apps: { provider: 'claude', model: 'claude-haiku-5-5' },
+        },
+      });
+    else if (has('openai'))
+      set({
+        aiRoutes: {
+          photo: { provider: 'openai', model: 'gpt-5.6-terra' },
+          schedule: { provider: 'openai', model: 'gpt-5.6-luna' },
+          quiz: { provider: 'openai', model: 'gpt-5.6-luna' },
+          qna: { provider: 'openai', model: 'gpt-5.6-luna' },
+          apps: { provider: 'openai', model: 'gpt-5.6-luna' },
+        },
+      });
+    else set({ aiRoutes: {} });
+  }
+
+  return (
+    <>
+      <div class="ai-step">
+        <span class="step-no">3</span>
+        <div>
+          <b>기능마다 AI 고르기 (선택)</b>
+          <div class="muted small">「기본 AI」로 두면 2번에서 고른 AI가 해요. 고른 회사의 키가 없으면 기본 AI로 해요.</div>
+        </div>
+      </div>
+      <div class="route-list">
+        {AI_FEATURES.map((f) => {
+          const r = routes[f.id];
+          const eff = routeFor(g, f.id);
+          const cur = enc(r);
+          return (
+            <div key={f.id} class="route-row">
+              <div class="route-name">
+                <b>{f.label}</b>
+                <span class="muted small">{f.help}</span>
+              </div>
+              <div class="route-pick">
+                <select value={cur} onChange={(e) => setRoute(f.id, (e.target as HTMLSelectElement).value)}>
+                  <option value="">
+                    기본 AI ({PROVIDER_LABEL[g.provider]} · {modelLabel(defaultModelFor(g.provider, g))})
+                  </option>
+                  {AI_PROVIDERS.map((p) => {
+                    const ms = modelsOf(p);
+                    const extra = r && r.provider === p && r.model && !ms.includes(r.model) ? [r.model] : [];
+                    return (
+                      <optgroup key={p} label={`${PROVIDER_LABEL[p]}${has(p) ? '' : ' (키 없음)'}`}>
+                        <option value={`${p}:`}>
+                          {PROVIDER_LABEL[p]} 기본 모델 ({modelLabel(defaultModelFor(p, g))})
+                        </option>
+                        {[...ms, ...extra].map((m) => (
+                          <option key={m} value={`${p}:${m}`}>
+                            {KNOWN[m] ?? m}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+                <span class="muted small">{estimateLabel(f.id, eff.provider, eff.model)}</span>
+              </div>
+              {r && !has(r.provider) && <div class="alert warn small">{PROVIDER_LABEL[r.provider]} 키가 없어서 지금은 기본 AI로 해요.</div>}
+            </div>
+          );
+        })}
+      </div>
+      <div class="row wrap">
+        <button type="button" class="btn ghost" onClick={recommend} disabled={!has('claude') && !has('openai')}>
+          💡 가성비 추천으로 채우기
+        </button>
+        <button type="button" class="btn ghost" onClick={() => set({ aiRoutes: {} })} disabled={!Object.keys(routes).length}>
+          모두 기본 AI로
+        </button>
+      </div>
       <p class="muted small">
-        키는 형 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 없게 Claude는 Console의 「한도」에서 월 사용 한도를,
-        제미나이는 무료 키(결제 정보 없는 프로젝트)를 쓰세요.
+        가성비 추천: 사진 판정만 꼼꼼한 모델(Claude Sonnet 5.5 또는 GPT-5.6 Terra), 나머지는 가장 싼 모델(Claude Haiku 5.5 또는 GPT-5.6 Luna). 값은 1달러 = 1,450원, 공개
+        가격으로 어림한 거예요.
       </p>
-    </div>
+    </>
   );
 }

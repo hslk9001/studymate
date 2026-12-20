@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studymate.core.AiFeatures
 import com.studymate.core.Question
 import com.studymate.core.qnaAutoNow
 import com.studymate.student.Clock
@@ -93,7 +94,7 @@ fun QnaScreen(st: LocalState, nav: Nav) {
 
             if (!writing) {
                 BigButton("✏️ 새 질문 쓰기", { writing = true; sent = false })
-                if (sent) Alert("보냈어요! ${s.managerName}이(가) 답하면 알림이 와요." + if (s.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st)) " AI가 먼저 답해 줄 수도 있어요." else "", fg = C.Ok, bg = C.OkSoft)
+                if (sent) Alert("보냈어요! ${s.managerName}이(가) 답하면 알림이 와요." + if (s.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st, AiFeatures.QNA)) " AI가 먼저 답해 줄 수도 있어요." else "", fg = C.Ok, bg = C.OkSoft)
             } else {
                 Section(title = "새 질문") {
                     Text("과목", fontSize = 15.sp, color = C.Muted)

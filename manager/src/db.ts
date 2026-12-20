@@ -34,6 +34,7 @@ import {
   type Settings,
   type Submission,
   type SubmissionData,
+  type UsageDoc,
   type SubmissionStatus,
   type Review,
   defaultSettings,
@@ -338,6 +339,18 @@ export class Db {
       (snap) => cb(snap.exists() ? safeJson<T>(snap.get('data'), fallback) : fallback, snap.exists()),
       (e) => onErr?.(e),
     );
+  }
+
+  // ---- AI 사용량 ----
+  async addUsage(u: Omit<UsageDoc, 'deviceId' | 'source'>, deviceId: string, source: UsageDoc['source']) {
+    const at = u.at || Date.now();
+    const d: UsageDoc = { ...u, at, deviceId, source };
+    await setDoc(this.ref(`aiUsage/${randomId(20)}`), { month: dateKey(new Date(at)).slice(0, 7), at, data: JSON.stringify(d) });
+  }
+  /** 한 달(YYYY-MM) 사용량 */
+  async readUsage(month: string): Promise<UsageDoc[]> {
+    const snap = await getDocs(query(collection(this.fs, `${this.base()}/aiUsage`), where('month', '==', month)));
+    return snap.docs.map((d) => safeJson<UsageDoc | null>(d.get('data'), null)).filter((x): x is UsageDoc => !!x);
   }
 
   // ---- 설정 ----

@@ -134,6 +134,7 @@ type Guard struct {
 
 	// AI 판단 (키는 메모리에만 둔다. 화면 쪽 API로는 절대 내보내지 않는다)
 	apiKey      string
+	aiRoute     model.AiRoute // 프로그램·사이트 판단에 쓸 회사·모델 (기능별 AI 설정을 따른다)
 	aiClient    *ai.Client
 	aiClientKey string
 	AIBaseURL   string     // 테스트용
@@ -352,15 +353,11 @@ func (g *Guard) fetch(ctx context.Context) {
 			var sec model.Secrets
 			if found, err := fs.GetJSON(ctx, "config/secrets", &sec); err == nil {
 				g.mu.Lock()
-				if found {
-					if g.st.Settings.Provider == "gemini" {
-						g.apiKey = strings.TrimSpace(sec.GeminiAPIKey)
-					} else {
-						g.apiKey = strings.TrimSpace(sec.ClaudeAPIKey)
-					}
-				} else {
-					g.apiKey = ""
+				if !found {
+					sec = model.Secrets{}
 				}
+				g.aiRoute = model.ResolveAI(g.st.Settings, sec, model.FeatureApps)
+				g.apiKey = strings.TrimSpace(sec.KeyFor(g.aiRoute.Provider))
 				g.mu.Unlock()
 			}
 		}
@@ -1095,6 +1092,19 @@ func (g *Guard) eventLocked(typ, text string, data map[string]any) {
 	g.st.Outbox = append(g.st.Outbox, outOp{
 		Kind: "fs", Path: "events/" + randomID(20),
 		Strings: map[string]string{"date": policy.DateKey(now), "type": typ, "text": text, "data": string(b), "deviceId": g.cfg.DeviceID},
+		Ints:    map[string]int64{"at": now.UnixMilli()},
+		At:      now.UnixMilli(),
+	})
+	g.trimOutbox()
+}
+
+// usageLocked: AI 사용량 한 건 (형이 매니저에서 이번 달 비용을 본다)
+func (g *Guard) usageLocked(u ai.Usage) {
+	now := g.now()
+	b, _ := json.Marshal(model.UsageDoc{Feature: model.FeatureApps, Provider: u.Provider, Model: u.Model, InTok: u.In, OutTok: u.Out, At: now.UnixMilli(), DeviceID: g.cfg.DeviceID, Source: "pc"})
+	g.st.Outbox = append(g.st.Outbox, outOp{
+		Kind: "fs", Path: "aiUsage/" + randomID(20),
+		Strings: map[string]string{"month": policy.DateKey(now)[:7], "data": string(b)},
 		Ints:    map[string]int64{"at": now.UnixMilli()},
 		At:      now.UnixMilli(),
 	})

@@ -1,13 +1,39 @@
-/* 학생 웹앱 (아이폰·아이패드) */
+/* 학생 웹앱 (아이폰·아이패드): 매니저와 같은 디자인, 색만 초록 계열 */
+.student {
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-soft: #e6f7f0;
+  --primary-ring: rgba(5, 150, 105, 0.22);
+}
+@media (prefers-color-scheme: dark) {
+  .student {
+    --primary: #34d399;
+    --primary-hover: #6ee7b7;
+    --primary-soft: rgba(52, 211, 153, 0.14);
+    --primary-ring: rgba(52, 211, 153, 0.3);
+  }
+}
+.student .brand .logo {
+  background: linear-gradient(135deg, #10b981, #0ea5e9);
+}
+.student .progress > span,
+.student .bar-fill {
+  background: linear-gradient(90deg, #10b981, #0ea5e9);
+}
 .student .content {
   max-width: 720px;
 }
+.student .tabbar {
+  width: min(440px, calc(100% - 20px));
+}
 .now-card {
-  background: var(--primary-soft);
+  background: linear-gradient(160deg, var(--primary-soft), var(--surface) 70%);
+  border-color: color-mix(in srgb, var(--primary) 25%, var(--line));
 }
 .now-card h2 {
   margin: 6px 0 2px;
   font-size: 1.6rem;
+  letter-spacing: -0.03em;
 }
 .now-card .btn.big {
   margin-top: 12px;
@@ -15,7 +41,7 @@
 }
 .tl-row.now {
   background: var(--primary-soft);
-  border-radius: 10px;
+  border-radius: 13px;
 }
 .photo-preview {
   display: block;
@@ -37,8 +63,8 @@
   width: 100%;
 }
 .answer {
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 11px 14px;
+  border-radius: 16px 16px 16px 4px;
   margin-top: 8px;
   background: var(--ok-soft);
 }
@@ -53,10 +79,6 @@
 }
 .q-card.bad {
   border-left: 4px solid var(--bad);
-}
-.choice.on {
-  border-color: var(--primary);
-  background: var(--primary-soft);
 }
 p.center,
 div.center {
@@ -80,9 +102,7 @@ div.center {
   width: auto;
   margin: 0;
 }
-.toasts {
-  bottom: calc(90px + env(safe-area-inset-bottom));
-}
+
 /* 내 일정 */
 .plan-title {
   margin: 10px 0 0;
@@ -93,6 +113,7 @@ div.center {
 }
 .plan-day.today {
   background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
 }
 .plan-mini {
   display: flex;
@@ -119,10 +140,6 @@ div.center {
 }
 .bad-text {
   color: var(--bad);
-}
-.btn.disabled {
-  opacity: 0.5;
-  pointer-events: none;
 }
 /* 아이폰: 일정 창이 화면 밖으로 삐져나오거나 저장 버튼이 사파리 아래 막대에 가려지지 않게 */
 .student .modal-bg,
@@ -166,7 +183,7 @@ div.center {
   display: inline-block;
 }
 .plan-actions {
-  background: #fff;
+  background: var(--surface);
   padding: 12px 0 4px;
   margin-top: 8px;
   border-top: 1px solid var(--line);

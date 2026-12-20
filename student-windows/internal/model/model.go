@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 type ScheduleItem struct {
@@ -43,31 +44,112 @@ type Schedule struct {
 }
 
 type Settings struct {
-	StudentName              string   `json:"studentName"`
-	ManagerName              string   `json:"managerName"`
-	RemindBeforeEndMin       int      `json:"remindBeforeEndMin"`
-	DistractionLockThreshold int      `json:"distractionLockThreshold"`
-	PinSalt                  string   `json:"pinSalt"`
-	PinHash                  string   `json:"pinHash"`
-	PinUnlockMinutes         int      `json:"pinUnlockMinutes"`
-	NtfyServer               string   `json:"ntfyServer"`
-	NtfyTopic                string   `json:"ntfyTopic"`
-	ManagerURL               string   `json:"managerUrl"`
-	PcBlockDuringStudy       bool     `json:"pcBlockDuringStudy"`
-	PcBlockedApps            []string `json:"pcBlockedApps"`
-	PcDistractingKeywords    []string `json:"pcDistractingKeywords"`
-	PcFollowTablet           bool     `json:"pcFollowTablet"`
-	PcAllowedApps            []string `json:"pcAllowedApps"`
-	PcAllowedKeywords        []string `json:"pcAllowedKeywords"`
-	AiAppCheck               bool     `json:"aiAppCheck"`
-	Model                    string   `json:"model"`
-	Provider                 string   `json:"provider"` // claude | gemini
-	GeminiModel              string   `json:"geminiModel"`
+	StudentName              string             `json:"studentName"`
+	ManagerName              string             `json:"managerName"`
+	RemindBeforeEndMin       int                `json:"remindBeforeEndMin"`
+	DistractionLockThreshold int                `json:"distractionLockThreshold"`
+	PinSalt                  string             `json:"pinSalt"`
+	PinHash                  string             `json:"pinHash"`
+	PinUnlockMinutes         int                `json:"pinUnlockMinutes"`
+	NtfyServer               string             `json:"ntfyServer"`
+	NtfyTopic                string             `json:"ntfyTopic"`
+	ManagerURL               string             `json:"managerUrl"`
+	PcBlockDuringStudy       bool               `json:"pcBlockDuringStudy"`
+	PcBlockedApps            []string           `json:"pcBlockedApps"`
+	PcDistractingKeywords    []string           `json:"pcDistractingKeywords"`
+	PcFollowTablet           bool               `json:"pcFollowTablet"`
+	PcAllowedApps            []string           `json:"pcAllowedApps"`
+	PcAllowedKeywords        []string           `json:"pcAllowedKeywords"`
+	AiAppCheck               bool               `json:"aiAppCheck"`
+	Model                    string             `json:"model"`
+	Provider                 string             `json:"provider"` // claude | gemini | openai
+	GeminiModel              string             `json:"geminiModel"`
+	OpenaiModel              string             `json:"openaiModel"`
+	AiRoutes                 map[string]AiRoute `json:"aiRoutes"` // 기능별로 고른 AI (키: photo, schedule, quiz, qna, apps)
 }
 
 type Secrets struct {
 	ClaudeAPIKey string `json:"claudeApiKey"`
 	GeminiAPIKey string `json:"geminiApiKey"`
+	OpenaiAPIKey string `json:"openaiApiKey"`
+}
+
+// KeyFor: 그 회사의 키
+func (s Secrets) KeyFor(provider string) string {
+	switch provider {
+	case "gemini":
+		return s.GeminiAPIKey
+	case "openai":
+		return s.OpenaiAPIKey
+	}
+	return s.ClaudeAPIKey
+}
+
+// AiRoute: 기능별 AI (매니저 types.ts 의 AiRoute). Model 이 비면 그 회사의 기본 모델
+type AiRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// PC가 AI를 쓰는 기능 (프로그램·사이트 판단)
+const FeatureApps = "apps"
+
+func validProvider(p string) bool { return p == "claude" || p == "gemini" || p == "openai" }
+
+// DefaultModelFor: 그 회사의 기본 모델
+func (s Settings) DefaultModelFor(p string) string {
+	var m string
+	switch p {
+	case "gemini":
+		m, p = strings.TrimSpace(s.GeminiModel), DefaultGeminiModel
+	case "openai":
+		m, p = strings.TrimSpace(s.OpenaiModel), DefaultOpenaiModel
+	default:
+		m, p = strings.TrimSpace(s.Model), DefaultClaudeModel
+	}
+	if m == "" {
+		return p
+	}
+	return m
+}
+
+// RouteFor: 이 기능에 쓸 회사·모델 (키는 보지 않는다)
+func (s Settings) RouteFor(feature string) AiRoute {
+	if r, ok := s.AiRoutes[feature]; ok && feature != "" && validProvider(r.Provider) {
+		m := strings.TrimSpace(r.Model)
+		if m == "" {
+			m = s.DefaultModelFor(r.Provider)
+		}
+		return AiRoute{Provider: r.Provider, Model: m}
+	}
+	p := s.Provider
+	if !validProvider(p) {
+		p = "claude"
+	}
+	return AiRoute{Provider: p, Model: s.DefaultModelFor(p)}
+}
+
+// ResolveAI: 기능별로 고른 회사의 키가 없으면 기본 AI 로 한다
+func ResolveAI(s Settings, sec Secrets, feature string) AiRoute {
+	r := s.RouteFor(feature)
+	if strings.TrimSpace(sec.KeyFor(r.Provider)) == "" && feature != "" {
+		if b := s.RouteFor(""); strings.TrimSpace(sec.KeyFor(b.Provider)) != "" {
+			return b
+		}
+	}
+	return r
+}
+
+// UsageDoc: families/{id}/aiUsage/{id} 의 data. AI를 한 번 부를 때 쓴 토큰 (types.ts 의 UsageDoc)
+type UsageDoc struct {
+	Feature  string `json:"feature"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	InTok    int64  `json:"inTok"`
+	OutTok   int64  `json:"outTok"`
+	At       int64  `json:"at"`
+	DeviceID string `json:"deviceId"`
+	Source   string `json:"source"`
 }
 
 // 기기 관리 강도 (매니저 types.ts 의 DeviceMode)
@@ -97,6 +179,8 @@ func ModeLabel(m string) string {
 }
 
 const DefaultGeminiModel = "gemini-3.8-flash"
+const DefaultOpenaiModel = "gpt-5.6-luna"
+const DefaultClaudeModel = "claude-opus-5-5"
 
 // AiAppVerdict: 목록에 없던 프로그램/사이트를 AI가 판단한 결과 (types.ts 와 같은 모양)
 type AiAppVerdict struct {

@@ -135,12 +135,17 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 	g.aiInFlight[key] = true
 	classify := g.Classifier
 	if classify == nil {
-		mdl := s.Model
-		if s.Provider == "gemini" {
-			mdl = s.GeminiModel
+		r := g.aiRoute
+		if r.Provider == "" {
+			r = s.RouteFor(model.FeatureApps)
 		}
-		if ck := s.Provider + "|" + mdl + "|" + g.apiKey; g.aiClient == nil || g.aiClientKey != ck {
-			g.aiClient = ai.NewFor(s.Provider, g.apiKey, mdl, g.AIBaseURL)
+		if ck := r.Provider + "|" + r.Model + "|" + g.apiKey; g.aiClient == nil || g.aiClientKey != ck {
+			g.aiClient = ai.NewFor(r.Provider, g.apiKey, r.Model, g.AIBaseURL)
+			g.aiClient.OnUsage = func(u ai.Usage) {
+				g.mu.Lock()
+				g.usageLocked(u)
+				g.mu.Unlock()
+			}
 			g.aiClientKey = ck
 		}
 		c := g.aiClient

@@ -18,6 +18,8 @@ import {
 import { agoLabel, clampInt, randomId, sha256Hex } from '../util';
 import { QrImage } from '../components';
 import { AiFields } from './AiFields';
+import { AiUsageCard } from './AiUsage';
+import { cleanSecrets } from '../ai';
 import { ModeSelect, modeOf } from './Devices';
 
 /** GitHub Pages 주소(owner.github.io/repo/)에서 최신 릴리스 파일 주소를 만든다. */
@@ -584,7 +586,7 @@ function AiSection() {
     try {
       await hub.saveGlobal(
         { ...d.g, managerName: d.g.managerName.trim() || '형' },
-        { claudeApiKey: d.sec.claudeApiKey.trim(), geminiApiKey: (d.sec.geminiApiKey ?? '').trim() },
+        cleanSecrets(d.sec),
       );
       d.reset();
       toast(`저장했어요. ${people.length}명 모두에게 반영돼요.`);
@@ -600,14 +602,11 @@ function AiSection() {
       <section class="card">
         <h3>🤖 AI 회사 · 모델 · 키</h3>
         <AiFields g={d.g} set={d.setG} sec={d.sec} setSec={d.setSec} toast={toast} />
-        <details class="small">
-          <summary>대략 비용 (한 번에)</summary>
-          <ul>
-            <li>사진 판정: Opus 약 40~100원, Sonnet 그 절반쯤, Haiku 몇 원 · 제미나이 무료 한도 안이면 0원</li>
-            <li>일과표 사진 읽기·퀴즈 만들기도 비슷해요. 앱 판단은 앱마다 한 번만 물어봐요.</li>
-          </ul>
-        </details>
+        <p class="muted small">
+          키는 형 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 크지 않게 각 회사 사이트에서 월 사용 한도를 걸어 두세요.
+        </p>
       </section>
+      <AiUsageCard />
       <section class="card">
         <h3>👤 이름</h3>
         <label>
@@ -800,7 +799,7 @@ function SecuritySection() {
 function GlobalPeek() {
   const { settings, global } = useApp();
   const mine = pickGlobal(settings);
-  const differs = (Object.keys(global) as (keyof GlobalSettings)[]).some((k) => mine[k] !== global[k]);
+  const differs = (Object.keys(global) as (keyof GlobalSettings)[]).some((k) => JSON.stringify(mine[k] ?? null) !== JSON.stringify(global[k] ?? null));
   if (!differs) return null;
   return <p class="muted small">공통 설정이 아직 이 사람에게 다 복사되지 않았어요. 「🤖 AI」에서 한 번 저장하면 맞춰져요.</p>;
 }

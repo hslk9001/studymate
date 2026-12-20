@@ -31,6 +31,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { People } from './pages/People';
 import { Qna } from './pages/Qna';
 import { dateKey } from './util';
+import { setAiUsageListener } from './ai';
 
 interface ToastMsg {
   id: number;
@@ -254,6 +255,12 @@ function PersonView(p: {
       u5();
     };
   }, [db, hub, person.id, toast]);
+
+  // 형이 이 사람 일로 AI를 부르면 (일과표 읽기, 퀴즈 만들기, 답변 초안) 이 사람 공간에 사용량을 남긴다
+  useEffect(() => {
+    setAiUsageListener((u) => void db.addUsage(u, 'manager', 'manager').catch(() => {}));
+    return () => setAiUsageListener(null);
+  }, [db]);
 
   // "n분 전" 같은 표시가 갱신되도록
   useEffect(() => {

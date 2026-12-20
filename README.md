@@ -13,7 +13,7 @@
  형 아이패드 (웹앱) ──────┐                       ┌── 형 아이패드 ntfy 앱 (푸시 알림 + 사진)
  학생 태블릿 (앱) ────────┤                       │
  학생 윈도우 PC ──────────┼── Firebase Firestore ─┤
- 학생 아이폰·아이패드(웹) ─┘   (무료 요금제)        └── AI: Claude 또는 제미나이 (사진 판정·퀴즈·일과표 읽기·오락 앱 판단·질문 답)
+ 학생 아이폰·아이패드(웹) ─┘   (무료 요금제)        └── AI: Claude · 제미나이 · OpenAI 중 고르기 (사진 판정·퀴즈·일과표 읽기·오락 앱 판단·질문 답)
 ```
 
 ## 무엇을 하나요
@@ -55,7 +55,8 @@
 7. **기기별로 보고 따로 잠그기**: 매니저 「오늘」 탭에 태블릿 📱 과 PC 💻 가 따로 보여요. 기기마다 **지금 뭘 하는지**(태블릿은 맨 앞 앱, PC는 프로그램·창 제목과 오늘 많이 쓴 프로그램), 배터리, 보호 기능 상태가 나오고, **「이 기기만 잠그기」** 또는 **「모든 기기 잠그기」** 를 할 수 있어요.
 8. **질문함 (과외용)**: 학생이 앱의 **❓ 질문하기** 에서 글이나 문제 사진으로 물어보면 형 아이패드로 알림이 오고, 매니저 **❓ 질문** 탭에서 답해요. **🤖 AI 초안** 을 누르면 AI가 풀이를 먼저 써 주고, 고쳐서 보내면 돼요. 질문 탭 위의 「🤖 질문이 오면 AI가 먼저 바로 답하기」를 켜면 학생이 바로 AI 답을 받고, 형은 나중에 덧붙여요. **밤 22시~아침 8시(한국 시간)에는 이 스위치를 꺼 둬도 기본으로 AI가 먼저 바로 답해요** (설정의 「🌙 밤에는 AI가 먼저 바로 답하기」에서 끄거나 시간을 바꿀 수 있어요).
    - **답변 가이드**: 매니저 **설정 → 🧑‍🏫 질문 답변 가이드** 에 공통 지침과 과목별(국어·수학·영어·탐구·한국사·기타) 지침을 적으면, AI가 답할 때 그대로 따라요. 예) 「수학은 답부터 말하지 말고 풀이를 단계별로」, 「영어는 문장 구조부터」. 사람마다 따로 적고, 저장하면 학생 기기에도 적용돼요.
-9. **AI 고르기**: Claude 또는 **제미나이(무료 한도 있음)** 를 골라요. 사진 판정·퀴즈·일과표 읽기·오락 판단·질문 답 모두 고른 AI로 해요.
+9. **AI 고르기**: **Claude · 제미나이(무료 한도 있음) · OpenAI(GPT)** 중 기본 AI를 골라요. 키를 여러 개 넣으면 **기능마다 다른 AI·모델**을 고를 수 있어요 (예: 사진 판정은 꼼꼼한 모델, 질문 답·오락 판단은 가장 싼 모델). 설정 → 🤖 AI 의 **💡 가성비 추천으로 채우기** 를 누르면 알아서 채워져요. 고른 회사의 키가 없으면 기본 AI로 해요.
+   - **AI 사용량·비용**: 설정 → 🤖 AI 아래 「📊 AI 사용량 · 비용」에 이번 달 몇 번 썼고 대략 얼마인지(원) 기능별·모델별·사람별로 보여요. 태블릿·PC·학생 웹이 AI를 쓸 때마다 기록해요.
 10. **자동 업데이트**: 새 버전이 나오면 태블릿 앱은 알아서 받아서 설치 창을 띄우고(「이 출처 허용」 한 번만 켜 두면 됨), PC 지킴이는 스스로 바꿔 끼우고, 웹앱(매니저·학생)은 다시 열 때 새로고침돼요.
 11. **윈도우 PC 지킴이**: 동생 PC에 설치하면
    - 일정 시작·끝날 때 오른쪽 아래에 안내가 떠요.
@@ -104,7 +105,7 @@
    (기본은 로그인 없이 써요. 대신 28자리 무작위 「공간 ID」를 아는 기기만 데이터를 볼 수 있어요. 공간 ID는 연결 QR/코드 안에 들어 있으니 비밀번호처럼 다뤄 주세요.)
 4. 톱니바퀴 **프로젝트 설정 → 일반 → 내 앱 → 웹(`</>`)** → 앱 닉네임 아무거나 → 등록 → 나오는 `const firebaseConfig = { ... };` 부분을 **통째로 복사**.
 
-### 2. AI 키 (Claude 또는 제미나이, 둘 중 하나면 돼요)
+### 2. AI 키 (Claude · 제미나이 · OpenAI, 하나만 있어도 돼요)
 
 사진 판정, 퀴즈 출제·채점, 종이 일과표 읽기, 오락 앱 판단, 질문 답에 써요. 매니저 **설정 → 🤖 AI** 에서 고르고 키를 넣어요.
 
@@ -118,7 +119,14 @@
 2. 결제 정보를 넣지 않으면 **무료 한도 안에서만** 돌아가요(넘으면 그날은 AI가 잠깐 쉬고, 사진은 형 확인으로 넘어가요). 단, 무료 등급은 구글이 보낸 내용을 서비스 개선에 쓸 수 있어요. 학생 사진이 신경 쓰이면 Claude를 쓰거나 유료 등급으로 바꾸세요.
 3. 모델은 **모델 목록** 버튼으로 내 키에서 쓸 수 있는 것 중에 골라요.
 
-**비용 예상 (Claude)**: 사진 판정 한 번에 Opus 약 40~100원, Sonnet 그 절반쯤, Haiku 몇 원. 하루 사진 8장 + 퀴즈 2번이면 Opus로 하루 1,000원 안팎이에요. 제미나이는 무료 한도 안이면 0원이에요. **연결 테스트** 버튼으로 키가 되는지 바로 확인할 수 있어요.
+**OpenAI (GPT)**
+1. <https://platform.openai.com/api-keys> 가입 → **Create new secret key** → `sk-` 로 시작하는 키 복사
+2. **Billing** 에서 크레딧을 먼저 충전해야 돼요 (충전 안 하면 「크레딧이 없어요」가 떠요). **Usage limits** 에서 월 한도를 걸어 두세요.
+3. 기본 모델은 가장 싼 **GPT-5.6 Luna** 예요. **모델 목록** 버튼으로 내 키에서 쓸 수 있는 모델을 확인해요 (Terra·Sol 은 더 비싸고 꼼꼼해요).
+
+**기능마다 AI 고르기**: 설정 → 🤖 AI 의 ③ 에서 사진 판정·일과표 읽기·복습 퀴즈·질문 답·앱 판단마다 따로 골라요. 옆에 한 번에 대략 얼마인지 나와요. 비워 두면 ② 에서 고른 기본 AI가 해요.
+
+**비용 예상 (Claude)**: 사진 판정 한 번에 Opus 약 40~100원, Sonnet 그 절반쯤, Haiku 몇 원. 하루 사진 8장 + 퀴즈 2번이면 Opus로 하루 1,000원 안팎이에요. 제미나이는 무료 한도 안이면 0원이에요. 가장 싼 조합은 **Claude Haiku 5.5** 또는 **GPT-5.6 Luna** (한 번에 1~3원)예요. **연결 테스트** 버튼으로 키가 되는지 바로 확인할 수 있어요.
 
 ### 3. 아이패드에 매니저 앱 설치
 
@@ -286,10 +294,10 @@ PC가 있으면 같이 깔아 두세요. 태블릿만 막으면 PC로 넘어가�
 manager/          아이패드 웹앱 (Preact + Vite + TypeScript, PWA)
   student/        학생 웹앱 입구 (아이폰·아이패드, src/student/). 같은 빌드로 /student/ 에 올라가요
 student-android/  동생 태블릿 앱 (Kotlin, Jetpack Compose)
-  core/           안드로이드와 상관없는 로직: 일정 엔진, Firestore REST, AI(Claude·제미나이), 구글 로그인, ntfy
+  core/           안드로이드와 상관없는 로직: 일정 엔진, Firestore REST, AI(Claude·제미나이·OpenAI), 구글 로그인, ntfy
   app/            서비스·접근성·기기 관리자·화면
 student-windows/  동생 PC 지킴이 (Go, 윈도우 서비스 + 화면 쪽 프로그램 + WebView2 화면)
-  internal/       윈도우와 상관없는 로직: 판단(policy), 동기화·잠금·경고 단계·관리 강도·AI 판단 캐시(guard), Claude·제미나이(ai), Firestore REST
+  internal/       윈도우와 상관없는 로직: 판단(policy), 동기화·잠금·경고 단계·관리 강도·AI 판단 캐시(guard), Claude·제미나이·OpenAI(ai), Firestore REST
   ui/ui.html      잠금 화면·안내·설치 화면
 firebase/         Firestore 보안 규칙
 .github/workflows 매니저 → GitHub Pages, 동생 앱·PC 지킴이 → Releases (student-app, pc-app)
@@ -316,5 +324,5 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui -s -w" -o StudyMatePC
 
 - 앱들이 주고받는 데이터 모양은 `manager/src/types.ts`, `student-android/core/.../Model.kt`, `student-windows/internal/model/model.go` 가 같아야 해요. 기기마다 `devices/{기기 id}` 문서에 상태를 올리고, 형의 기기별 잠금은 `config/command` 의 `deviceLocks` 에 있어요.
 - 데이터: 형 공간 `families/{hubId}` 에 `config/people`(사람 목록)·`config/global`(공통 설정)·`config/secrets`, 사람마다 `families/{personId}` 에 일과표·제출물·`qna`·기기 상태. 공통 설정은 저장할 때 사람마다의 `config/settings`·`config/secrets` 로 복사돼요. 기기 관리 강도는 `config/command` 의 `deviceModes`(없으면 연결 코드의 `m`, 그것도 없으면 강하게).
-- AI 호출: Claude 는 매니저 `@anthropic-ai/sdk`, 태블릿 `anthropic-java`, PC `anthropic-sdk-go` (구조화 출력 + 서버 측 fallback). 제미나이는 셋 다 `generateContent` REST 에 `responseJsonSchema` 로 같은 스키마를 써요.
+- AI 호출: Claude 는 매니저 `@anthropic-ai/sdk`, 태블릿 `anthropic-java`, PC `anthropic-sdk-go` (구조화 출력 + 서버 측 fallback). 제미나이는 셋 다 `generateContent` REST 에 `responseJsonSchema`, OpenAI 는 Responses API(`/v1/responses`) 에 `text.format` json_schema(strict) 로 같은 스키마를 써요. 기능별 AI는 설정의 `aiRoutes`(`photo`·`schedule`·`quiz`·`qna`·`apps` → 회사·모델), 사용량은 사람마다 `aiUsage` 컬렉션(`month`, `data`)에 쌓여요.
 - API 키는 코드에 없고, 매니저에서 입력하면 Firestore `config/secrets` 에 저장돼요. 학생 기기도 이 키로 직접 AI를 부르니 꼭 사용 한도를 걸어 두세요.

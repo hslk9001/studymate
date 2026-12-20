@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import android.util.Log
+import com.studymate.core.AiFeatures
 import com.studymate.core.AiException
 import com.studymate.core.AiVerdict
 import com.studymate.core.AppJson
@@ -157,7 +158,7 @@ object Flows {
         val p0 = st.progress[key] ?: ItemProgress(date = dk, itemId = item.id)
         var aiFailed = false
         val verdict = try {
-            val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않았어요")
+            val claude = Remote.ai(AiFeatures.PHOTO) ?: throw AiException("AI 키가 설정되지 않았어요")
             claude.judgePhoto(
                 item = item,
                 jpegBase64 = b64(prep.jpeg),
@@ -241,7 +242,7 @@ object Flows {
             if (item.quiz.questions.isNotEmpty() && (item.quiz.mode == "manual" || item.isQuizBlock)) {
                 item.quiz.questions
             } else {
-                val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 문제를 만들 수 없어요")
+                val claude = Remote.ai(AiFeatures.QUIZ) ?: throw AiException("AI 키가 설정되지 않아서 문제를 만들 수 없어요")
                 if (item.isQuizBlock) {
                     val studies = st.schedules[dk]?.items.orEmpty().filter { it.isStudy && it.startMin < item.startMin }
                     val photos = studies.mapNotNull { s -> st.progress[progressKey(dk, s.id)]?.lastPhotoFile?.let { Sync.photoFile(it) } }
@@ -302,7 +303,7 @@ object Flows {
         }
         if (shortIdx.isNotEmpty()) {
             val graded = try {
-                Remote.ai()?.gradeShort(shortIdx.map { qs[it] }, shortIdx.map { answers.getOrElse(it) { "" } })
+                Remote.ai(AiFeatures.QUIZ)?.gradeShort(shortIdx.map { qs[it] }, shortIdx.map { answers.getOrElse(it) { "" } })
             } catch (e: Exception) {
                 Log.w(TAG, "채점 실패", e)
                 null
@@ -345,7 +346,7 @@ object Flows {
         val prep = PhotoUtil.prepare(raw)
         raw.delete()
         val st = Store.current
-        val claude = Remote.ai() ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. ${st.settings.managerName}한테 사진을 보내 달라고 해요.")
+        val claude = Remote.ai(AiFeatures.SCHEDULE) ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. ${st.settings.managerName}한테 사진을 보내 달라고 해요.")
         val existing = try {
             Plans.load(listOf(targetDate)).schedules[targetDate]
         } catch (e: Exception) {

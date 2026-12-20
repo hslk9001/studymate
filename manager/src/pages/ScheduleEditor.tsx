@@ -3,7 +3,7 @@ import { useApp } from '../state';
 import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz, isFocusKind } from '../types';
 import { addDays, dateLabel, fileToJpegBase64, normalizeTime, randomId, sortItems, toMinutes } from '../util';
 import { DateNav, Modal, Spinner } from '../components';
-import { generateQuiz, parseSchedulePhoto, aiConfig } from '../ai';
+import { generateQuiz, parseSchedulePhoto, aiConfig, hasAiKey } from '../ai';
 import { GROUP_LABEL, applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 
 function newItem(prev?: ScheduleItem): ScheduleItem {
@@ -79,7 +79,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
   }
 
   async function onPhoto(file: File) {
-    if (!secrets.claudeApiKey) return toast('설정에서 Claude API 키를 먼저 넣어 주세요', 'err');
+    if (!hasAiKey(settings, secrets, 'schedule')) return toast('설정 → AI 에서 API 키를 먼저 넣어 주세요', 'err');
     if (items.length > 0 && !confirm('지금 있는 항목을 사진 내용으로 바꿀까요? (취소하면 아래에 추가돼요)')) {
       await runParse(file, true);
     } else {
@@ -90,7 +90,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
     setBusy('AI가 일과표를 읽는 중… (10~30초)');
     try {
       const b64 = await fileToJpegBase64(file);
-      const res = await parseSchedulePhoto(aiConfig(settings, secrets), {
+      const res = await parseSchedulePhoto(aiConfig(settings, secrets, 'schedule'), {
         jpegBase64: b64,
         date,
         quizCount: settings.defaultQuizCount,
@@ -315,7 +315,7 @@ function ItemModal({
   const setQ = (qs: QuizQuestion[]) => setIt({ ...it, quiz: { ...it.quiz, questions: qs } });
 
   async function aiQuiz() {
-    if (!secrets.claudeApiKey) return toast('설정에서 Claude API 키를 먼저 넣어 주세요', 'err');
+    if (!hasAiKey(settings, secrets, 'quiz')) return toast('설정 → AI 에서 API 키를 먼저 넣어 주세요', 'err');
     setBusy(true);
     try {
       const target =
@@ -332,7 +332,7 @@ function ItemModal({
                   .join(' / '),
             }
           : it;
-      const qs = await generateQuiz(aiConfig(settings, secrets), {
+      const qs = await generateQuiz(aiConfig(settings, secrets, 'quiz'), {
         item: target,
         count: it.quiz.count || settings.defaultQuizCount,
       });

@@ -1,8 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
-import type { AiProvider, AiVerdict, QuizQuestion, ScheduleItem, Kind, Secrets, Settings } from './types';
-import { emptyQuiz, QNA_GUIDE_MAX } from './types';
+import type { AiFeature, AiProvider, AiRoute, AiVerdict, QuizQuestion, ScheduleItem, Kind, Secrets, Settings } from './types';
+import { AI_PROVIDERS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, emptyQuiz, QNA_GUIDE_MAX } from './types';
 import { normalizeTime, randomId, sortItems } from './util';
 import { applySubjectDefaults, GROUP_LABEL, judgeRubric, quizByDefault, subjectGroup } from './subjects';
 
@@ -112,30 +112,96 @@ export function strictness(level: string): string {
   return 'Strictness: normal.';
 }
 
-// ---------------------------------------------------------------- 공통: Claude / 제미나이
+// ---------------------------------------------------------------- 공통: Claude / 제미나이 / OpenAI
 
 export interface AiConfig {
   provider: AiProvider;
   apiKey: string;
   model: string;
+  /** 어느 기능에 쓰는지 (사용량 기록용) */
+  feature?: AiFeature;
 }
 
-/** 설정과 키에서 지금 쓸 AI 를 고른다 */
 /**
  * 붙여 넣은 키 정리: 앞뒤 공백·줄바꿈, 따옴표, 「x-goog-api-key:」·「key=」 같은 앞부분을 뗀다.
  * 제미나이 키는 예전 형식(AIza…)과 새 형식(AQ.…) 둘 다 받는다.
  */
 export function cleanApiKey(k: string | undefined): string {
-  let v = (k ?? '').replace(/[\s\u200b\ufeff]+/g, '');
-  v = v.replace(/^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)/i, '');
+  let v = (k ?? '').replace(/^\s*(authorization:\s*)?bearer\s+/i, '').replace(/[\s\u200b\ufeff]+/g, '');
+  v = v.replace(/^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=|OPENAI_API_KEY=)/i, '');
   v = v.replace(/^["'`]+|["'`]+$/g, '');
   return v;
 }
 
-export function aiConfig(s: Pick<Settings, 'provider' | 'model' | 'geminiModel'>, sec: Secrets): AiConfig {
-  return s.provider === 'gemini'
-    ? { provider: 'gemini', apiKey: cleanApiKey(sec.geminiApiKey), model: s.geminiModel }
-    : { provider: 'claude', apiKey: cleanApiKey(sec.claudeApiKey), model: s.model };
+type ModelSettings = Pick<Settings, 'provider' | 'model' | 'geminiModel'> & Partial<Pick<Settings, 'openaiModel' | 'aiRoutes'>>;
+
+const isProvider = (p: unknown): p is AiProvider => AI_PROVIDERS.includes(p as AiProvider);
+
+/** 그 회사의 기본 모델 (설정에 적힌 것, 없으면 앱 기본값) */
+export function defaultModelFor(p: AiProvider, s: Partial<ModelSettings>): string {
+  if (p === 'gemini') return (s.geminiModel ?? '').trim() || DEFAULT_GEMINI_MODEL;
+  if (p === 'openai') return (s.openaiModel ?? '').trim() || DEFAULT_OPENAI_MODEL;
+  return (s.model ?? '').trim() || DEFAULT_CLAUDE_MODEL;
+}
+
+export function keyFor(p: AiProvider, sec: Partial<Secrets> | undefined): string {
+  return cleanApiKey(p === 'gemini' ? sec?.geminiApiKey : p === 'openai' ? sec?.openaiApiKey : sec?.claudeApiKey);
+}
+
+/** 이 기능에 따로 고른 AI (없으면 기본 AI). 키는 보지 않는다 */
+export function routeFor(s: ModelSettings, feature?: AiFeature): AiRoute {
+  const r = feature ? s.aiRoutes?.[feature] : undefined;
+  if (r && isProvider(r.provider)) return { provider: r.provider, model: (r.model ?? '').trim() || defaultModelFor(r.provider, s) };
+  const p = isProvider(s.provider) ? s.provider : 'claude';
+  return { provider: p, model: defaultModelFor(p, s) };
+}
+
+/**
+ * 설정과 키에서 이 기능에 쓸 AI 를 고른다.
+ * 기능별로 고른 회사의 키가 없으면 기본 AI 로 한다 (키를 아직 안 넣었을 때 기능이 멈추지 않게).
+ */
+export function aiConfig(s: ModelSettings, sec: Partial<Secrets>, feature?: AiFeature): AiConfig {
+  let r = routeFor(s, feature);
+  if (!keyFor(r.provider, sec) && feature) {
+    const base = routeFor(s);
+    if (keyFor(base.provider, sec)) r = base;
+  }
+  return { provider: r.provider, model: r.model, apiKey: keyFor(r.provider, sec), feature };
+}
+
+/** 저장할 때: 키 앞뒤를 정리하고 세 회사 키를 모두 남긴다 */
+export function cleanSecrets(sec: Partial<Secrets>): Secrets {
+  return { claudeApiKey: cleanApiKey(sec.claudeApiKey), geminiApiKey: cleanApiKey(sec.geminiApiKey), openaiApiKey: cleanApiKey(sec.openaiApiKey) };
+}
+
+/** 이 기능에 쓸 AI 키가 있는지 */
+export function hasAiKey(s: ModelSettings, sec: Partial<Secrets>, feature?: AiFeature): boolean {
+  return !!aiConfig(s, sec, feature).apiKey;
+}
+
+// ---------------------------------------------------------------- 사용량 (비용 추정용)
+
+export interface AiUsage {
+  feature: AiFeature | '';
+  provider: AiProvider;
+  model: string;
+  inTok: number;
+  outTok: number;
+  at: number;
+}
+
+let usageListener: ((u: AiUsage) => void) | null = null;
+/** AI를 부를 때마다 쓴 토큰 수를 받아 본다 (매니저·학생 웹이 Firestore 에 모아 둔다) */
+export function setAiUsageListener(fn: ((u: AiUsage) => void) | null) {
+  usageListener = fn;
+}
+function reportUsage(cfg: AiConfig, inTok: number, outTok: number) {
+  if (!usageListener || (!inTok && !outTok)) return;
+  try {
+    usageListener({ feature: cfg.feature ?? '', provider: cfg.provider, model: cfg.model, inTok: Math.round(inTok) || 0, outTok: Math.round(outTok) || 0, at: Date.now() });
+  } catch {
+    // 기록 실패는 무시
+  }
 }
 
 type Part = { image: string } | { text: string };
@@ -179,6 +245,7 @@ async function claudeStructured<T>(cfg: AiConfig, system: string, parts: Part[],
       system,
       messages: [{ role: 'user', content }],
     });
+    reportUsage(cfg, (res.usage?.input_tokens ?? 0) + (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0), res.usage?.output_tokens ?? 0);
     if (res.stop_reason === 'refusal') throw new AiError('AI가 이 요청을 처리하지 않았어요. 다른 사진이나 내용으로 해 주세요.');
     if (!res.parsed_output) throw new AiError('AI 답을 읽지 못했어요. 다시 시도해 주세요.');
     return res.parsed_output as T;
@@ -258,6 +325,7 @@ async function geminiFetch(rawKey: string, path: string, init?: RequestInit): Pr
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
   promptFeedback?: { blockReason?: string };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 }
 
 async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>): Promise<T> {
@@ -270,6 +338,8 @@ async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[],
     method: 'POST',
     body: JSON.stringify(body),
   })) as GeminiResponse;
+  const um = j.usageMetadata;
+  reportUsage(cfg, um?.promptTokenCount ?? 0, (um?.candidatesTokenCount ?? 0) + (um?.thoughtsTokenCount ?? 0));
   if (j.promptFeedback?.blockReason) throw new AiError('제미나이가 이 요청을 처리하지 않았어요. 다른 사진이나 내용으로 해 주세요.');
   const c = j.candidates?.[0];
   if (!c) throw new AiError('제미나이가 답을 주지 않았어요. 다시 시도해 주세요.');
@@ -282,8 +352,132 @@ async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[],
   }
 }
 
+// ---------------------------------------------------------------- OpenAI (Responses API)
+
+const OPENAI_BASE = 'https://api.openai.com/v1';
+
+type OpenAiError = { error?: { message?: string; type?: string; code?: string | null; param?: string | null } } | null;
+
+class OpenAiHttpError extends AiError {
+  constructor(
+    readonly status: number,
+    readonly body: OpenAiError,
+  ) {
+    super(explainOpenAi(status, body));
+  }
+}
+
+/** OpenAI 가 알려 준 오류를 형이 고칠 수 있는 말로 바꾼다 */
+export function explainOpenAi(status: number, j: OpenAiError): string {
+  const msg = j?.error?.message ?? `HTTP ${status}`;
+  const code = j?.error?.code ?? j?.error?.type ?? '';
+  const tag = code ? ` [${code}]` : '';
+  if (status === 401) return `OpenAI가 이 키를 받지 않았어요${tag}. platform.openai.com/api-keys 에서 키(sk- 로 시작) 전체를 다시 복사해 넣어 주세요.`;
+  if (status === 429 && /insufficient_quota|billing|quota/i.test(code + msg))
+    return `OpenAI 계정에 남은 크레딧이 없어요${tag}. OpenAI는 미리 충전해야 써요: platform.openai.com → Settings → Billing 에서 충전해 주세요.`;
+  if (status === 429) return `OpenAI에 잠깐 요청이 너무 많아요${tag}. 조금 뒤에 다시 해 주세요.`;
+  if (status === 404 || code === 'model_not_found') return `그 OpenAI 모델을 찾을 수 없거나 이 키로 쓸 수 없어요${tag}. 설정에서 「모델 목록」으로 다시 골라 주세요.`;
+  if (status === 403 && /verif/i.test(msg)) return `이 모델은 OpenAI 조직 인증을 해야 쓸 수 있어요${tag}. platform.openai.com → Settings → Organization → General 에서 「Verify Organization」을 하거나, 다른 모델을 골라 주세요.`;
+  if (status === 403 && /country|region|territor/i.test(msg)) return `이 지역에서는 OpenAI API를 쓸 수 없대요${tag}.`;
+  if (status === 403) return `이 OpenAI 키로는 쓸 수 없어요 (권한)${tag}: ${msg}`;
+  if (status >= 500) return `OpenAI 서버 오류 (${status})예요. 조금 뒤에 다시 해 주세요.`;
+  return `OpenAI 오류 (${status})${tag}: ${msg}`;
+}
+
+async function openaiFetch(rawKey: string, path: string, init?: RequestInit): Promise<unknown> {
+  const apiKey = cleanApiKey(rawKey);
+  if (!apiKey) throw new AiError('OpenAI API 키가 없어요. 설정에서 넣어 주세요.');
+  let res: Response;
+  try {
+    res = await fetch(`${OPENAI_BASE}/${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, ...((init?.headers as Record<string, string>) ?? {}) },
+    });
+  } catch (e) {
+    throw new AiError(`OpenAI에 연결하지 못했어요 (${(e as Error).message || e}). 인터넷 연결과 키를 확인해 주세요.`);
+  }
+  const j = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) throw new OpenAiHttpError(res.status, j as OpenAiError);
+  return j;
+}
+
+interface OpenAiResponse {
+  status?: string;
+  incomplete_details?: { reason?: string } | null;
+  output?: { type: string; content?: { type: string; text?: string; refusal?: string }[] }[];
+  usage?: { input_tokens?: number; output_tokens?: number };
+}
+
+/** OpenAI 구조화 출력(strict)은 모든 객체에 required(전부)·additionalProperties:false 가 있어야 한다 */
+export function strictSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(strictSchema);
+  if (!node || typeof node !== 'object') return node;
+  const o: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) if (k !== '$schema') o[k] = strictSchema(v);
+  if (o.type === 'object' && o.properties && typeof o.properties === 'object') {
+    o.required = Object.keys(o.properties as object);
+    o.additionalProperties = false;
+  }
+  return o;
+}
+
+/** OpenAI 의 reasoning 노력 정도. 추론 모델이 아니면 이 값을 받지 않으므로 빼고 다시 보낸다 */
+async function openaiStructured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>, effort: 'low' | 'medium'): Promise<T> {
+  const body: Record<string, unknown> = {
+    model: cfg.model,
+    instructions: system,
+    input: [
+      {
+        role: 'user',
+        content: parts.map((p) => ('image' in p ? { type: 'input_image', image_url: `data:image/jpeg;base64,${p.image}` } : { type: 'input_text', text: p.text })),
+      },
+    ],
+    text: { format: { type: 'json_schema', name: 'result', schema: strictSchema(jsonSchema(schema)), strict: true } },
+    reasoning: { effort },
+    max_output_tokens: 16000,
+    store: false,
+  };
+  const send = () => openaiFetch(cfg.apiKey, 'responses', { method: 'POST', body: JSON.stringify(body) }) as Promise<OpenAiResponse>;
+  let j: OpenAiResponse;
+  try {
+    j = await send();
+  } catch (e) {
+    // 추론 모델이 아니면(예: gpt-4.1) reasoning 을 받지 않는다 → 빼고 한 번 더
+    if (e instanceof OpenAiHttpError && e.status === 400 && /reasoning/i.test(`${e.body?.error?.param ?? ''} ${e.body?.error?.message ?? ''}`)) {
+      delete body.reasoning;
+      j = await send();
+    } else throw e;
+  }
+  reportUsage(cfg, j.usage?.input_tokens ?? 0, j.usage?.output_tokens ?? 0);
+  const content = (j.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []);
+  if (content.some((c) => c.type === 'refusal') || j.incomplete_details?.reason === 'content_filter')
+    throw new AiError('OpenAI가 이 요청을 처리하지 않았어요. 다른 사진이나 내용으로 해 주세요.');
+  if (j.status === 'incomplete') throw new AiError('OpenAI 답이 중간에 끊겼어요. 다시 시도해 주세요.');
+  const text = content
+    .filter((c) => c.type === 'output_text')
+    .map((c) => c.text ?? '')
+    .join('');
+  try {
+    return schema.parse(JSON.parse(text));
+  } catch {
+    throw new AiError('OpenAI 답을 읽지 못했어요. 다시 시도해 주세요.');
+  }
+}
+
+/** OpenAI 키로 쓸 수 있는 글·사진용 모델 목록 */
+export async function listOpenAiModels(apiKey: string): Promise<string[]> {
+  const j = (await openaiFetch(apiKey, 'models')) as { data?: { id: string }[] };
+  return (j.data ?? [])
+    .map((m) => m.id)
+    .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|tts|transcribe|image|embedding|search|moderation|dall-e|whisper|codex|instruct|oss)/.test(id))
+    .sort()
+    .reverse();
+}
+
 async function structured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>, effort: 'low' | 'medium' = 'medium'): Promise<T> {
-  return cfg.provider === 'gemini' ? geminiStructured(cfg, system, parts, schema) : claudeStructured(cfg, system, parts, schema, effort);
+  if (cfg.provider === 'gemini') return geminiStructured(cfg, system, parts, schema);
+  if (cfg.provider === 'openai') return openaiStructured(cfg, system, parts, schema, effort);
+  return claudeStructured(cfg, system, parts, schema, effort);
 }
 
 /** 제미나이 키로 쓸 수 있는 모델 목록 (generateContent 되는 것만) */
@@ -421,6 +615,10 @@ export async function draftAnswer(ai: AiConfig, opts: { question: string; subjec
 // ---------------------------------------------------------------- 키 확인
 
 export async function testKey(ai: AiConfig): Promise<string> {
+  if (ai.provider === 'openai') {
+    const out = await openaiStructured(ai, 'Reply in JSON.', [{ text: '연결 테스트예요. answer 에 "연결 성공"이라고만 넣어 주세요.' }], AnswerOut, 'low');
+    return out.answer.trim() || '연결 성공';
+  }
   if (ai.provider === 'gemini') {
     const out = await geminiStructured(ai, 'Reply in JSON.', [{ text: '연결 테스트예요. answer 에 "연결 성공"이라고만 넣어 주세요.' }], AnswerOut);
     return out.answer.trim() || '연결 성공';

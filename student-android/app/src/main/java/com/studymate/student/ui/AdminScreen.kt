@@ -1,5 +1,7 @@
 package com.studymate.student.ui
 
+import com.studymate.core.Ai
+import com.studymate.core.AiFeatures
 import com.studymate.core.Modes
 import com.studymate.student.Remote
 
@@ -70,7 +72,11 @@ fun AdminScreen(nav: Nav) {
                 Text("가족 ID: ${p?.fid?.take(6) ?: "-"}…", fontSize = 15.sp)
                 Text("마지막 동기화: ${if (st.lastSyncOk > 0) Clock.hhmm(st.lastSyncOk) else "없음"} · 보낼 것 ${Outbox.size()}개", fontSize = 15.sp)
                 if (st.lastError.isNotBlank()) Text("최근 오류: ${st.lastError}", fontSize = 14.sp, color = C.Bad)
-                Text("AI: ${if (Remote.hasAi(st)) "키 있음 · ${if (st.settings.provider == "gemini") st.settings.geminiModel else st.settings.model}" else "키 없음 (형 앱에서 설정)"}", fontSize = 15.sp)
+                Text("AI: ${if (Remote.hasAi(st)) "키 있음 · ${Ai.resolve(st.settings, st.secrets, null).let { "${it.provider} ${it.model}" }}" else "키 없음 (형 앱에서 설정)"}", fontSize = 15.sp)
+                val routed = listOf(AiFeatures.PHOTO to "사진", AiFeatures.SCHEDULE to "일과표", AiFeatures.QUIZ to "퀴즈", AiFeatures.QNA to "질문", AiFeatures.APPS to "앱 판단")
+                    .filter { (f, _) -> st.settings.aiRoutes.containsKey(f) }
+                    .joinToString(" · ") { (f, l) -> Ai.resolve(st.settings, st.secrets, f).let { "$l: ${it.model}" } }
+                if (routed.isNotBlank()) Text("기능별 AI: $routed", fontSize = 14.sp, color = C.Muted)
                 Text("관리 강도: ${Modes.label(st.mode)}", fontSize = 15.sp)
                 val skew = Clock.skewSec()
                 if (kotlin.math.abs(skew) > 120) Text("⚠️ 기기 시계가 ${skew / 60}분 틀려요. 앱은 서버 시간으로 동작해요.", fontSize = 14.sp, color = C.Warn)

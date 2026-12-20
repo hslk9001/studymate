@@ -2,6 +2,7 @@ package com.studymate.student
 
 import android.content.Context
 import android.util.Log
+import com.studymate.core.AiFeatures
 import com.studymate.core.AiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ object AppJudge {
     }
 
     private fun judge(ctx: Context, pkg: String) {
-        val claude = Remote.ai() ?: return
+        val claude = Remote.ai(AiFeatures.APPS) ?: return
         val now = Clock.now()
         val day = Clock.today(now).toString()
         var allowed = false

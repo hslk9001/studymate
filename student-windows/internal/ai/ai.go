@@ -1,4 +1,4 @@
-// Package ai: 형이 정한 목록에 없는 프로그램/사이트가 오락인지 AI(Claude 또는 제미나이)에게 묻는다.
+// Package ai: 형이 정한 목록에 없는 프로그램/사이트가 오락인지 AI(Claude, 제미나이 또는 OpenAI)에게 묻는다.
 // 지시문은 태블릿(student-android/core/.../Prompts.kt 의 APP_SYSTEM)과 같은 내용을 유지한다.
 package ai
 
@@ -59,32 +59,58 @@ var fallbackModels = map[string]bool{"claude-opus-5-5": true, "claude-sonnet-5-5
 type Client struct {
 	c        anthropic.Client
 	model    string
-	provider string // claude | gemini
+	provider string // claude | gemini | openai
 	key      string
 	base     string
 	hc       *http.Client
+	// OnUsage: AI를 부를 때마다 쓴 토큰 (비용 추정용 기록)
+	OnUsage func(Usage)
 }
 
-// NewFor: 형이 고른 AI. provider 가 gemini 면 제미나이 REST 로 묻는다
+// Usage: 한 번 부를 때 쓴 토큰
+type Usage struct {
+	Provider string
+	Model    string
+	In, Out  int64
+}
+
+func (c *Client) report(in, out int64) {
+	if c.OnUsage != nil && (in > 0 || out > 0) {
+		c.OnUsage(Usage{Provider: c.provider, Model: c.model, In: in, Out: out})
+	}
+}
+
+// NewFor: 형이 고른 AI. provider 가 gemini 면 제미나이 REST, openai 면 OpenAI Responses API 로 묻는다
 func NewFor(provider, apiKey, model, baseURL string) *Client {
-	if provider != "gemini" {
+	switch provider {
+	case "gemini":
+		if model == "" {
+			model = "gemini-3.8-flash"
+		}
+		if baseURL == "" {
+			baseURL = "https://generativelanguage.googleapis.com"
+		}
+	case "openai":
+		if model == "" {
+			model = "gpt-5.6-luna"
+		}
+		if baseURL == "" {
+			baseURL = "https://api.openai.com"
+		}
+	default:
 		return New(apiKey, model, baseURL)
 	}
-	if model == "" {
-		model = "gemini-3.8-flash"
-	}
-	if baseURL == "" {
-		baseURL = "https://generativelanguage.googleapis.com"
-	}
-	return &Client{model: model, provider: "gemini", key: CleanKey(apiKey), base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{model: model, provider: provider, key: CleanKey(apiKey), base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 60 * time.Second}}
 }
 
 var keySpace = regexp.MustCompile(`[\s\x{200b}\x{feff}]+`)
-var keyPrefix = regexp.MustCompile(`(?i)^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)`)
+var keyBearer = regexp.MustCompile(`(?i)^(authorization:)?bearer(sk-)`)
+var keyPrefix = regexp.MustCompile(`(?i)^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=|OPENAI_API_KEY=)`)
 
 // CleanKey: 붙여 넣은 키 정리 (공백·줄바꿈·따옴표·앞부분). 제미나이 키는 AIza… 와 새 AQ.… 둘 다
 func CleanKey(k string) string {
 	v := keySpace.ReplaceAllString(k, "")
+	v = keyBearer.ReplaceAllString(v, "$2")
 	v = keyPrefix.ReplaceAllString(v, "")
 	return strings.Trim(v, "\"'`")
 }
@@ -137,18 +163,17 @@ func (c *Client) Classify(ctx context.Context, t Target, now time.Time) (model.A
 		b.WriteString("창 제목: " + t.Title)
 	}
 	var raw string
-	if c.provider == "gemini" {
-		r, err := c.gemini(ctx, b.String())
-		if err != nil {
-			return model.AiAppVerdict{}, err
-		}
-		raw = r
-	} else {
-		r, err := c.claude(ctx, b.String())
-		if err != nil {
-			return model.AiAppVerdict{}, err
-		}
-		raw = r
+	var err error
+	switch c.provider {
+	case "gemini":
+		raw, err = c.gemini(ctx, b.String())
+	case "openai":
+		raw, err = c.openai(ctx, b.String())
+	default:
+		raw, err = c.claude(ctx, b.String())
+	}
+	if err != nil {
+		return model.AiAppVerdict{}, err
 	}
 	var o out
 	if err := json.Unmarshal([]byte(raw), &o); err != nil {
@@ -180,6 +205,7 @@ func (c *Client) claude(ctx context.Context, prompt string) (string, error) {
 		}
 		return "", err
 	}
+	c.report(msg.Usage.InputTokens+msg.Usage.CacheReadInputTokens+msg.Usage.CacheCreationInputTokens, msg.Usage.OutputTokens)
 	if msg.StopReason == anthropic.BetaStopReasonRefusal {
 		return "", ErrRefused
 	}
@@ -288,10 +314,16 @@ func (c *Client) gemini(ctx context.Context, prompt string) (string, error) {
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
+		UsageMetadata struct {
+			Prompt     int64 `json:"promptTokenCount"`
+			Candidates int64 `json:"candidatesTokenCount"`
+			Thoughts   int64 `json:"thoughtsTokenCount"`
+		} `json:"usageMetadata"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return "", fmt.Errorf("gemini 응답을 읽지 못했어요: %w", err)
 	}
+	c.report(r.UsageMetadata.Prompt, r.UsageMetadata.Candidates+r.UsageMetadata.Thoughts)
 	if r.PromptFeedback.BlockReason != "" || len(r.Candidates) == 0 || geminiBlocked[r.Candidates[0].FinishReason] {
 		return "", ErrRefused
 	}
@@ -300,6 +332,106 @@ func (c *Client) gemini(ctx context.Context, prompt string) (string, error) {
 		if !p.Thought {
 			text.WriteString(p.Text)
 		}
+	}
+	return text.String(), nil
+}
+
+// openai: Responses API 에 JSON 스키마(strict)를 걸어 묻는다. 추론 모델이 아니면 reasoning 을 빼고 다시 보낸다
+func (c *Client) openai(ctx context.Context, prompt string) (string, error) {
+	body := map[string]any{
+		"model":        c.model,
+		"instructions": System,
+		"input": []any{map[string]any{"role": "user", "content": []any{
+			map[string]any{"type": "input_text", "text": prompt},
+		}}},
+		"text":              map[string]any{"format": map[string]any{"type": "json_schema", "name": "result", "schema": schema(), "strict": true}},
+		"reasoning":         map[string]any{"effort": "low"},
+		"max_output_tokens": 8000,
+		"store":             false,
+	}
+	call := func() (int, []byte, error) {
+		buf, _ := json.Marshal(body)
+		req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/v1/responses", bytes.NewReader(buf))
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+c.key)
+		res, err := c.hc.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer res.Body.Close()
+		data, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+		return res.StatusCode, data, nil
+	}
+	code, data, err := call()
+	if err != nil {
+		return "", err
+	}
+	if code == 400 && strings.Contains(strings.ToLower(string(data)), "reasoning") {
+		delete(body, "reasoning")
+		if code, data, err = call(); err != nil {
+			return "", err
+		}
+	}
+	if code != 200 {
+		var e struct {
+			Error struct {
+				Code string `json:"code"`
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		tag := e.Error.Code
+		if tag == "" {
+			tag = e.Error.Type
+		}
+		if tag != "" {
+			tag = " [" + tag + "]"
+		}
+		return "", fmt.Errorf("openai %d%s", code, tag)
+	}
+	var r struct {
+		Status            string `json:"status"`
+		IncompleteDetails *struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Output []struct {
+			Type    string `json:"type"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
+		Usage struct {
+			In  int64 `json:"input_tokens"`
+			Out int64 `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return "", fmt.Errorf("openai 응답을 읽지 못했어요: %w", err)
+	}
+	c.report(r.Usage.In, r.Usage.Out)
+	if r.IncompleteDetails != nil && r.IncompleteDetails.Reason == "content_filter" {
+		return "", ErrRefused
+	}
+	var text strings.Builder
+	for _, o := range r.Output {
+		if o.Type != "message" {
+			continue
+		}
+		for _, ct := range o.Content {
+			switch ct.Type {
+			case "refusal":
+				return "", ErrRefused
+			case "output_text":
+				text.WriteString(ct.Text)
+			}
+		}
+	}
+	if r.Status == "incomplete" {
+		return "", fmt.Errorf("openai 답이 중간에 끊겼어요")
 	}
 	return text.String(), nil
 }

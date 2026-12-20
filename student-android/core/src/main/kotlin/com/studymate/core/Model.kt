@@ -89,10 +89,13 @@ data class Settings(
     /** 목록에 없는 앱을 AI가 오락인지 판단 */
     val aiAppCheck: Boolean = true,
     val defaultQuizCount: Int = 3,
-    /** AI 회사: claude | gemini */
+    /** 기본 AI 회사: claude | gemini | openai */
     val provider: String = "claude",
     val model: String = "claude-opus-5-5",
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val openaiModel: String = DEFAULT_OPENAI_MODEL,
+    /** 기능별로 따로 고른 AI (키: AiFeatures). 없는 기능은 기본 AI */
+    val aiRoutes: Map<String, AiRoute> = emptyMap(),
     val pinSalt: String = "",
     val pinHash: String = "",
     val pinUnlockMinutes: Int = 60,
@@ -112,9 +115,59 @@ data class Settings(
 )
 
 const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+const val DEFAULT_OPENAI_MODEL = "gpt-5.6-luna"
+const val DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+
+/** families/{id}/aiUsage/{id} 의 data: AI를 한 번 부를 때 쓴 토큰 (매니저 types.ts 의 UsageDoc) */
+@Serializable
+data class UsageDoc(
+    val feature: String = "",
+    val provider: String = "",
+    val model: String = "",
+    val inTok: Long = 0,
+    val outTok: Long = 0,
+    val at: Long = 0,
+    val deviceId: String = "",
+    val source: String = "",
+)
+
+/** 기능별 AI. model 이 비면 그 회사의 기본 모델 */
+@Serializable
+data class AiRoute(val provider: String = "", val model: String = "")
+
+/** AI를 쓰는 기능 (매니저 types.ts 의 AiFeature 와 같은 키) */
+object AiFeatures {
+    const val PHOTO = "photo"
+    const val SCHEDULE = "schedule"
+    const val QUIZ = "quiz"
+    const val QNA = "qna"
+    const val APPS = "apps"
+}
+
+val AI_PROVIDERS = setOf("claude", "gemini", "openai")
+
+/** 이 기능에 쓸 회사와 모델 (키는 보지 않는다) */
+fun Settings.routeFor(feature: String?): AiRoute {
+    val r = feature?.let { aiRoutes[it] }
+    val p = r?.provider?.takeIf { it in AI_PROVIDERS } ?: provider.takeIf { it in AI_PROVIDERS } ?: "claude"
+    val m = r?.takeIf { it.provider == p }?.model?.trim().orEmpty().ifBlank { defaultModelFor(p) }
+    return AiRoute(p, m)
+}
+
+fun Settings.defaultModelFor(p: String): String = when (p) {
+    "gemini" -> geminiModel.trim().ifBlank { DEFAULT_GEMINI_MODEL }
+    "openai" -> openaiModel.trim().ifBlank { DEFAULT_OPENAI_MODEL }
+    else -> model.trim().ifBlank { DEFAULT_CLAUDE_MODEL }
+}
 
 @Serializable
-data class Secrets(val claudeApiKey: String = "", val geminiApiKey: String = "")
+data class Secrets(val claudeApiKey: String = "", val geminiApiKey: String = "", val openaiApiKey: String = "") {
+    fun keyFor(p: String): String = when (p) {
+        "gemini" -> geminiApiKey
+        "openai" -> openaiApiKey
+        else -> claudeApiKey
+    }
+}
 
 /** 기기 관리 강도. strong: 잠금 포함 / weak: 경고·보고만 / tutor: 일정·사진·퀴즈·질문만 (앱 감시 없음) */
 object Modes {

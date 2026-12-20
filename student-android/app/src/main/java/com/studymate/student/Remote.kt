@@ -4,6 +4,8 @@ import android.util.Base64
 import android.util.Log
 import com.studymate.core.AppJson
 import com.studymate.core.Ai
+import com.studymate.core.AiUsage
+import com.studymate.core.UsageDoc
 import com.studymate.core.FirestoreException
 import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
@@ -104,24 +106,43 @@ object Remote {
 
     fun fs(p: Pairing) = FirestoreRest(p, http)
 
-    private var aiKey = ""
-    private var ai: Ai? = null
+    private val aiCache = HashMap<String, Pair<String, Ai?>>()
 
-    /** 형이 고른 AI (Claude 또는 제미나이). API 키가 없으면 null */
-    @Synchronized
-    fun ai(): Ai? {
-        val st = Store.current
-        val k = listOf(st.settings.provider, st.settings.model, st.settings.geminiModel, st.secrets.claudeApiKey, st.secrets.geminiApiKey).joinToString("|")
-        if (ai == null || k != aiKey) {
-            ai = Ai.of(st.settings, st.secrets, http)
-            aiKey = k
-        }
-        return ai
+    init {
+        // AI를 부를 때마다 쓴 토큰을 모아 둔다 (형이 매니저에서 이번 달 비용을 볼 수 있게)
+        Ai.usageListener = { u -> usage(u) }
     }
 
-    /** AI 키가 있는지 */
-    fun hasAi(st: LocalState = Store.current): Boolean =
-        (if (st.settings.provider == "gemini") st.secrets.geminiApiKey else st.secrets.claudeApiKey).isNotBlank()
+    /** 이 기능에 형이 고른 AI (기능별로 고른 게 없으면 기본 AI). API 키가 없으면 null */
+    @Synchronized
+    fun ai(feature: String): Ai? {
+        val st = Store.current
+        val r = Ai.resolve(st.settings, st.secrets, feature)
+        val k = listOf(r.provider, r.model, st.secrets.keyFor(r.provider)).joinToString("|")
+        val hit = aiCache[feature]
+        if (hit != null && hit.first == k) return hit.second
+        val made = Ai.of(st.settings, st.secrets, feature, http)
+        aiCache[feature] = k to made
+        return made
+    }
+
+    /** 이 기능에 쓸 AI 키가 있는지 */
+    fun hasAi(st: LocalState = Store.current, feature: String? = null): Boolean = Ai.hasKey(st.settings, st.secrets, feature)
+
+    /** AI 사용량 한 건을 aiUsage/ 에 남긴다 (대기열을 거친다) */
+    fun usage(u: AiUsage, now: Long = Clock.now()) {
+        Outbox.add(
+            OutboxOp(
+                kind = "fs",
+                path = "aiUsage/${Ids.random(20)}",
+                strings = mapOf(
+                    "month" to Clock.today(now).toString().take(7),
+                    "data" to AppJson.encodeToString(UsageDoc(u.feature, u.provider, u.model, u.inTok, u.outTok, now, Store.current.deviceId, "android")),
+                ),
+                ints = mapOf("at" to now),
+            ),
+        )
+    }
 
     // ---- 보내기 (전부 대기열을 거친다) ----
 

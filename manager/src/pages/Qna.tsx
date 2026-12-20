@@ -123,7 +123,7 @@ function QuestionCard({ q }: { q: Question }) {
               disabled={busy}
               onClick={() =>
                 act(async () => {
-                  const a = await draftAnswer(aiConfig(global, hubSecrets), { question: q.text, subject: q.subject, photo: photo || undefined, guide: settings });
+                  const a = await draftAnswer(aiConfig(global, hubSecrets, 'qna'), { question: q.text, subject: q.subject, photo: photo || undefined, guide: settings });
                   setText(a);
                   setDraft(a);
                 })
@@ -151,7 +151,7 @@ function QuestionCard({ q }: { q: Question }) {
           </div>
         </div>
       )}
-      <div class="row">
+      <div class="row q-foot">
         {q.status === 'closed' && (
           <button class="btn ghost small" disabled={busy} onClick={() => act(() => db.saveQuestion({ ...q, status: q.answers.length ? 'answered' : 'open' }))}>
             다시 열기

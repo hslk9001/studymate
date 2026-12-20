@@ -3,7 +3,7 @@
  * 과외용: 오늘 일정, 인증 사진(AI 1차 판정), 복습 퀴즈, 질문하기. 앱 감시·잠금은 없다.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, judgePhoto, parseSchedulePhoto, type ParsedSchedule } from '../ai';
+import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, judgePhoto, parseSchedulePhoto, setAiUsageListener, type ParsedSchedule } from '../ai';
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
 import { Modal, Spinner } from '../components';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
@@ -200,6 +200,11 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     ];
     return () => u.forEach((f) => f());
   }, [db]);
+  // AI를 부를 때마다 쓴 토큰을 남긴다 (선생님이 이번 달 비용을 볼 수 있게)
+  useEffect(() => {
+    setAiUsageListener((u) => void db.addUsage(u, conn.deviceId, 'web').catch(() => {}));
+    return () => setAiUsageListener(null);
+  }, [db, conn.deviceId]);
   useEffect(() => {
     const u = [db.watchSchedule(date, setSched), db.watchSubmissions(date, setSubs)];
     return () => u.forEach((f) => f());
@@ -293,7 +298,9 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   return (
     <div class="shell student">
       <header class="topbar">
-        <div class="brand">📚 {s.studentName || conn.name || '스터디메이트'}</div>
+        <div class="brand">
+          <span class="logo">📚</span> {s.studentName || conn.name || '스터디메이트'}
+        </div>
         <span class="status-pill on">{timeLabel(now)}</span>
       </header>
       <main class="content">
@@ -466,7 +473,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
     const nowD = new Date();
     let ai: AiVerdict;
     try {
-      ai = await judgePhoto(aiConfig(s, ctx.secrets), {
+      ai = await judgePhoto(aiConfig(s, ctx.secrets, 'photo'), {
         item,
         jpegBase64: photo,
         strictness: s.strictness,
@@ -603,7 +610,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
           } else if (view.acceptedPhoto) {
             photos = [view.acceptedPhoto];
           }
-          list = await generateQuiz(aiConfig(s, ctx.secrets), { item: target, count, photos });
+          list = await generateQuiz(aiConfig(s, ctx.secrets, 'quiz'), { item: target, count, photos });
         }
         if (dead) return;
         localStorage.setItem(cacheKey, JSON.stringify(list));
@@ -627,7 +634,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
     if (shortIdx.length) {
       let graded: { correct: boolean; feedback: string }[];
       try {
-        graded = await gradeShort(aiConfig(s, ctx.secrets), shortIdx.map((i) => ({ q: qs[i], answer: answers[i] ?? '' })));
+        graded = await gradeShort(aiConfig(s, ctx.secrets, 'quiz'), shortIdx.map((i) => ({ q: qs[i], answer: answers[i] ?? '' })));
       } catch {
         graded = shortIdx.map((i) => ({ correct: simpleShort(qs[i], answers[i] ?? ''), feedback: `모범답안: ${qs[i].answer}` }));
       }
@@ -761,10 +768,9 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
     setPhoto('');
     setBusy(false);
     ctx.toast(`보냈어요! ${s.managerName}이(가) 답하면 여기에 떠요.`);
-    const key = ctx.secrets[s.provider === 'gemini' ? 'geminiApiKey' : 'claudeApiKey'];
-    if (qnaAutoAiNow(s) && key) {
+    if (qnaAutoAiNow(s) && hasAiKey(s, ctx.secrets, 'qna')) {
       try {
-        const ans = await draftAnswer(aiConfig(s, ctx.secrets), { question: q.text, subject, photo: photo || undefined, guide: s });
+        const ans = await draftAnswer(aiConfig(s, ctx.secrets, 'qna'), { question: q.text, subject, photo: photo || undefined, guide: s });
         if (ans) await ctx.db.saveQuestion({ ...q, hasPhoto: !!photo, answers: [{ text: ans, at: Date.now(), by: 'ai' }], status: 'answered' });
       } catch {
         /* 형이 답해 줄 거라 조용히 넘어간다 */
@@ -1226,7 +1232,7 @@ function PaperFlow({
   const [parsed, setParsed] = useState<ParsedSchedule | null>(null);
   const [keep, setKeep] = useState<boolean[]>([]);
   const [existing, setExisting] = useState(0);
-  const hasKey = !!ctx.secrets[s.provider === 'gemini' ? 'geminiApiKey' : 'claudeApiKey'];
+  const hasKey = hasAiKey(s, ctx.secrets, 'schedule');
   const choices = [...new Set([today, addDays(today, 1), target])];
   const read = async (f?: File) => {
     if (!f) return;
@@ -1235,7 +1241,7 @@ function PaperFlow({
     try {
       const b64 = await photoToBase64(f);
       setPhoto(b64);
-      const [p, ex] = await Promise.all([parseSchedulePhoto(aiConfig(s, ctx.secrets), { jpegBase64: b64, date: target, quizCount: s.defaultQuizCount }), readExisting(target)]);
+      const [p, ex] = await Promise.all([parseSchedulePhoto(aiConfig(s, ctx.secrets, 'schedule'), { jpegBase64: b64, date: target, quizCount: s.defaultQuizCount }), readExisting(target)]);
       setParsed(p);
       setKeep(p.items.map(() => true));
       setExisting(ex?.items.length ?? 0);

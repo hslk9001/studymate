@@ -52,6 +52,11 @@ export function Dashboard() {
   const distractionsOf = (itemId: string) =>
     devices.reduce((n, d) => n + (d.today?.date === today ? d.today.items[itemId]?.distractions ?? 0 : 0), 0);
   const deviceById = new Map(devices.map((d) => [d.id, d]));
+  const states = new Map(items.map((it) => [it.id, itemState(it, deviceToday[it.id]?.state, subs, command.reviews[`${today}_${it.id}`]?.status)]));
+  const totalDistractions = devices.reduce(
+    (n, d) => n + (d.today?.date === today ? Object.values(d.today.items ?? {}).reduce((a, x) => a + (x?.distractions ?? 0), 0) : 0),
+    0,
+  );
 
   async function act(fn: () => Promise<void>, ok: string) {
     setBusy(true);
@@ -68,6 +73,16 @@ export function Dashboard() {
   return (
     <div class="page">
       <h2 class="page-title">{dateLabel(today)}</h2>
+
+      {items.length > 0 && (
+        <TodaySummary
+          items={items}
+          states={states}
+          distractions={totalDistractions}
+          attention={needsLook.length + unlockReqs.length}
+          onReview={() => go('review', { date: today })}
+        />
+      )}
 
       <DevicesCard />
 
@@ -114,7 +129,7 @@ export function Dashboard() {
             <TimelineRow
               key={it.id}
               item={it}
-              state={itemState(it, deviceToday[it.id]?.state, subs, command.reviews[`${today}_${it.id}`]?.status)}
+              state={states.get(it.id) ?? 'upcoming'}
               subs={subs.filter((s) => s.itemId === it.id)}
               distractions={distractionsOf(it.id)}
               onExempt={() => act(() => db.exemptItem(today, it.id), '이 일정은 인증을 면제했어요')}
@@ -144,6 +159,67 @@ export function Dashboard() {
     </div>
   );
 }
+
+/** 오늘 한눈에: 인증 진행률 · 지금 할 일 · 확인할 것 · 오락 시도 */
+function TodaySummary({
+  items,
+  states,
+  distractions,
+  attention,
+  onReview,
+}: {
+  items: ScheduleItem[];
+  states: Map<string, string>;
+  distractions: number;
+  attention: number;
+  onReview: () => void;
+}) {
+  const d = new Date();
+  const nowM = d.getHours() * 60 + d.getMinutes();
+  const need = items.filter((it) => it.requirePhoto || it.kind === 'quiz');
+  const done = need.filter((it) => ['done', 'exempt'].includes(states.get(it.id) ?? '')).length;
+  const late = need.filter(
+    (it) => ['missed', 'escalated', 'awaiting', 'rejected'].includes(states.get(it.id) ?? '') && toMinutes(it.end) <= nowM,
+  ).length;
+  const cur = items.find((it) => toMinutes(it.start) <= nowM && nowM < toMinutes(it.end));
+  const next = items.find((it) => toMinutes(it.start) > nowM);
+  const pct = need.length ? Math.round((done / need.length) * 100) : 0;
+  return (
+    <div class="stats">
+      <div class={`stat ${need.length > 0 && done === need.length ? 'ok' : ''}`}>
+        <span class="stat-label">📸 오늘 인증</span>
+        <span class="stat-val">
+          {done}
+          <small>/ {need.length}</small>
+        </span>
+        <div class="progress">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <span class="stat-sub">{late > 0 ? `늦은 인증 ${late}개` : need.length === 0 ? '인증할 일정 없음' : `${pct}% 했어요`}</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">⏱️ 지금</span>
+        <span class="stat-now">{cur ? `${KIND_EMOJI[cur.kind] ?? '📌'} ${cur.title}` : next ? '쉬는 중' : '오늘 일정 끝'}</span>
+        <span class="stat-sub">{cur ? `${cur.start} ~ ${cur.end}` : next ? `다음 ${next.start} ${next.title}` : '수고했어요'}</span>
+      </div>
+      <button class={`stat ${attention > 0 ? 'warn' : ''}`} onClick={onReview}>
+        <span class="stat-label">👀 확인할 것</span>
+        <span class="stat-val">{attention}</span>
+        <span class="stat-sub">{attention > 0 ? '제출물 보러 가기 →' : '지금은 없어요'}</span>
+      </button>
+      <div class={`stat ${distractions > 0 ? 'bad' : 'ok'}`}>
+        <span class="stat-label">🎮 오락 시도</span>
+        <span class="stat-val">
+          {distractions}
+          <small>번</small>
+        </span>
+        <span class="stat-sub">{distractions > 0 ? '아래 「오늘 기록」에서 봐요' : '깨끗해요'}</span>
+      </div>
+    </div>
+  );
+}
+
+const KIND_EMOJI: Record<string, string> = { study: '📘', quiz: '🧠', meal: '🍚', rest: '☕', sleep: '😴', sick: '🤒', other: '📌' };
 
 function itemState(it: ScheduleItem, deviceState: string | undefined, subs: Submission[], review?: string): string {
   if (review === 'exempt') return 'exempt';
