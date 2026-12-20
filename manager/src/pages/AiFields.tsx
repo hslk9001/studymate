@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AiProvider, GlobalSettings, Secrets } from '../types';
 import { DEFAULT_GEMINI_MODEL } from '../types';
-import { cleanApiKey, listGeminiModels, testKey } from '../ai';
+import { cleanApiKey, geminiCheckUrl, listGeminiModels, testKey } from '../ai';
 
 export const CLAUDE_MODELS: [string, string][] = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
@@ -131,11 +131,21 @@ export function AiFields({
           </label>
         </>
       )}
-      <div class="row">
+      <div class="row wrap">
         <button type="button" class="btn" disabled={busy || !key.trim()} onClick={test}>
           {busy ? '확인 중…' : '연결 테스트'}
         </button>
+        {isGemini && key.trim() && (
+          <a class="btn ghost" href={geminiCheckUrl(key)} target="_blank" rel="noreferrer noopener">
+            🔎 구글 답 직접 보기
+          </a>
+        )}
       </div>
+      {isGemini && key.trim() && (
+        <p class="muted small">
+          「연결 테스트」가 안 되면 「🔎 구글 답 직접 보기」를 눌러요. 새 창에 gemini 모델 이름들이 보이면 키는 정상이고, <b>error</b> 가 보이면 키가 틀린 거예요 (message 와 reason 을 확인해요).
+        </p>
+      )}
       <p class="muted small">
         키는 형 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 없게 Claude는 Console의 「한도」에서 월 사용 한도를,
         제미나이는 무료 키(결제 정보 없는 프로젝트)를 쓰세요.

@@ -221,26 +221,38 @@ export function explainGemini(status: number, j: GeminiError): string {
   return `제미나이 오류 (${status})${tag}: ${msg}`;
 }
 
+/** 구글이 이 키에 뭐라고 답하는지 브라우저로 직접 열어 볼 주소 (사파리가 오류를 숨길 때 확인용) */
+export function geminiCheckUrl(rawKey: string): string {
+  return `${GEMINI_BASE}/models?pageSize=5&key=${encodeURIComponent(cleanApiKey(rawKey))}`;
+}
+
+const GEMINI_NET_HELP =
+  '사파리는 구글이 키를 거절하면(특히 새 AQ. 키) 이유를 숨기고 「Load failed」로만 보여 줘요. ① aistudio.google.com/apikey 에서 키 옆 복사 버튼으로 키 전체를 다시 복사해 넣고 ② 설정의 「🔎 구글 답 직접 보기」를 눌러 구글이 뭐라고 하는지 확인해 보세요. 인터넷이 끊겼을 때도 이렇게 떠요.';
+
 async function geminiFetch(rawKey: string, path: string, init?: RequestInit): Promise<unknown> {
   const apiKey = cleanApiKey(rawKey);
   if (!apiKey) throw new AiError('제미나이 API 키가 없어요. 공통 설정에서 넣어 주세요.');
-  const call = async (inQuery: boolean) => {
+  type R = { res: Response; j: GeminiError } | { net: string };
+  const call = async (inQuery: boolean): Promise<R> => {
     const url = `${GEMINI_BASE}/${path}${inQuery ? `${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}` : ''}`;
     const headers: Record<string, string> = { 'content-type': 'application/json', ...((init?.headers as Record<string, string>) ?? {}) };
     if (!inQuery) headers['x-goog-api-key'] = apiKey;
-    let res: Response;
     try {
-      res = await fetch(url, { ...init, headers });
+      const res = await fetch(url, { ...init, headers });
+      return { res, j: (await res.json().catch(() => null)) as GeminiError };
     } catch (e) {
-      throw new AiError(`제미나이에 연결하지 못했어요: ${(e as Error).message}`);
+      return { net: (e as Error).message || String(e) };
     }
-    return { res, j: (await res.json().catch(() => null)) as GeminiError };
   };
-  let { res, j } = await call(false);
-  // 키를 헤더로 보냈는데 거절되면 주소(?key=)로 한 번 더 보내 본다 (새 AQ. 키 대비)
-  if (!res.ok && isKeyRejected(res.status, j)) ({ res, j } = await call(true));
-  if (!res.ok) throw new AiError(explainGemini(res.status, j));
-  return j;
+  let r = await call(false);
+  // 키를 헤더로 보냈는데 거절되거나, 사파리가 응답을 못 읽으면(Load failed) 주소(?key=)로 한 번 더 보내 본다
+  if ('net' in r || (!r.res.ok && isKeyRejected(r.res.status, r.j))) {
+    const r2 = await call(true);
+    if (!('net' in r2) || 'net' in r) r = r2;
+  }
+  if ('net' in r) throw new AiError(`제미나이에 연결하지 못했어요 (${r.net}). ${GEMINI_NET_HELP}`);
+  if (!r.res.ok) throw new AiError(explainGemini(r.res.status, r.j));
+  return r.j;
 }
 
 interface GeminiResponse {
