@@ -121,10 +121,21 @@ export interface AiConfig {
 }
 
 /** 설정과 키에서 지금 쓸 AI 를 고른다 */
+/**
+ * 붙여 넣은 키 정리: 앞뒤 공백·줄바꿈, 따옴표, 「x-goog-api-key:」·「key=」 같은 앞부분을 뗀다.
+ * 제미나이 키는 예전 형식(AIza…)과 새 형식(AQ.…) 둘 다 받는다.
+ */
+export function cleanApiKey(k: string | undefined): string {
+  let v = (k ?? '').replace(/[\s\u200b\ufeff]+/g, '');
+  v = v.replace(/^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)/i, '');
+  v = v.replace(/^["'`]+|["'`]+$/g, '');
+  return v;
+}
+
 export function aiConfig(s: Pick<Settings, 'provider' | 'model' | 'geminiModel'>, sec: Secrets): AiConfig {
   return s.provider === 'gemini'
-    ? { provider: 'gemini', apiKey: sec.geminiApiKey ?? '', model: s.geminiModel }
-    : { provider: 'claude', apiKey: sec.claudeApiKey, model: s.model };
+    ? { provider: 'gemini', apiKey: cleanApiKey(sec.geminiApiKey), model: s.geminiModel }
+    : { provider: 'claude', apiKey: cleanApiKey(sec.claudeApiKey), model: s.model };
 }
 
 type Part = { image: string } | { text: string };
@@ -186,23 +197,49 @@ function jsonSchema(schema: z.ZodType): unknown {
   return js;
 }
 
-async function geminiFetch(apiKey: string, path: string, init?: RequestInit): Promise<unknown> {
+type GeminiError = { error?: { code?: number; message?: string; status?: string; details?: { reason?: string }[] } } | null;
+
+/** 키를 거절당한 경우 (형식이 안 맞거나 틀린 키) */
+const isKeyRejected = (status: number, j: GeminiError) =>
+  (status === 400 || status === 401) && (/api key|credential|ACCESS_TOKEN_TYPE/i.test(j?.error?.message ?? '') || (j?.error?.details ?? []).some((d) => /API_KEY|ACCESS_TOKEN/.test(d.reason ?? '')));
+
+/** 구글이 알려 준 오류를 형이 고칠 수 있는 말로 바꾼다 */
+export function explainGemini(status: number, j: GeminiError): string {
+  const msg = j?.error?.message ?? `HTTP ${status}`;
+  const reason = (j?.error?.details ?? []).map((d) => d.reason).find(Boolean) ?? j?.error?.status ?? '';
+  const tag = reason ? ` [${reason}]` : '';
+  if (isKeyRejected(status, j))
+    return `구글이 이 제미나이 키를 받지 않았어요${tag}. aistudio.google.com/apikey 에서 키 옆 복사 버튼으로 키 전체(AQ. 또는 AIza 로 시작)를 다시 복사해 붙여 넣어 주세요. 그래도 안 되면 키를 새로 만들어 보세요.`;
+  if (status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(msg + reason))
+    return `이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요${tag}. AI Studio에서 키를 새로 만들거나, Google Cloud 콘솔에서 「Generative Language API」를 사용 설정해 주세요.`;
+  if (status === 403 && /blocked|API_KEY_SERVICE_BLOCKED|restrict/i.test(msg + reason))
+    return `이 키는 Gemini API를 쓰지 못하게 제한돼 있어요${tag}. Google Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보 → 이 키 → 「API 제한사항」에 Generative Language API를 넣거나, AI Studio에서 키를 새로 만들어 주세요.`;
+  if (status === 403) return `이 제미나이 키로는 쓸 수 없어요 (권한)${tag}: ${msg}`;
+  if (status === 404) return '그 제미나이 모델을 찾을 수 없어요. 공통 설정에서 「모델 목록」으로 다시 골라 주세요.';
+  if (status === 429) return '제미나이 무료 한도를 다 썼거나 요청이 너무 많아요. 조금 뒤에 다시 해 주세요.';
+  if (status === 400 && /location is not supported|FAILED_PRECONDITION/i.test(msg + reason)) return `이 지역에서는 제미나이 무료 API를 쓸 수 없대요${tag}.`;
+  return `제미나이 오류 (${status})${tag}: ${msg}`;
+}
+
+async function geminiFetch(rawKey: string, path: string, init?: RequestInit): Promise<unknown> {
+  const apiKey = cleanApiKey(rawKey);
   if (!apiKey) throw new AiError('제미나이 API 키가 없어요. 공통 설정에서 넣어 주세요.');
-  let res: Response;
-  try {
-    res = await fetch(`${GEMINI_BASE}/${path}`, { ...init, headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey, ...(init?.headers ?? {}) } });
-  } catch (e) {
-    throw new AiError(`제미나이에 연결하지 못했어요: ${(e as Error).message}`);
-  }
-  const j = (await res.json().catch(() => null)) as { error?: { message?: string; status?: string } } | null;
-  if (!res.ok) {
-    const msg = j?.error?.message ?? `HTTP ${res.status}`;
-    if (res.status === 400 && /api key/i.test(msg)) throw new AiError('제미나이 API 키가 맞지 않아요.');
-    if (res.status === 403) throw new AiError('이 제미나이 키로는 쓸 수 없어요 (권한).');
-    if (res.status === 404) throw new AiError('그 제미나이 모델을 찾을 수 없어요. 공통 설정에서 「모델 목록」으로 다시 골라 주세요.');
-    if (res.status === 429) throw new AiError('제미나이 무료 한도를 다 썼거나 요청이 너무 많아요. 조금 뒤에 다시 해 주세요.');
-    throw new AiError(`제미나이 오류 (${res.status}): ${msg}`);
-  }
+  const call = async (inQuery: boolean) => {
+    const url = `${GEMINI_BASE}/${path}${inQuery ? `${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}` : ''}`;
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...((init?.headers as Record<string, string>) ?? {}) };
+    if (!inQuery) headers['x-goog-api-key'] = apiKey;
+    let res: Response;
+    try {
+      res = await fetch(url, { ...init, headers });
+    } catch (e) {
+      throw new AiError(`제미나이에 연결하지 못했어요: ${(e as Error).message}`);
+    }
+    return { res, j: (await res.json().catch(() => null)) as GeminiError };
+  };
+  let { res, j } = await call(false);
+  // 키를 헤더로 보냈는데 거절되면 주소(?key=)로 한 번 더 보내 본다 (새 AQ. 키 대비)
+  if (!res.ok && isKeyRejected(res.status, j)) ({ res, j } = await call(true));
+  if (!res.ok) throw new AiError(explainGemini(res.status, j));
   return j;
 }
 

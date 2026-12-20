@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -74,11 +76,22 @@ func NewFor(provider, apiKey, model, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = "https://generativelanguage.googleapis.com"
 	}
-	return &Client{model: model, provider: "gemini", key: apiKey, base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{model: model, provider: "gemini", key: CleanKey(apiKey), base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 60 * time.Second}}
+}
+
+var keySpace = regexp.MustCompile(`[\s\x{200b}\x{feff}]+`)
+var keyPrefix = regexp.MustCompile(`(?i)^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)`)
+
+// CleanKey: 붙여 넣은 키 정리 (공백·줄바꿈·따옴표·앞부분). 제미나이 키는 AIza… 와 새 AQ.… 둘 다
+func CleanKey(k string) string {
+	v := keySpace.ReplaceAllString(k, "")
+	v = keyPrefix.ReplaceAllString(v, "")
+	return strings.Trim(v, "\"'`")
 }
 
 // New: baseURL 은 테스트용 (비우면 실제 API)
 func New(apiKey, model, baseURL string) *Client {
+	apiKey = CleanKey(apiKey)
 	opts := []option.RequestOption{option.WithAPIKey(apiKey), option.WithMaxRetries(2), option.WithRequestTimeout(60 * time.Second)}
 	if baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
@@ -179,6 +192,45 @@ func (c *Client) claude(ctx context.Context, prompt string) (string, error) {
 	return text.String(), nil
 }
 
+type geminiErr struct {
+	Error struct {
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Details []struct {
+			Reason string `json:"reason"`
+		} `json:"details"`
+	} `json:"error"`
+}
+
+func parseGeminiErr(data []byte) (msg, reason string) {
+	var e geminiErr
+	_ = json.Unmarshal(data, &e)
+	for _, d := range e.Error.Details {
+		if d.Reason != "" {
+			reason = d.Reason
+			break
+		}
+	}
+	if reason == "" {
+		reason = e.Error.Status
+	}
+	return e.Error.Message, reason
+}
+
+func geminiKeyRejected(code int, data []byte) bool {
+	msg, reason := parseGeminiErr(data)
+	m := strings.ToLower(msg)
+	return (code == 400 || code == 401) && (strings.Contains(m, "api key") || strings.Contains(m, "credential") ||
+		strings.Contains(reason, "API_KEY") || strings.Contains(reason, "ACCESS_TOKEN"))
+}
+
+func geminiReason(data []byte) string {
+	if _, reason := parseGeminiErr(data); reason != "" {
+		return " [" + reason + "]"
+	}
+	return ""
+}
+
 var geminiBlocked = map[string]bool{"SAFETY": true, "PROHIBITED_CONTENT": true, "BLOCKLIST": true, "SPII": true, "RECITATION": true, "IMAGE_SAFETY": true, "IMAGE_PROHIBITED_CONTENT": true}
 
 // gemini: generateContent 에 JSON 스키마를 걸어 묻는다 (manager/src/ai.ts 와 같은 모양)
@@ -189,20 +241,39 @@ func (c *Client) gemini(ctx context.Context, prompt string) (string, error) {
 		"generationConfig":  map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema()},
 	}
 	buf, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/v1beta/models/"+c.model+":generateContent", bytes.NewReader(buf))
+	call := func(inQuery bool) (int, []byte, error) {
+		u := c.base + "/v1beta/models/" + c.model + ":generateContent"
+		if inQuery {
+			u += "?key=" + url.QueryEscape(c.key)
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", u, bytes.NewReader(buf))
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if !inQuery {
+			req.Header.Set("x-goog-api-key", c.key)
+		}
+		res, err := c.hc.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer res.Body.Close()
+		data, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+		return res.StatusCode, data, nil
+	}
+	code, data, err := call(false)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", c.key)
-	res, err := c.hc.Do(req)
-	if err != nil {
-		return "", err
+	// 키를 헤더로 보냈는데 거절되면 주소(?key=)로 한 번 더 보내 본다 (새 AQ. 키 대비)
+	if code != 200 && geminiKeyRejected(code, data) {
+		if code, data, err = call(true); err != nil {
+			return "", err
+		}
 	}
-	defer res.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if res.StatusCode != 200 {
-		return "", fmt.Errorf("gemini %d", res.StatusCode)
+	if code != 200 {
+		return "", fmt.Errorf("gemini %d%s", code, geminiReason(data))
 	}
 	var r struct {
 		Candidates []struct {

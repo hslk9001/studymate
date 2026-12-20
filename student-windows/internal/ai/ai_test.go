@@ -54,3 +54,27 @@ func TestGeminiBlockedIsRefusal(t *testing.T) {
 		t.Fatalf("막힌 응답은 거절: %v", err)
 	}
 }
+
+func TestGeminiAqKeyRetriesInQuery(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("x-goog-api-key")+"|"+r.URL.Query().Get("key"))
+		if r.Header.Get("x-goog-api-key") != "" {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"error":{"code":401,"message":"API key not valid. Please pass a valid API key.","status":"UNAUTHENTICATED","details":[{"reason":"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"label\":\"유튜브\",\"entertainment\":true,\"category\":\"video\",\"reason\":\"영상\"}"}]},"finishReason":"STOP"}]}`))
+	}))
+	defer srv.Close()
+	c := NewFor("gemini", " \"AQ.Ab8-x_y.z\"\n", "", srv.URL)
+	if _, err := c.gemini(context.Background(), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "AQ.Ab8-x_y.z|" || got[1] != "|AQ.Ab8-x_y.z" {
+		t.Fatalf("calls %v", got)
+	}
+	if CleanKey("x-goog-api-key: AIzaSyX") != "AIzaSyX" {
+		t.Fatal("clean")
+	}
+}

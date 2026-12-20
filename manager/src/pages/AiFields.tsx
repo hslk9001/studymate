@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AiProvider, GlobalSettings, Secrets } from '../types';
 import { DEFAULT_GEMINI_MODEL } from '../types';
-import { listGeminiModels, testKey } from '../ai';
+import { cleanApiKey, listGeminiModels, testKey } from '../ai';
 
 export const CLAUDE_MODELS: [string, string][] = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
@@ -74,14 +74,14 @@ export function AiFields({
           <label>
             제미나이 API 키{' '}
             <span class="muted small">
-              (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> → 「API 키 만들기」, AIza 로 시작)
+              (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> → 「API 키 만들기」, AQ. 또는 AIza 로 시작)
             </span>
             <input
               type="password"
               autoComplete="off"
-              placeholder="AIza..."
+              placeholder="AQ.… 또는 AIza…"
               value={sec.geminiApiKey ?? ''}
-              onInput={(e) => setSec({ geminiApiKey: (e.target as HTMLInputElement).value })}
+              onInput={(e) => setSec({ geminiApiKey: cleanApiKey((e.target as HTMLInputElement).value) })}
             />
           </label>
           <label>
@@ -115,7 +115,7 @@ export function AiFields({
               autoComplete="off"
               placeholder="sk-ant-..."
               value={sec.claudeApiKey}
-              onInput={(e) => setSec({ claudeApiKey: (e.target as HTMLInputElement).value })}
+              onInput={(e) => setSec({ claudeApiKey: cleanApiKey((e.target as HTMLInputElement).value) })}
             />
           </label>
           <label>

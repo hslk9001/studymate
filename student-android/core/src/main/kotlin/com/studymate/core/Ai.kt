@@ -87,11 +87,47 @@ class Ai(
         }
 
         /** 설정에 맞는 AI. 키가 없으면 null */
+        /** 붙여 넣은 키 정리 (공백·줄바꿈·따옴표·「x-goog-api-key:」 같은 앞부분). 제미나이 키는 AIza… 와 새 AQ.… 둘 다 */
+        fun cleanKey(k: String): String {
+            var v = k.replace(Regex("""[\s\u200b\ufeff]+"""), "")
+            v = v.replace(Regex("""^(x-goog-api-key:|x-api-key:|key=|apikey=|GEMINI_API_KEY=|GOOGLE_API_KEY=|ANTHROPIC_API_KEY=)""", RegexOption.IGNORE_CASE), "")
+            return v.trim('"', '\'', '`')
+        }
+
+        private fun errorParts(raw: String): Triple<String, String, String> = runCatching {
+            val e = AppJson.parseToJsonElement(raw).jsonObject["error"]!!.jsonObject
+            val msg = e["message"]?.jsonPrimitive?.content ?: ""
+            val status = e["status"]?.jsonPrimitive?.content ?: ""
+            val reason = (e["details"] as? JsonArray)?.firstNotNullOfOrNull { it.jsonObject["reason"]?.jsonPrimitive?.content } ?: ""
+            Triple(msg, status, reason)
+        }.getOrDefault(Triple("", "", ""))
+
+        fun geminiKeyRejected(code: Int, raw: String): Boolean {
+            val (msg, _, reason) = errorParts(raw)
+            return (code == 400 || code == 401) &&
+                (Regex("api key|credential|ACCESS_TOKEN_TYPE", RegexOption.IGNORE_CASE).containsMatchIn(msg) || reason.contains("API_KEY") || reason.contains("ACCESS_TOKEN"))
+        }
+
+        fun explainGemini(code: Int, raw: String, model: String = ""): String {
+            val (msg, status, reason) = errorParts(raw)
+            val tag = (reason.ifBlank { status }).let { if (it.isBlank()) "" else " [$it]" }
+            val all = msg + reason
+            return when {
+                geminiKeyRejected(code, raw) -> "구글이 이 제미나이 키를 받지 않았어요$tag. 형한테 매니저 설정에서 키(AQ. 또는 AIza 로 시작)를 다시 붙여 넣어 달라고 해요"
+                code == 403 && Regex("SERVICE_DISABLED|has not been used|is disabled", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요$tag"
+                code == 403 && Regex("blocked|SERVICE_BLOCKED|restrict", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키는 Gemini API를 쓰지 못하게 제한돼 있어요$tag"
+                code == 403 -> "이 제미나이 키로는 쓸 수 없어요 (권한)$tag"
+                code == 404 -> "제미나이 모델 ${model}을(를) 찾을 수 없어요"
+                code == 429 -> "제미나이 무료 한도를 다 썼거나 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
+                else -> "제미나이 오류 ($code)$tag ${msg.take(120)}"
+            }
+        }
+
         fun of(settings: Settings, secrets: Secrets, http: OkHttpClient = FirestoreRest.defaultHttp): Ai? =
             if (settings.provider == "gemini") {
-                secrets.geminiApiKey.trim().takeIf { it.isNotBlank() }?.let { Ai(it, settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }, provider = "gemini", http = http) }
+                cleanKey(secrets.geminiApiKey).takeIf { it.isNotBlank() }?.let { Ai(it, settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }, provider = "gemini", http = http) }
             } else {
-                secrets.claudeApiKey.trim().takeIf { it.isNotBlank() }?.let { Ai(it, settings.model.ifBlank { "claude-opus-5-5" }, http = http) }
+                cleanKey(secrets.claudeApiKey).takeIf { it.isNotBlank() }?.let { Ai(it, settings.model.ifBlank { "claude-opus-5-5" }, http = http) }
             }
 
         // ---- 출력 JSON 스키마 ----
@@ -289,31 +325,26 @@ class Ai(
             }
         }.toString()
         val base = baseUrl.ifBlank { "https://generativelanguage.googleapis.com" }.trimEnd('/')
-        val req = Request.Builder()
-            .url("$base/v1beta/models/${model}:generateContent")
-            .header("x-goog-api-key", apiKey)
-            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val raw = try {
-            http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build().newCall(req).execute().use { res ->
-                val text = res.body?.string() ?: ""
-                if (!res.isSuccessful) {
-                    val msg = runCatching { AppJson.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content }.getOrNull() ?: ""
-                    throw AiException(
-                        when {
-                            res.code == 400 && msg.contains("api key", ignoreCase = true) -> "제미나이 API 키가 맞지 않아요"
-                            res.code == 403 -> "이 제미나이 키로는 쓸 수 없어요 (권한)"
-                            res.code == 404 -> "제미나이 모델 ${model}을(를) 찾을 수 없어요"
-                            res.code == 429 -> "제미나이 무료 한도를 다 썼거나 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
-                            else -> "제미나이 오류 (${res.code}) ${msg.take(120)}"
-                        },
-                    )
-                }
-                text
+        val key = cleanKey(apiKey)
+        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        fun call(inQuery: Boolean): Pair<Int, String> {
+            val url = "$base/v1beta/models/${model}:generateContent" + if (inQuery) "?key=" + java.net.URLEncoder.encode(key, "UTF-8") else ""
+            val b = Request.Builder().url(url).post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (!inQuery) b.header("x-goog-api-key", key)
+            return try {
+                client.newCall(b.build()).execute().use { res -> res.code to (res.body?.string() ?: "") }
+            } catch (e: IOException) {
+                throw AiException("인터넷 연결을 확인해 주세요", e)
             }
-        } catch (e: IOException) {
-            throw AiException("인터넷 연결을 확인해 주세요", e)
         }
+        var (code, raw) = call(false)
+        // 키를 헤더로 보냈는데 거절되면 주소(?key=)로 한 번 더 보내 본다 (새 AQ. 키 대비)
+        if (code !in 200..299 && geminiKeyRejected(code, raw)) {
+            val r = call(true)
+            code = r.first
+            raw = r.second
+        }
+        if (code !in 200..299) throw AiException(explainGemini(code, raw, model))
         val o = AppJson.parseToJsonElement(raw).jsonObject
         if (o["promptFeedback"]?.jsonObject?.get("blockReason") != null) throw AiException("제미나이가 이 요청을 처리하지 않았어요")
         val cand = (o["candidates"] as? JsonArray)?.firstOrNull()?.jsonObject ?: throw AiException("제미나이가 답을 주지 않았어요")

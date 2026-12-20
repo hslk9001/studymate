@@ -213,6 +213,29 @@ class NetworkTest {
     }
 
     @Test
+    fun geminiNewAqKeyRetriesInQueryAndExplains() {
+        val server = MockWebServer()
+        val rejected = """{"error":{"code":401,"message":"API key not valid. Please pass a valid API key.","status":"UNAUTHENTICATED","details":[{"reason":"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}"""
+        server.enqueue(MockResponse().setResponseCode(401).setBody(rejected))
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"{\"answer\":\"ok\"}"}]},"finishReason":"STOP"}]}"""))
+        server.enqueue(MockResponse().setResponseCode(401).setBody(rejected))
+        server.enqueue(MockResponse().setResponseCode(401).setBody(rejected))
+        server.start()
+        val base = server.url("/").toString().trimEnd('/')
+        val ai2 = Ai(" \"AQ.Ab8-x_y.z\"\n", "gemini-test", base, provider = "gemini")
+        assertEquals("ok", ai2.answerQuestion("q", "", null))
+        val r1 = server.takeRequest()
+        assertEquals("AQ.Ab8-x_y.z", r1.getHeader("x-goog-api-key"))
+        val r2 = server.takeRequest()
+        assertEquals(null, r2.getHeader("x-goog-api-key"))
+        assertEquals("/v1beta/models/gemini-test:generateContent?key=AQ.Ab8-x_y.z", r2.path)
+        val e = runCatching { ai2.answerQuestion("q", "", null) }.exceptionOrNull()
+        assertTrue(e?.message, e is AiException && e.message!!.contains("ACCESS_TOKEN_TYPE_UNSUPPORTED"))
+        assertEquals("AIzaSyX", Ai.cleanKey("x-goog-api-key: AIzaSyX"))
+        server.shutdown()
+    }
+
+    @Test
     fun aiOfPicksProvider() {
         assertEquals(null, Ai.of(Settings(provider = "gemini"), Secrets(claudeApiKey = "sk")))
         assertEquals("gemini", Ai.of(Settings(provider = "gemini"), Secrets(geminiApiKey = "AIza"))!!.provider)
