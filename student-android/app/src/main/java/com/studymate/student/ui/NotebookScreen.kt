@@ -143,7 +143,7 @@ fun NotebookScreen(st: LocalState, nav: Nav) {
 }
 
 @Composable
-private fun NoteCard(w: Notebook.Wrong, known: Boolean, onKnown: (Boolean) -> Unit) {
+internal fun NoteCard(w: Notebook.Wrong, known: Boolean, onKnown: (Boolean) -> Unit) {
     val q = w.q
     val mc = q.type == "mc" && q.choices.isNotEmpty()
     var pick by remember(w.key) { mutableStateOf("") }

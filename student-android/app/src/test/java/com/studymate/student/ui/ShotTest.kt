@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -149,6 +152,42 @@ class ShotTest {
     @Test fun plan() {
         val now = at(16, 42)
         shot("plan", state(now, Modes.WEAK)) { ScheduleScreen(Nav()) }
+    }
+
+    @Test fun notes() {
+        val w1 = com.studymate.core.Notebook.Wrong(
+            "s1_0", dk, "한국사 퀴즈", "한국사",
+            QuizQuestion("q1", "mc", "조선을 세운 사람은 누구인가요?", listOf("왕건", "이성계", "세종", "정도전"), "이성계", "1392년 이성계가 조선을 세웠어요."),
+            "왕건", "왕건은 고려를 세웠어요.", 0,
+        )
+        val w2 = com.studymate.core.Notebook.Wrong(
+            "s1_1", dk, "영어 단어", "영어",
+            QuizQuestion("q2", "short", "'abandon' 의 뜻은?", answer = "버리다"),
+            "포기", "", 0,
+        )
+        shot("notes") {
+            androidx.compose.foundation.layout.Column(
+                Modifier.padding(24.dp).widthIn(max = 820.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+            ) {
+                NoteCard(w1, known = false) {}
+                NoteCard(w2, known = true) {}
+            }
+        }
+    }
+
+    @Test fun warn() {
+        val now = at(16, 42)
+        val nav = Nav().apply {
+            blocked = "com.google.android.youtube"
+            blockedAt = now
+        }
+        shot("warn") { WarnDialog(state(now), now, nav) }
+    }
+
+    @Test fun planWeek() {
+        val now = at(16, 42)
+        shot("plan-week", state(now, Modes.WEAK)) { ScheduleScreen(Nav(), startWeek = true) }
     }
 
     @Test fun setup() {

@@ -87,9 +87,11 @@ export function Dashboard() {
         />
       )}
 
-      <MemoCard schedule={schedule} today={today} />
-
-      <ExamsCard />
+      {/* 넓은 화면(아이패드 가로)에서는 메모와 시험을 나란히 */}
+      <div class="duo">
+        <MemoCard schedule={schedule} today={today} />
+        <ExamsCard />
+      </div>
 
       <DevicesCard />
 
@@ -218,7 +220,7 @@ function MemoCard({ schedule, today }: { schedule: Schedule | null; today: strin
           </button>
         )}
       </div>
-      {!cur && <div class="muted small">쓴 말이 학생 태블릿·아이폰 첫 화면 맨 위에 「📌 메모」로 보여요. 일정 편집의 메모 칸과 같아요.</div>}
+      {!cur && <div class="muted small">학생 태블릿·아이폰 첫 화면 맨 위에 보여요.</div>}
     </section>
   );
 }

@@ -2135,6 +2135,22 @@ button.stat:active {
   }
 }
 
+/* 두 카드를 넓은 화면에서 나란히 */
+.duo {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0 14px;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .duo {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.duo > .card {
+  min-width: 0;
+}
+
 /* 매니저 오늘 화면의 메모 칸 */
 .memo-form {
   gap: 8px;
