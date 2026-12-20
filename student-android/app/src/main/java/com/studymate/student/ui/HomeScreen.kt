@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Engine
 import com.studymate.core.progressKey
+import com.studymate.student.Updater
 import com.studymate.student.Clock
 import com.studymate.student.Flows
 import com.studymate.student.LocalState
@@ -102,6 +103,20 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
                 TextButton({ pinFor = true }) { Text("⚙️", fontSize = 26.sp) }
             }
 
+            // ---- 새 버전 ----
+            if (st.updateAvailable.isNotBlank()) {
+                Section(container = C.PrimarySoft) {
+                    Text("📲 새 버전 ${st.updateAvailable} 이 나왔어요.", fontSize = 16.sp, color = C.Primary, fontWeight = FontWeight.Bold)
+                    if (Updater.canInstall(ctx)) {
+                        SoftButton("지금 업데이트", { Updater.installPending(ctx) })
+                    } else {
+                        Text("한 번만 「이 출처 허용」을 켜 주면 다음부터 알아서 받아요.", fontSize = 14.sp, color = C.Muted)
+                        SoftButton("업데이트 허용", {
+                            try { ctx.startActivity(Updater.permissionIntent(ctx).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                        })
+                    }
+                }
+            }
             // ---- 보호 기능 경고 ----
             if (!Protect.requiredOk(st.protections) && st.protectionsKnown) {
                 Section(container = C.WarnSoft) {

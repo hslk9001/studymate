@@ -126,6 +126,7 @@ object Sync {
         Alarms.schedule(ctx, o.nextWakeAt)
         Notifier.refreshOngoing(ctx)
         if (Policy.locked(Store.current, now)) GuardAccessibilityService.enforceNow()
+        Updater.maybeCheck(ctx)
     }
 
     // ---------------------------------------------------------------- 받아오기

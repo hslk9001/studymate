@@ -30,6 +30,9 @@ android {
         // CI가 VERSION_CODE(빌드 번호)를 넣어 준다. 업데이트 설치가 되려면 이 숫자가 계속 커져야 한다.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+        // 자동 업데이트 주소. CI(GitHub Actions)가 저장소 이름을 넣어 준다. 비어 있으면 자동 업데이트 안 함
+        val repo = System.getenv("GITHUB_REPOSITORY").orEmpty()
+        buildConfigField("String", "UPDATE_BASE", "\"" + (if (repo.isBlank()) "" else "https://github.com/$repo/releases/download/student-app/") + "\"")
     }
 
     signingConfigs {

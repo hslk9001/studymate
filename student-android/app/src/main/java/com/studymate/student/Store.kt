@@ -69,6 +69,11 @@ data class LocalState(
     val aiApps: Map<String, AiAppVerdict> = emptyMap(),
     val aiCallsDate: String = "",
     val aiCalls: Int = 0,
+    // ---- 자동 업데이트 ----
+    val updateCheckedAt: Long = 0,
+    /** 받을 수 있는 새 버전 이름. 없으면 "" */
+    val updateAvailable: String = "",
+    val updateError: String = "",
 )
 
 object Store {

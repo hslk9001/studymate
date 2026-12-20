@@ -42,7 +42,7 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION_NAME}" -o StudyMatePC.exe .
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION_NAME} -X main.updateRepo=${GITHUB_REPOSITORY}" -o StudyMatePC.exe .
       - uses: actions/upload-artifact@v7
         with:
           name: StudyMatePC
@@ -94,6 +94,12 @@ jobs:
         with:
           name: StudyMatePC
           path: bin
+      - name: 자동 업데이트 정보 (version.json)
+        run: |
+          SHA=$(sha256sum bin/StudyMatePC.exe | cut -d' ' -f1)
+          SIZE=$(stat -c %s bin/StudyMatePC.exe)
+          printf '{"version":"%s","sha256":"%s","size":%s}\n' "$VERSION_NAME" "$SHA" "$SIZE" > bin/version.json
+          cat bin/version.json
       - name: 릴리스에 올리기
         uses: softprops/action-gh-release@v3
         with:
@@ -103,7 +109,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: false
           overwrite_files: true
-          files: bin/StudyMatePC.exe
+          files: |
+            bin/StudyMatePC.exe
+            bin/version.json
           body: |
             동생 윈도우 PC에 설치하는 StudyMate PC 지킴이예요. 지금 버전: ${{ env.VERSION_NAME }}
             관리자 계정으로 받아서 더블클릭 → 형 매니저 앱의 연결 코드를 붙여넣고 「설치하기」.

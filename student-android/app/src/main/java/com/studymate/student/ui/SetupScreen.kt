@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.studymate.student.Updater
 import com.studymate.student.Protect
 
 private fun open(ctx: Context, i: Intent) {
@@ -99,6 +100,12 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
                     "삼성 태블릿이면 설정 → 배터리 → 백그라운드 사용 제한 → 「절전 예외 앱」에도 스터디메이트를 추가해 주세요.",
                 p.batteryOptIgnored, optional = true,
             ) { open(ctx, Protect.batterySettings(ctx)) }
+            if (Updater.enabled() && !p.deviceOwner) {
+                Step(
+                    "자동 업데이트 허용", "「이 출처 허용」을 켜 두면 새 버전이 나왔을 때 앱이 알아서 받아요. 설치할 때 「업데이트」만 누르면 돼요.",
+                    ctx.packageManager.canRequestPackageInstalls(), optional = true,
+                ) { open(ctx, Updater.permissionIntent(ctx)) }
+            }
             if (!p.exactAlarm) {
                 Step("7. 알람 및 리마인더 허용", "정확한 시간에 알림을 보내요.", p.exactAlarm, optional = true) {
                     open(ctx, Protect.exactAlarmSettings(ctx))

@@ -43,6 +43,7 @@ type service struct {
 	quickCrashes map[uint32]int
 	nextSpawn    map[uint32]time.Time
 	logoffAt     time.Time
+	restart      chan struct{}
 }
 
 func runService() int {
@@ -71,10 +72,12 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 	s.agents = map[uint32]*agentProc{}
 	s.quickCrashes = map[uint32]int{}
 	s.nextSpawn = map[uint32]time.Time{}
+	s.restart = make(chan struct{}, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
+	go func() { defer wg.Done(); s.updater(ctx) }()
 	go func() { defer wg.Done(); s.g.Run(ctx) }()
 	go func() {
 		defer wg.Done()
@@ -91,7 +94,30 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 	go func() { defer wg.Done(); s.supervise(ctx) }()
 
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
-	for c := range r {
+	for {
+		var c svc.ChangeRequest
+		select {
+		case cr, ok := <-r:
+			if !ok {
+				cancel()
+				return false, 0
+			}
+			c = cr
+		case <-s.restart:
+			// 새 버전으로 바꿔 끼웠다: 실패 코드로 끝내면 윈도우가 복구 설정대로 새 파일로 다시 켠다
+			s.stopping.Store(true)
+			st <- svc.Status{State: svc.StopPending, WaitHint: 10000}
+			s.g.OnServiceStopping(context.Background(), false)
+			cancel()
+			s.stopAgents()
+			done := make(chan struct{})
+			go func() { wg.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+			return false, 1
+		}
 		switch c.Cmd {
 		case svc.Interrogate:
 			st <- c.CurrentStatus
@@ -123,8 +149,6 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 			return false, 0
 		}
 	}
-	cancel()
-	return false, 0
 }
 
 func (s *service) poke() {

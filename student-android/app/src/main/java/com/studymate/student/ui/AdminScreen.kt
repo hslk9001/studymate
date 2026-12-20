@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.studymate.student.Updater
 import com.studymate.student.BuildConfig
 import com.studymate.student.Clock
 import com.studymate.student.Flows
@@ -98,6 +99,23 @@ fun AdminScreen(nav: Nav) {
             Section(title = "연결 끊기") {
                 Text("이 태블릿의 기록을 지우고 처음 화면으로 돌아가요. 형 앱에 기록이 남아요.", fontSize = 15.sp)
                 SoftButton("연결 끊기", { confirmUnpair = true })
+            }
+            if (Updater.enabled()) {
+                Section(title = "업데이트") {
+                    Text(
+                        when {
+                            st.updateAvailable.isNotBlank() -> "새 버전 ${st.updateAvailable} 이 있어요."
+                            st.updateError.isNotBlank() -> "확인 실패: ${st.updateError}"
+                            st.updateCheckedAt > 0 -> "최신 버전이에요."
+                            else -> "아직 확인하지 않았어요."
+                        },
+                        fontSize = 15.sp,
+                    )
+                    SoftButton("지금 확인", {
+                        Updater.maybeCheck(ctx, force = true)
+                        msg = "새 버전을 확인하고 있어요. 있으면 바로 설치 창이 떠요."
+                    })
+                }
             }
             Text("스터디메이트 ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = C.Muted)
             if (msg.isNotBlank()) Alert(msg, fg = C.Primary, bg = C.PrimarySoft)

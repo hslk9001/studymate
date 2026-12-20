@@ -65,6 +65,10 @@ jobs:
             echo "::error::디버그 키로 서명됐어요. 서명 Secret 값을 확인해 주세요."; exit 1
           fi
           rm -f "$RUNNER_TEMP/release.jks"
+          SHA=$(sha256sum "$RUNNER_TEMP/studymate-student.apk" | cut -d' ' -f1)
+          SIZE=$(stat -c %s "$RUNNER_TEMP/studymate-student.apk")
+          printf '{"versionCode":%s,"versionName":"%s","sha256":"%s","size":%s}\n' "$VERSION_CODE" "$VERSION_NAME" "$SHA" "$SIZE" > "$RUNNER_TEMP/version.json"
+          cat "$RUNNER_TEMP/version.json"
 
       - name: 릴리스에 올리기
         uses: softprops/action-gh-release@v3
@@ -75,7 +79,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: false
           overwrite_files: true
-          files: ${{ runner.temp }}/studymate-student.apk
+          files: |
+            ${{ runner.temp }}/studymate-student.apk
+            ${{ runner.temp }}/version.json
           body: |
             동생 태블릿에 설치하는 스터디메이트 앱이에요. 지금 버전: ${{ env.VERSION_NAME }}
             태블릿에서 이 주소를 열면 최신 버전을 받을 수 있어요:
