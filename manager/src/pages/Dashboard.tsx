@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, deviceIcon } from '../state';
-import type { AppEvent, Exam, ItemProgressSummary, Schedule, ScheduleItem, Submission } from '../types';
+import type { AppEvent, Exam, ItemProgressSummary, RewardGoal, Schedule, ScheduleItem, Submission } from '../types';
 import { KIND_LABEL } from '../types';
 import { dateKey, dateLabel, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { DevicesCard } from './Devices';
-import { todayStatus, usePastStreak } from '../outcomes';
+import { rewardProgress, todayStatus, usePastStreak, type RewardProgress, type TodayStatus } from '../outcomes';
 
 const EVENT_ICON: Record<string, string> = {
   lock: '🔒',
@@ -24,7 +24,7 @@ const EVENT_ICON: Record<string, string> = {
 };
 
 export function Dashboard() {
-  const { db, devices, command, toast, go } = useApp();
+  const { db, devices, command, toast, go, settings } = useApp();
   const today = dateKey();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [subs, setSubs] = useState<Submission[]>([]);
@@ -55,6 +55,8 @@ export function Dashboard() {
   const deviceById = new Map(devices.map((d) => [d.id, d]));
   const states = new Map(items.map((it) => [it.id, itemState(it, deviceToday[it.id]?.state, subs, command.reviews[`${today}_${it.id}`]?.status)]));
   const pastStreakN = usePastStreak(db, today, command);
+  const todayTs = todayStatus(items.filter((it) => it.requirePhoto || it.kind === 'quiz').map((it) => states.get(it.id) ?? ''));
+  const reward = pastStreakN === null ? null : rewardProgress(settings.reward, pastStreakN, todayTs);
   const totalDistractions = devices.reduce(
     (n, d) => n + (d.today?.date === today ? Object.values(d.today.items ?? {}).reduce((a, x) => a + (x?.distractions ?? 0), 0) : 0),
     0,
@@ -90,7 +92,10 @@ export function Dashboard() {
       {/* 넓은 화면(아이패드 가로)에서는 메모와 시험을 나란히 */}
       <div class="duo">
         <MemoCard schedule={schedule} today={today} />
-        <ExamsCard />
+        <div class="stack">
+          <ExamsCard />
+          <RewardCard progress={reward} today={todayTs} />
+        </div>
       </div>
 
       <DevicesCard />
@@ -286,6 +291,102 @@ function ExamsCard() {
           <button class="btn primary" onClick={add}>
             넣기
           </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const REWARD_DAYS = [3, 5, 7, 10, 14, 21, 30];
+
+/** 🎁 보상 목표: 「N일 연속 다 하면 ○○」. 학생 첫 화면에 진행(4/7)이 보이고, 달성한 날 하루 마무리 알림에 들어간다 */
+function RewardCard({ progress, today }: { progress: RewardProgress | null; today: TodayStatus }) {
+  const { db, settings, toast, person } = useApp();
+  const goal: RewardGoal = settings.reward ?? { days: 7, text: '' };
+  const on = goal.text.trim() !== '' && goal.days >= 2;
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState(goal.days >= 2 ? goal.days : 7);
+  const [text, setText] = useState(goal.text);
+  useEffect(() => {
+    if (open) return;
+    setDays(goal.days >= 2 ? goal.days : 7);
+    setText(goal.text);
+  }, [goal.days, goal.text, open]);
+  const name = person?.name ?? '학생';
+  const save = async (reward: RewardGoal, ok: string) => {
+    try {
+      await db.saveSettings({ ...settings, reward });
+      toast(ok);
+      setOpen(false);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+  const submit = () => {
+    const t = text.trim().slice(0, 40);
+    if (!t) return toast('받을 것을 적어 주세요', 'err');
+    void save({ days, text: t }, `${name} 첫 화면에 「${days}일 연속 다 하면 ${t}」로 보여요`);
+  };
+  return (
+    <section class="card reward-card">
+      <div class="card-head">
+        <h3>🎁 보상 목표</h3>
+        <button class="btn ghost small" onClick={() => setOpen(!open)}>
+          {open ? '닫기' : on ? '바꾸기' : '＋ 정하기'}
+        </button>
+      </div>
+      {!open && !on && (
+        <div class="muted small">「7일 연속 다 하면 주말에 게임 1시간」처럼 정해 두면 {name} 첫 화면에 진행(4/7)이 보이고, 달성한 날 하루 마무리 알림으로 알려 줘요.</div>
+      )}
+      {!open && on && (
+        <div class="reward-now">
+          <div class="reward-goal">
+            <b>{goal.days}일 연속</b> 다 하면 「{goal.text.trim()}」
+          </div>
+          {progress?.reached ? (
+            <div class="reward-hit">🎉 {today === 'complete' ? '오늘' : '어제'} {progress.need}일 연속 달성! 챙겨 주세요</div>
+          ) : progress ? (
+            <>
+              <div class="progress">
+                <span style={{ width: `${Math.round((progress.have / progress.need) * 100)}%` }} />
+              </div>
+              <div class="muted small">
+                {progress.have}/{progress.need}일 · {progress.need - progress.have}일 남았어요 (오늘 포함)
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+      {open && (
+        <div class="reward-form">
+          <div class="seg small wrap" role="group" aria-label="며칠 연속">
+            {REWARD_DAYS.map((d) => (
+              <button key={d} class={d === days ? 'on' : ''} onClick={() => setDays(d)}>
+                {d}일
+              </button>
+            ))}
+          </div>
+          <div class="row memo-form">
+            <input
+              value={text}
+              maxLength={40}
+              placeholder="받을 것 (예: 주말에 게임 1시간)"
+              aria-label="받을 것"
+              onInput={(e) => setText((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+            />
+            <button class="btn primary" disabled={!text.trim()} onClick={submit}>
+              저장
+            </button>
+          </div>
+          <div class="row reward-foot">
+            <span class="muted small">할 일(사진 인증·퀴즈)을 다 한 날이 {days}일 이어지면 달성이에요. 그 뒤 {days * 2}일째에 또 달성.</span>
+            {on && (
+              <button class="btn ghost small" onClick={() => confirm('보상 목표를 끌까요?') && save({ days: goal.days, text: '' }, '보상 목표를 껐어요')}>
+                끄기
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>

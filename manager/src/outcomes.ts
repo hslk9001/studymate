@@ -2,7 +2,7 @@
 // 안드로이드 core/Streak.kt 와 같은 규칙
 import { useEffect, useState } from 'preact/hooks';
 import type { Db } from './db';
-import type { Command, Schedule, ScheduleItem, Submission } from './types';
+import type { Command, RewardGoal, Schedule, ScheduleItem, Submission } from './types';
 import { addDays, dateKey, toMinutes } from './util';
 
 type Lite = Omit<Submission, 'photo'>;
@@ -72,6 +72,27 @@ export function streakMessage(past: number, today: TodayStatus): StreakMsg | nul
   if (today === 'broken') return past > 0 ? { count: 0, text: `😢 ${past}일 이어 온 기록이 끊겼어요. 내일 다시 시작해요`, tone: 'sad' } : null;
   if (past > 0) return { count: past, text: `🔥 ${past}일 연속 중 · 오늘도 다 하면 ${past + 1}일!`, tone: 'fire' };
   return today === 'progress' ? { count: 0, text: '오늘 할 일을 다 하면 🔥 1일째!', tone: 'info' } : null;
+}
+
+/** 🎁 보상 목표 진행: 연속 기록이 목표 일수의 배수가 되면 달성 (7일 목표면 7·14·21일째) */
+export interface RewardProgress {
+  have: number;
+  need: number;
+  reached: boolean;
+  text: string;
+}
+
+export function rewardProgress(goal: RewardGoal | undefined, past: number, today: TodayStatus): RewardProgress | null {
+  const need = Math.round(goal?.days ?? 0);
+  const text = (goal?.text ?? '').trim();
+  if (need < 2 || !text) return null;
+  const count = today === 'complete' ? past + 1 : today === 'broken' ? 0 : past;
+  const reached = count > 0 && count % need === 0;
+  return { have: reached ? need : count % need, need, reached, text };
+}
+
+export function rewardLabel(p: RewardProgress): string {
+  return p.reached ? `🎉 ${p.need}일 연속 달성! 「${p.text}」` : `🎁 ${p.need}일 연속 다 하면 「${p.text}」`;
 }
 
 export const STREAK_DAYS = 30;

@@ -2200,3 +2200,79 @@ button.stat:active {
     color: #fb923c;
   }
 }
+
+/* ---------------------------------------------------------------- 🎁 보상 목표 */
+/* 학생 첫 화면 */
+.reward-box {
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.reward-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reward-top b {
+  flex: 1;
+  min-width: 0;
+  word-break: keep-all;
+}
+.reward-count {
+  font-weight: 800;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.reward-box .progress {
+  margin-top: 8px;
+}
+.reward-box.hit {
+  background: linear-gradient(135deg, color-mix(in srgb, #f97316 16%, var(--surface)), color-mix(in srgb, #facc15 14%, var(--surface)));
+  border-color: color-mix(in srgb, #f97316 30%, var(--line));
+}
+.reward-box.hit b {
+  color: color-mix(in srgb, #c2410c 85%, var(--text));
+}
+.reward-box.hit .small {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+/* 매니저 「오늘」 카드 */
+.stack {
+  min-width: 0;
+}
+.reward-now {
+  display: grid;
+  gap: 6px;
+}
+.reward-goal {
+  word-break: keep-all;
+}
+.reward-goal b {
+  color: var(--primary);
+}
+.reward-hit {
+  font-weight: 700;
+  color: #c2410c;
+  background: #fff1e6;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+.reward-form .seg {
+  margin: 2px 0 8px;
+}
+.reward-foot {
+  justify-content: space-between;
+}
+@media (prefers-color-scheme: dark) {
+  .reward-box.hit b {
+    color: #fdba74;
+  }
+  .reward-hit {
+    color: #fdba74;
+    background: rgba(249, 115, 22, 0.14);
+  }
+}

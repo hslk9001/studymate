@@ -75,6 +75,7 @@ class ShotTest {
         settings = Settings(
             studentName = "민준",
             exams = listOf(Exam("x1", "기말고사", day.plusDays(9).toString()), Exam("x2", "영어 듣기 평가", day.plusDays(24).toString())),
+            reward = com.studymate.core.RewardGoal(7, "주말에 게임 1시간"),
         ),
         schedules = mapOf(dk to Schedule(dk, items(), note = "오늘은 수학 오답 꼭 다시 보기! 저녁 먹고 영어 단어 시험 볼 거야")),
         states = mapOf("a" to "done", "c" to "awaiting", "e" to "active", "f" to "upcoming", "h" to "upcoming"),

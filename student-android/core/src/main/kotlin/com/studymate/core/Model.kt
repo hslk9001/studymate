@@ -63,6 +63,9 @@ data class ScheduleItem(
 data class Exam(val id: String = "", val name: String = "", val date: String = "")
 
 @Serializable
+data class RewardGoal(val days: Int = 7, val text: String = "")
+
+@Serializable
 data class Schedule(
     val date: String = "",
     val items: List<ScheduleItem> = emptyList(),
@@ -119,6 +122,8 @@ data class Settings(
     val dailyDigest: Boolean = true,
     /** 다가오는 시험 (첫 화면에 D-day 로 보인다) */
     val exams: List<Exam> = emptyList(),
+    /** 🎁 보상 목표: 연속 N일 다 하면 받을 것 (text 가 비면 꺼짐) */
+    val reward: RewardGoal = RewardGoal(),
 )
 
 const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"

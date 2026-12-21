@@ -208,7 +208,9 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     val next = items.firstOrNull { it.startMin > minute }
 
     // ---- 🔥 연속 기록 · 시험 D-day ----
-    val streak = if (st.streakDate == dk) Streak.message(st.streakPast, Sync.todayStreakStatus(st, dk)) else null
+    val todayStatus = Sync.todayStreakStatus(st, dk)
+    val streak = if (st.streakDate == dk) Streak.message(st.streakPast, todayStatus) else null
+    val reward = if (st.streakDate == dk) Streak.reward(s.reward, st.streakPast, todayStatus) else null
     val exams = Exams.upcoming(s.exams, today).take(3)
     if (streak != null || exams.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -229,6 +231,30 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
                     Spacer(Modifier.width(8.dp))
                     Text(e.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = C.Text2)
                 }
+            }
+        }
+    }
+
+    // ---- 🎁 보상 목표 ----
+    if (reward != null) {
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (reward.reached) C.FireSoft else Color.White)
+                .border(1.dp, if (reward.reached) C.Fire.copy(alpha = 0.3f) else C.Line, shape)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(reward.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (reward.reached) C.Fire else C.Text, modifier = Modifier.weight(1f))
+                if (!reward.reached) Text("${reward.have}/${reward.need}", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = C.PrimaryDeep)
+            }
+            if (reward.reached) {
+                Text("${s.managerName}에게 말해요!", fontSize = 15.sp, color = C.Text2)
+            } else {
+                ProgressBar(reward.have / reward.need.toFloat(), height = 8.dp)
             }
         }
     }

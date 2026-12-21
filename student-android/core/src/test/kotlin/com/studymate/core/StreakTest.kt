@@ -2,6 +2,7 @@ package com.studymate.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreakTest {
@@ -52,5 +53,29 @@ class StreakTest {
         assertEquals("🔥 3일 연속 다 했어요", Streak.digestLine(2, "complete"))
         assertNull(Streak.digestLine(0, "complete"))
         assertEquals("💔 5일 연속 기록이 오늘 끊겼어요", Streak.digestLine(5, "broken"))
+    }
+
+    @Test
+    fun rewardGoal() {
+        val g = RewardGoal(7, " 주말 게임 1시간 ")
+        assertNull(Streak.reward(RewardGoal(7, ""), 3, "progress"))
+        assertNull(Streak.reward(RewardGoal(1, "x"), 3, "progress"))
+        assertEquals(Streak.RewardProgress(4, 7, false, "주말 게임 1시간"), Streak.reward(g, 4, "progress"))
+        assertEquals("🎁 7일 연속 다 하면 「주말 게임 1시간」", Streak.reward(g, 4, "progress")!!.label)
+        // 오늘 다 해서 7일째: 달성 + 하루 정리 줄
+        val hit = Streak.reward(g, 6, "complete")!!
+        assertTrue(hit.reached)
+        assertEquals(7, hit.have)
+        assertEquals("🎉 7일 연속 달성! 「주말 게임 1시간」", hit.label)
+        assertEquals("🎁 보상 목표 7일 연속 달성! 「주말 게임 1시간」 챙겨 주세요", Streak.rewardDigestLine(g, 6, "complete"))
+        // 다음 날(아직 진행 중)도 달성으로 보이지만 정리 줄은 다시 안 간다
+        assertTrue(Streak.reward(g, 7, "progress")!!.reached)
+        assertNull(Streak.rewardDigestLine(g, 7, "progress"))
+        // 그다음 날 다 하면 1/7 부터 다시, 14일째에 또 달성
+        assertEquals(1, Streak.reward(g, 7, "complete")!!.have)
+        assertTrue(Streak.reward(g, 13, "complete")!!.reached)
+        // 끊기면 0/7
+        assertEquals(Streak.RewardProgress(0, 7, false, "주말 게임 1시간"), Streak.reward(g, 5, "broken"))
+        assertNull(Streak.rewardDigestLine(g, 5, "broken"))
     }
 }

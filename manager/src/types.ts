@@ -98,6 +98,13 @@ export interface Settings {
   qnaGuides: Record<string, string>;
   /** 다가오는 시험 (학생 화면에 D-day 로 보인다) */
   exams: Exam[];
+  /** 🎁 보상 목표: 연속 N일 다 하면 받을 것 (text 가 비면 꺼짐) */
+  reward: RewardGoal;
+}
+
+export interface RewardGoal {
+  days: number;
+  text: string;
 }
 
 export interface Exam {
@@ -417,6 +424,7 @@ export function defaultSettings(): Settings {
     qnaGuide: '',
     qnaGuides: {},
     exams: [],
+    reward: { days: 7, text: '' },
   };
 }
 

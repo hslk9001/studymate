@@ -9,7 +9,7 @@ import { Modal, Spinner } from '../components';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { ntfySend } from '../ntfy';
-import { streakMessage, todayStatus, usePastStreak, type StreakMsg } from '../outcomes';
+import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
 import {
   defaultSettings,
@@ -231,7 +231,9 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const items = (sched?.items ?? []).filter((it) => !isNaN(toMinutes(it.start)) && !isNaN(toMinutes(it.end))).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
   const views = items.map((it) => itemView(it, date, subs, cmd, nowMin));
   const pastStreakN = usePastStreak(db, date, cmd);
-  const streak = pastStreakN === null ? null : streakMessage(pastStreakN, todayStatus(views.filter((v) => v.item.requirePhoto || isQuizBlock(v.item)).map((v) => v.state)));
+  const tStatus = todayStatus(views.filter((v) => v.item.requirePhoto || isQuizBlock(v.item)).map((v) => v.state));
+  const streak = pastStreakN === null ? null : streakMessage(pastStreakN, tStatus);
+  const reward = pastStreakN === null ? null : rewardProgress(s.reward, pastStreakN, tStatus);
   const current = views.find((v) => nowMin >= toMinutes(v.item.start) && nowMin < toMinutes(v.item.end));
 
   // 기기 상태 올리기 (매니저 기기 목록·오늘 진행에 보인다)
@@ -311,7 +313,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         {!settingsExist && <div class="alert warn">선생님 앱에서 아직 첫 설정을 안 끝냈어요.</div>}
         {err && <div class="alert err">{err}</div>}
         {tab === 'today' && (
-          <Today ctx={ctx} current={current ?? null} streak={streak} note={sched?.note ?? ''} noteMine={sched?.source === 'student'} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
+          <Today ctx={ctx} current={current ?? null} streak={streak} reward={reward} note={sched?.note ?? ''} noteMine={sched?.source === 'student'} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
         )}
         {tab === 'plan' && <PlanTab ctx={ctx} />}
         {tab === 'notes' && <NotebookTab ctx={ctx} />}
@@ -368,6 +370,7 @@ function Today({
   ctx,
   current,
   streak,
+  reward,
   note,
   noteMine,
   onPhoto,
@@ -377,6 +380,8 @@ function Today({
   ctx: Ctx2;
   current: ItemView | null;
   streak: StreakMsg | null;
+  /** 🎁 보상 목표 진행 (형이 정해 두었을 때만) */
+  reward: RewardProgress | null;
   /** 오늘 일과표의 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) */
   note: string;
   noteMine: boolean;
@@ -414,6 +419,25 @@ function Today({
         </div>
       )}
       {streak && <div class={`streak ${streak.tone}`}>{streak.text}</div>}
+      {reward && (
+        <div class={`reward-box ${reward.reached ? 'hit' : ''}`}>
+          <div class="reward-top">
+            <b>{rewardLabel(reward)}</b>
+            {!reward.reached && (
+              <span class="reward-count">
+                {reward.have}/{reward.need}
+              </span>
+            )}
+          </div>
+          {reward.reached ? (
+            <div class="small">{s.managerName}에게 말해요!</div>
+          ) : (
+            <div class="progress">
+              <span style={{ width: `${Math.round((reward.have / reward.need) * 100)}%` }} />
+            </div>
+          )}
+        </div>
+      )}
       {current && (
         <section class="card now-card">
           <div class="row">
