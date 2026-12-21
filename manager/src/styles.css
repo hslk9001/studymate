@@ -2286,3 +2286,115 @@ button.stat:active {
   margin: 4px 0 10px;
   background: var(--surface-2);
 }
+
+/* ---------------------------------------------------------------- 📆 월간 달력 */
+.report-seg {
+  margin: 0 0 6px;
+}
+.cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.cal-dow {
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding-bottom: 2px;
+}
+.cal-dow:nth-child(6) {
+  color: #2563eb;
+}
+.cal-dow:nth-child(7) {
+  color: var(--bad);
+}
+.cal-day {
+  aspect-ratio: 1 / 0.86;
+  min-height: 46px;
+  border: 0;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font: inherit;
+  cursor: pointer;
+  background: var(--surface-2);
+  color: var(--text);
+  transition:
+    transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease);
+}
+.cal-day:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.cal-day:disabled {
+  cursor: default;
+  background: transparent;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
+.cal-n {
+  font-weight: 750;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+.cal-v {
+  font-size: 0.74rem;
+  font-weight: 700;
+  min-height: 1.1em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.cal-day.all,
+.legend .dot.c-all {
+  background: linear-gradient(160deg, #34d399, var(--ok));
+  color: #fff;
+}
+.cal-day.most,
+.legend .dot.c-most {
+  background: color-mix(in srgb, var(--ok) 32%, var(--surface));
+}
+.cal-day.some,
+.legend .dot.c-some {
+  background: color-mix(in srgb, #f59e0b 32%, var(--surface));
+}
+.cal-day.zero,
+.legend .dot.c-zero {
+  background: color-mix(in srgb, var(--bad) 26%, var(--surface));
+}
+.cal-day.none,
+.legend .dot.c-none {
+  background: var(--surface-2);
+}
+.cal-day.none {
+  color: var(--muted);
+}
+.cal-day.later {
+  background: var(--surface-3);
+}
+.cal-day.today {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.bar-row.weak .bar-label {
+  color: var(--bad);
+  font-weight: 750;
+}
+@media (max-width: 520px) {
+  .cal {
+    gap: 4px;
+  }
+  .cal-day {
+    border-radius: 9px;
+    min-height: 40px;
+  }
+  .cal-n {
+    font-size: 0.85rem;
+  }
+  .cal-v {
+    font-size: 0.66rem;
+  }
+}

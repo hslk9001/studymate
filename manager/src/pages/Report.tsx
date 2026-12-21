@@ -5,6 +5,7 @@ import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } 
 import { addDays, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
+import { MonthView } from './Month';
 
 type Lite = Omit<Submission, 'photo'>;
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -199,6 +200,11 @@ export function Report() {
   const [sentAt, setSentAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [known, setKnown] = useState<Set<string>>(new Set());
+  const [view, setViewRaw] = useState<'week' | 'month'>(() => (localStorage.getItem('studymate.reportView') === 'month' ? 'month' : 'week'));
+  const setView = (v: 'week' | 'month') => {
+    setViewRaw(v);
+    localStorage.setItem('studymate.reportView', v);
+  };
   const thisWeek = weekStart(dateKey());
   const end = addDays(start, 6);
 
@@ -325,8 +331,27 @@ export function Report() {
     }
   }
 
+  const seg = (
+    <div class="seg report-seg" role="tablist" aria-label="리포트 보기">
+      <button role="tab" aria-selected={view === 'week'} class={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>
+        📈 주간
+      </button>
+      <button role="tab" aria-selected={view === 'month'} class={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>
+        📆 월간 달력
+      </button>
+    </div>
+  );
+  if (view === 'month')
+    return (
+      <div class="page report">
+        {seg}
+        <MonthView />
+      </div>
+    );
+
   return (
     <div class="page report">
+      {seg}
       <div class="datenav">
         <button class="btn ghost" onClick={() => setStart(addDays(start, -7))} aria-label="지난주">
           ◀
