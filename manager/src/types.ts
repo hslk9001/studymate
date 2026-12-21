@@ -75,6 +75,8 @@ export interface Settings {
   ntfyServer: string;
   ntfyTopic: string;
   ntfyPhotos: boolean;
+  /** 선생님이 자체 푸시를 켰는지: 켜져 있을 때만 기기가 notify 문서를 쓴다 (서버 함수가 없는 곳에 쌓이지 않게) */
+  pushOn: boolean;
   /** 그날 마지막 일정이 끝나고 30분 뒤 「오늘 정리」 알림 (태블릿이 보냄) */
   dailyDigest: boolean;
   managerUrl: string;
@@ -411,6 +413,7 @@ export function defaultSettings(): Settings {
     ntfyServer: 'https://ntfy.sh',
     ntfyTopic: '',
     ntfyPhotos: true,
+    pushOn: false,
     dailyDigest: true,
     managerUrl: '',
     aiBase: '',
@@ -526,12 +529,13 @@ export interface GlobalSettings {
   ntfyServer: string;
   ntfyTopic: string;
   ntfyPhotos: boolean;
+  pushOn: boolean;
   dailyDigest: boolean;
   managerUrl: string;
   /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
   aiBase: string;
 }
-export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'dailyDigest', 'managerUrl', 'aiBase'];
+export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'pushOn', 'dailyDigest', 'managerUrl', 'aiBase'];
 
 export function pickGlobal(s: Settings): GlobalSettings {
   const out = {} as Record<string, unknown>;

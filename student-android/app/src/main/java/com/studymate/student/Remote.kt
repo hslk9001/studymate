@@ -193,6 +193,19 @@ object Remote {
     }
 
     fun push(title: String, message: String, priority: Int = 3, tags: List<String> = emptyList(), photoFile: String = "") {
+        // 자체 푸시: 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양)
+        if (Store.current.settings.pushOn) {
+            val now = Clock.now()
+            Outbox.add(
+                OutboxOp(
+                    kind = "fs",
+                    path = "notify/${Ids.random(20)}",
+                    strings = mapOf("t" to title, "b" to message),
+                    ints = mapOf("p" to priority.toLong(), "at" to now),
+                    createdAt = now,
+                ),
+            )
+        }
         if (Store.current.settings.ntfyTopic.isBlank()) return
         Outbox.add(
             OutboxOp(

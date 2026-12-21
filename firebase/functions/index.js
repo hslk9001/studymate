@@ -4,6 +4,8 @@
 //   firebase functions:secrets:set ANTHROPIC_API_KEY   (쓰는 회사 것만)
 //   firebase deploy --only functions,firestore:rules
 import { onRequest } from 'firebase-functions/v2/https';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { sendAll, vapidKeys } from './push.js';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { initializeApp } from 'firebase-admin/app';
@@ -64,6 +66,11 @@ export const ai = onRequest(
   },
   async (req, res) => {
     const send = (code, type, msg) => res.status(code).type('application/json').send(errorBody(type, msg));
+    // 푸시 구독에 쓰는 공개 열쇠 (매니저 앱이 「이 기기로 알림 받기」에서 받아 간다). 공개해도 되는 값이다
+    if (req.path === '/push/key' && req.method === 'GET') {
+      const k = await vapidKeys(db);
+      return res.status(200).type('application/json').send(JSON.stringify({ key: k.publicKey }));
+    }
     const r = route(req.path, req.method);
     if (!r) return send(404, 'not_found', '지원하지 않는 AI 주소예요.');
     const fid = familyFromRequest(req.headers, req.query);
@@ -112,5 +119,22 @@ export const ai = onRequest(
         .catch((e) => logger.error('usage write failed', { err: String(e) }));
     }
     res.status(up.status).type(up.headers.get('content-type') || 'application/json').send(text);
+  },
+);
+
+// 학생 기기가 families/{fid}/notify/{id} 에 알림을 쓰면 선생님 기기로 웹 푸시 (push.js)
+export const notifyPush = onDocumentCreated(
+  { document: 'families/{fid}/notify/{id}', region: 'asia-northeast3', maxInstances: 10, retry: false },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    try {
+      const r = await sendAll(db, event.params.fid, snap.data());
+      if (r.gone) logger.info('push subs removed', { fid: event.params.fid, gone: r.gone });
+    } catch (e) {
+      logger.warn('push failed', { err: String(e) });
+    } finally {
+      await snap.ref.delete().catch(() => {});
+    }
   },
 );

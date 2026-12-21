@@ -9,6 +9,60 @@ self.addEventListener('activate', (e) => {
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
   );
 });
+// ---------------------------------------------------------------- 자체 푸시 알림 (src/push.ts, firebase/functions/push.js)
+// 서버는 잠긴 글자(e1:…)를 그대로 보낸다. 매니저 앱이 IndexedDB 에 둔 공간 키로 여기서 푼다 (src/e2ee.ts 와 같은 형식).
+function keyFor(fid) {
+  return new Promise((ok) => {
+    const r = indexedDB.open('studymate-push', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('keys');
+    r.onerror = () => ok(null);
+    r.onsuccess = () => {
+      const g = r.result.transaction('keys').objectStore('keys').get(String(fid || ''));
+      g.onsuccess = () => ok(g.result || null);
+      g.onerror = () => ok(null);
+    };
+  });
+}
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+async function openText(key, field, v) {
+  if (typeof v !== 'string' || !v) return null;
+  if (!v.startsWith('e1:')) return v;
+  if (!key) return null;
+  try {
+    const b = b64(v.slice(3));
+    const k = await crypto.subtle.importKey('raw', b64(key), 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: new TextEncoder().encode(field) }, k, b.subarray(12));
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}
+self.addEventListener('push', (e) => {
+  e.waitUntil(
+    (async () => {
+      let d = {};
+      try {
+        d = e.data ? e.data.json() : {};
+      } catch {
+        /* 모양이 이상해도 알림은 띄운다 (아이폰은 꼭 띄워야 한다) */
+      }
+      const key = await keyFor(d.f);
+      const title = (await openText(key, 't', d.t)) || '스터디메이트';
+      const body = (await openText(key, 'b', d.b)) || '새 알림이 있어요. 앱에서 확인해 주세요.';
+      await self.registration.showNotification(title, { body, icon: './icon-192.png', badge: './icon-192.png', tag: `${d.f || ''}-${d.at || Date.now()}` });
+    })(),
+  );
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const app = list.find((c) => !new URL(c.url).pathname.includes('/student/'));
+      return app ? app.focus() : self.clients.openWindow('./');
+    }),
+  );
+});
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;

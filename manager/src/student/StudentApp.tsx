@@ -9,7 +9,7 @@ import { Modal, Spinner } from '../components';
 import { Icon } from '../icons';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
-import { ntfySend, setNtfyGeneric } from '../ntfy';
+import { ntfySend, setNtfyGeneric, setPushSink } from '../ntfy';
 import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subClass, subjectGroup } from '../subjects';
 import {
@@ -174,6 +174,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const db = useMemo(() => new Db(conn.cfg), [conn.cfg.fid]);
   useEffect(() => () => void db.close(), [db]);
   setNtfyGeneric(db.encrypted);
+  setPushSink((t, m, p) => db.notify(t, m, p));
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);

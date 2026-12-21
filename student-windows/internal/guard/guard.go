@@ -1112,7 +1112,17 @@ func (g *Guard) usageLocked(u ai.Usage) {
 }
 
 func (g *Guard) pushLocked(m remote.NtfyMsg) {
-	g.st.Outbox = append(g.st.Outbox, outOp{Kind: "ntfy", Ntfy: &m, At: g.now().UnixMilli()})
+	now := g.now().UnixMilli()
+	if g.st.Settings.PushOn {
+		// 자체 푸시: Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양)
+		g.st.Outbox = append(g.st.Outbox, outOp{
+			Kind: "fs", Path: "notify/" + randomID(20),
+			Strings: map[string]string{"t": m.Title, "b": m.Message},
+			Ints:    map[string]int64{"p": int64(m.Priority), "at": now},
+			At:      now,
+		})
+	}
+	g.st.Outbox = append(g.st.Outbox, outOp{Kind: "ntfy", Ntfy: &m, At: now})
 	g.trimOutbox()
 }
 

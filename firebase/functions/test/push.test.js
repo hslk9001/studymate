@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { payloadOf, sendAll, subOf } from '../push.js';
+
+test('subOf: 쓸 만한 구독만 받는다', () => {
+  assert.equal(subOf({ endpoint: 'http://x/1', p256dh: 'a', auth: 'b' }), null);
+  assert.equal(subOf({ endpoint: 'https://web.push.apple.com/abc', p256dh: '', auth: 'b' }), null);
+  assert.deepEqual(subOf({ endpoint: 'https://web.push.apple.com/abc', p256dh: 'a', auth: 'b' }), {
+    endpoint: 'https://web.push.apple.com/abc',
+    keys: { p256dh: 'a', auth: 'b' },
+  });
+});
+
+test('payloadOf: 잠긴 글자를 그대로 싣고 길이를 자른다', () => {
+  const p = JSON.parse(payloadOf('fam', { t: 'e1:abc', b: 'x'.repeat(5000), p: 4, at: 7 }));
+  assert.equal(p.f, 'fam');
+  assert.equal(p.t, 'e1:abc');
+  assert.equal(p.b.length, 2400);
+  assert.equal(p.p, 4);
+  assert.equal(p.at, 7);
+});
+
+// Firestore 흉내
+function fakeDb(subs) {
+  const deleted = [];
+  const docs = subs.map((d, i) => ({ data: () => d, get: (f) => d[f], ref: { delete: async () => deleted.push(i) } }));
+  return {
+    deleted,
+    doc: () => ({ get: async () => ({ exists: true, get: (f) => ({ publicKey: 'PUB', privateKey: 'PRIV' })[f] }) }),
+    collection: () => ({ get: async () => ({ empty: docs.length === 0, docs }) }),
+  };
+}
+
+test('sendAll: 구독마다 보내고 없어진 구독은 지운다', async () => {
+  const db = fakeDb([
+    { endpoint: 'https://a.example/1', p256dh: 'k', auth: 'a', origin: 'https://site.example' },
+    { endpoint: 'https://a.example/2', p256dh: 'k', auth: 'a' },
+    { endpoint: 'bad', p256dh: 'k', auth: 'a' },
+  ]);
+  const calls = [];
+  const send = async (sub, body, opt) => {
+    calls.push({ sub, body, opt });
+    if (sub.endpoint.endsWith('/2')) throw Object.assign(new Error('gone'), { statusCode: 410 });
+  };
+  const r = await sendAll(db, 'fam', { t: 'T', b: 'B', p: 4 }, send);
+  assert.deepEqual(r, { sent: 1, gone: 1 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].opt.urgency, 'high');
+  assert.equal(calls[0].opt.vapidDetails.subject, 'https://site.example');
+  assert.deepEqual(db.deleted, [1]);
+});

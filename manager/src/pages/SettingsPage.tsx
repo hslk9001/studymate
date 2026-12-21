@@ -3,6 +3,7 @@ import { useApp, deviceLabel, isOnline } from '../state';
 import { DeviceIcon } from '../icons';
 import { getLook, setLook, type Look } from '../look';
 import { pairingCode } from '../db';
+import { disablePush, enablePush, needsHomeScreen, pushOnHere, pushSupported } from '../push';
 import {
   type DeviceMode,
   type GlobalSettings,
@@ -655,6 +656,53 @@ function AiSection() {
   );
 }
 
+/** 자체 푸시: ntfy 앱 없이 이 기기(홈 화면 앱)로 바로 알림 */
+function PushCard() {
+  const { hub, toast, people } = useApp();
+  const [on, setOn] = useState(pushOnHere());
+  const [busy, setBusy] = useState(false);
+  if (!pushSupported()) return null;
+  const run = async (f: () => Promise<void>, ok: string) => {
+    setBusy(true);
+    try {
+      await f();
+      setOn(pushOnHere());
+      toast(ok);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section class="card">
+      <div class="card-head">
+        <h3>이 기기로 바로 알림 받기</h3>
+        {on && <span class="chip ok">받는 중</span>}
+      </div>
+      <p class="muted small">
+        앱을 따로 깔지 않고 이 기기로 인증·질문·잠금 알림을 받아요. 암호화한 공간은 알림 내용도 잠긴 채로 오고, 이 기기에서만 풀려요.
+      </p>
+      {needsHomeScreen() ? (
+        <div class="alert small">아이폰·아이패드는 사파리 공유 버튼 → 「홈 화면에 추가」로 연 앱에서만 알림을 받을 수 있어요. 홈 화면 앱에서 다시 열어 주세요.</div>
+      ) : on ? (
+        <div class="row wrap">
+          <button class="btn" disabled={busy || !people[0]} onClick={() => run(() => hub.person(people[0].id).notify('스터디 매니저 테스트', '이 알림이 보이면 연결 성공이에요'), '테스트 알림을 보냈어요. 몇 초 안에 와요')}>
+            테스트 알림 보내기
+          </button>
+          <button class="btn ghost" disabled={busy} onClick={() => run(() => disablePush(hub, people), '이 기기는 알림을 그만 받아요')}>
+            이 기기 끄기
+          </button>
+        </div>
+      ) : (
+        <button class="btn primary" disabled={busy} onClick={() => run(() => enablePush(hub, people), '이제 이 기기로 알림이 와요')}>
+          알림 받기
+        </button>
+      )}
+    </section>
+  );
+}
+
 function NotifySection() {
   const { hub, toast, people } = useApp();
   const d = useGlobalDraft();
@@ -694,8 +742,9 @@ function NotifySection() {
 
   return (
     <div class="form">
+      <PushCard />
       <section class="card">
-        <h3>내 기기로 알림 받기 (ntfy)</h3>
+        <h3>ntfy 앱으로 알림 받기</h3>
         <p class="muted small">인증 사진·질문·잠금·딴짓 보고가 오면 알려 줘요. 모든 학생의 알림이 한 토픽으로 오고, 알림 제목에 학생 이름이 붙어요.</p>
         <ol class="steps">
           <li>App Store에서 <b>ntfy</b> 앱을 설치해요.</li>

@@ -108,6 +108,8 @@ data class Settings(
     val ntfyServer: String = "https://ntfy.sh",
     val ntfyTopic: String = "",
     val ntfyPhotos: Boolean = true,
+    /** 선생님이 자체 푸시를 켰으면 알림을 notify 문서로도 쓴다 (서버 함수가 선생님 기기로 보냄) */
+    val pushOn: Boolean = false,
     val managerUrl: String = "",
     /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
     val aiBase: String = "",

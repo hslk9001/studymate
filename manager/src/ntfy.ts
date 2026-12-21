@@ -3,6 +3,8 @@ export interface NtfyTarget {
   ntfyServer: string;
   ntfyTopic: string;
   managerUrl: string;
+  /** 선생님이 자체 푸시를 켰으면 true */
+  pushOn?: boolean;
 }
 
 // 종단간 암호화를 켠 공간은 ntfy 서버가 내용을 못 보게 일반 문구만 보낸다 (태블릿·PC 도 같다)
@@ -11,7 +13,14 @@ export function setNtfyGeneric(v: boolean) {
   generic = v;
 }
 
+// 자체 푸시: 학생 웹이 연결되면 db.notify 를 넣어 둔다. 선생님이 켰으면 ntfy 주제가 없어도 보낸다
+let pushSink: ((title: string, message: string, priority: number) => Promise<void>) | null = null;
+export function setPushSink(f: typeof pushSink) {
+  pushSink = f;
+}
+
 export async function ntfySend(t: NtfyTarget, title: string, message: string, priority = 3, tags: string[] = []): Promise<void> {
+  if (t.pushOn && pushSink) void pushSink(title, message, priority).catch(() => {});
   if (!t.ntfyTopic.trim()) return;
   if (generic) [title, message, tags] = ['스터디메이트', '새 알림이 있어요. 앱에서 확인해 주세요.', []];
   const base = (t.ntfyServer.trim() || 'https://ntfy.sh').replace(/\/+$/, '');

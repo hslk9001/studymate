@@ -631,6 +631,18 @@ export class Db {
     await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(new Date(at)), type, text, data: JSON.stringify(data), deviceId, at }));
   }
 
+  /** 선생님 기기로 푸시 (서버 함수 notifyPush 가 보내고 지운다). 제목·내용은 공간 키로 잠긴다 — 태블릿·PC 도 같은 모양 */
+  async notify(title: string, body: string, priority = 3) {
+    await setDoc(this.ref(`notify/${randomId(20)}`), this.s({ t: title, b: body, p: priority, at: Date.now() }));
+  }
+  /** 이 공간의 푸시 받을 기기. 서버가 읽어야 해서 잠그지 않는다 (주소만 있고 내용은 없다) */
+  async savePushSub(id: string, s: { endpoint: string; p256dh: string; auth: string; origin: string }) {
+    await setDoc(this.ref(`pushSubs/${id}`), { ...s, at: Date.now() });
+  }
+  async deletePushSub(id: string) {
+    await deleteDoc(this.ref(`pushSubs/${id}`));
+  }
+
   /** 학생 웹앱: 기기 상태 올리기 */
   async saveDeviceStatus(d: DeviceStatus) {
     await this.writeJson(`devices/${d.id}`, d);

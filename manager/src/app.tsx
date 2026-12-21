@@ -12,6 +12,7 @@ import {
   type HubConfig,
 } from './db';
 import { isPassKey, isService } from './service';
+import { syncPush } from './push';
 import { Ctx, type Tab, isOnline } from './state';
 import { DeviceIcon, Icon, type IconName } from './icons';
 import {
@@ -263,6 +264,10 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       pruned.current.add(p.id);
       void hub.person(p.id).prunePhotos().catch(() => {});
     }
+  }, [hub, people]);
+  // 자체 푸시: 이 기기가 받고 있으면 새로 추가한 학생 공간에도 등록
+  useEffect(() => {
+    if (people?.length) void syncPush(hub, people).catch(() => {});
   }, [hub, people]);
 
   if (loadErr) {

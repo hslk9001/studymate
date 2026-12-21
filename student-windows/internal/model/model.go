@@ -53,6 +53,7 @@ type Settings struct {
 	PinUnlockMinutes         int                `json:"pinUnlockMinutes"`
 	NtfyServer               string             `json:"ntfyServer"`
 	NtfyTopic                string             `json:"ntfyTopic"`
+	PushOn                   bool               `json:"pushOn"` // 선생님이 자체 푸시를 켰으면 notify 문서로도 알린다
 	ManagerURL               string             `json:"managerUrl"`
 	AIBase                   string             `json:"aiBase"` // 서비스 모드의 AI 중계 서버 (비면 각 회사에 직접)
 	PcBlockDuringStudy       bool               `json:"pcBlockDuringStudy"`

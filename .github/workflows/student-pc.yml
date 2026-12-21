@@ -1,6 +1,6 @@
-# 동생 윈도우 PC 지킴이(StudyMatePC.exe)를 만들고, 진짜 윈도우에서 시험해 보고, 릴리스(pc-app)에 올린다.
+# 학생 윈도우 PC 지킴이(StudyMatePC.exe)를 만들고, 진짜 윈도우에서 시험해 보고, 릴리스(pc-app)에 올린다.
 # 형 매니저 앱 설정 화면의 다운로드 주소: https://github.com/<계정>/<저장소>/releases/download/pc-app/StudyMatePC.exe
-name: 동생 PC 지킴이 빌드
+name: 학생 PC 지킴이 빌드
 
 on:
   push:
@@ -105,7 +105,7 @@ jobs:
         with:
           # 늘 같은 릴리스에 덮어쓴다: 형 앱의 다운로드 주소가 바뀌지 않게
           tag_name: pc-app
-          name: 동생 PC 지킴이 (최신)
+          name: 학생 PC 지킴이 (최신)
           target_commitish: ${{ github.sha }}
           make_latest: false
           overwrite_files: true
@@ -113,6 +113,6 @@ jobs:
             bin/StudyMatePC.exe
             bin/version.json
           body: |
-            동생 윈도우 PC에 설치하는 StudyMate PC 지킴이예요. 지금 버전: ${{ env.VERSION_NAME }}
+            학생 윈도우 PC에 설치하는 StudyMate PC 지킴이예요. 지금 버전: ${{ env.VERSION_NAME }}
             관리자 계정으로 받아서 더블클릭 → 형 매니저 앱의 연결 코드를 붙여넣고 「설치하기」.
             https://github.com/${{ github.repository }}/releases/download/pc-app/StudyMatePC.exe

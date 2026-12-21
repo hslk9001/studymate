@@ -1,10 +1,10 @@
-# 동생 태블릿용 앱(APK)을 빌드해서 Releases 에 올린다.
+# 학생 태블릿용 앱(APK)을 빌드해서 Releases 에 올린다.
 # 매니저 앱의 설치 QR은 항상 「최신 릴리스의 studymate-student.apk」를 가리킨다.
 #
 # 필요한 저장소 Secrets (README 「APK 서명 키」 참고):
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 # 같은 키로 서명해야 태블릿에서 지우지 않고 업데이트할 수 있다.
-name: 동생 앱(APK) 빌드
+name: 학생 앱(APK) 빌드
 
 on:
   push:
@@ -78,7 +78,7 @@ jobs:
         with:
           # 늘 같은 릴리스에 덮어쓴다: 형 앱의 다운로드 주소가 바뀌지 않게
           tag_name: student-app
-          name: 동생 태블릿 앱 (최신)
+          name: 학생 태블릿 앱 (최신)
           target_commitish: ${{ github.sha }}
           make_latest: false
           overwrite_files: true
@@ -86,6 +86,6 @@ jobs:
             ${{ runner.temp }}/studymate-student.apk
             ${{ runner.temp }}/version.json
           body: |
-            동생 태블릿에 설치하는 스터디메이트 앱이에요. 지금 버전: ${{ env.VERSION_NAME }}
+            학생 태블릿에 설치하는 스터디메이트 앱이에요. 지금 버전: ${{ env.VERSION_NAME }}
             태블릿에서 이 주소를 열면 최신 버전을 받을 수 있어요:
             https://github.com/${{ github.repository }}/releases/download/student-app/studymate-student.apk
