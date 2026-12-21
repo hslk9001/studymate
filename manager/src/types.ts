@@ -488,6 +488,8 @@ export interface Person {
   /** 구글 로그인 초대를 보낸 메일 (없으면 '') */
   email?: string;
   createdAt: number;
+  /** 이 사람 공간의 종단간 암호화 키. 잠긴 사람 목록 안에만 있다 */
+  key?: string;
 }
 
 export type AiProvider = 'claude' | 'gemini' | 'openai';

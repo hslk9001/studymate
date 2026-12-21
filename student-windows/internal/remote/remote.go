@@ -23,6 +23,7 @@ type Pairing struct {
 	FID       string `json:"fid"`
 	Mode      string `json:"mode,omitempty"` // 연결 코드에 들어 있던 관리 강도
 	Name      string `json:"name,omitempty"`
+	Key       string `json:"key,omitempty"` // 종단간 암호화 키 (base64url). 비면 잠그지 않는다
 }
 
 func ParsePairing(code string) (Pairing, bool) {
@@ -46,6 +47,7 @@ func ParsePairing(code string) (Pairing, bool) {
 		F string `json:"f"`
 		M string `json:"m"`
 		N string `json:"n"`
+		X string `json:"x"`
 	}
 	if json.Unmarshal(raw, &o) != nil || o.P == "" || o.K == "" || len(o.F) < 24 {
 		return Pairing{}, false
@@ -56,7 +58,11 @@ func ParsePairing(code string) (Pairing, bool) {
 	default:
 		m = ""
 	}
-	return Pairing{ProjectID: o.P, APIKey: o.K, FID: o.F, Mode: m, Name: o.N}, true
+	x := o.X
+	if KeyOf(x) == nil {
+		x = ""
+	}
+	return Pairing{ProjectID: o.P, APIKey: o.K, FID: o.F, Mode: m, Name: o.N, Key: x}, true
 }
 
 type HTTPError struct {
@@ -151,7 +157,8 @@ type fsDoc struct {
 	Fields map[string]fsValue `json:"fields"`
 }
 
-func parseDoc(d fsDoc) *Doc {
+// parseDoc: 잠긴 글자 필드는 key 로 푼다 (못 풀면 그 필드는 없는 것으로)
+func parseDoc(d fsDoc, key []byte) *Doc {
 	out := &Doc{Strings: map[string]string{}, Ints: map[string]int64{}}
 	if i := strings.LastIndex(d.Name, "/"); i >= 0 {
 		out.ID = d.Name[i+1:]
@@ -159,7 +166,9 @@ func parseDoc(d fsDoc) *Doc {
 	for k, v := range d.Fields {
 		switch {
 		case v.StringValue != nil:
-			out.Strings[k] = *v.StringValue
+			if s, ok := Open(key, k, *v.StringValue); ok {
+				out.Strings[k] = s
+			}
 		case v.IntegerValue != nil:
 			n, _ := strconv.ParseInt(*v.IntegerValue, 10, 64)
 			out.Ints[k] = n
@@ -186,7 +195,7 @@ func (f *Firestore) Get(ctx context.Context, path string) (*Doc, error) {
 	if err := json.Unmarshal(b, &d); err != nil {
 		return nil, err
 	}
-	return parseDoc(d), nil
+	return parseDoc(d, KeyOf(f.P.Key)), nil
 }
 
 // GetJSON: data 필드를 v 에 읽는다. 문서가 없으면 false
@@ -220,8 +229,9 @@ func (f *Firestore) List(ctx context.Context, col string) ([]*Doc, error) {
 		return nil, err
 	}
 	out := make([]*Doc, 0, len(res.Documents))
+	key := KeyOf(f.P.Key)
 	for _, d := range res.Documents {
-		out = append(out, parseDoc(d))
+		out = append(out, parseDoc(d, key))
 	}
 	return out, nil
 }
@@ -229,7 +239,7 @@ func (f *Firestore) List(ctx context.Context, col string) ([]*Doc, error) {
 // Set: 문서를 만들거나 통째로 바꾼다 (같은 경로로 여러 번 보내도 안전)
 func (f *Firestore) Set(ctx context.Context, path string, strs map[string]string, ints map[string]int64) error {
 	fields := map[string]fsValue{}
-	for k, v := range strs {
+	for k, v := range sealFields(KeyOf(f.P.Key), strs) {
 		v := v
 		fields[k] = fsValue{StringValue: &v}
 	}

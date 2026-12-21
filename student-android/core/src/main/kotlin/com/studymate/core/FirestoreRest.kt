@@ -24,6 +24,8 @@ data class Pairing(
     val mode: String = "",
     /** 형이 정한 이 사람 이름 */
     val name: String = "",
+    /** 종단간 암호화 키 (base64url). 비면 예전처럼 잠그지 않는다 */
+    val key: String = "",
 ) {
     companion object {
         /** 관리 앱의 연결 코드 "SM1.<base64url(json)>" 를 읽는다. */
@@ -38,7 +40,8 @@ data class Pairing(
                 val f = o["f"]?.jsonPrimitive?.content ?: return null
                 val m = Modes.norm(o["m"]?.jsonPrimitive?.content) ?: ""
                 val n = o["n"]?.jsonPrimitive?.content ?: ""
-                if (p.isBlank() || k.isBlank() || f.length < 24) null else Pairing(p, k, f, m, n)
+                val x = o["x"]?.jsonPrimitive?.content?.takeIf { E2ee.keyOf(it) != null } ?: ""
+                if (p.isBlank() || k.isBlank() || f.length < 24) null else Pairing(p, k, f, m, n, x)
             } catch (e: IllegalArgumentException) {
                 null
             } catch (e: kotlinx.serialization.SerializationException) {
@@ -78,6 +81,9 @@ class FirestoreRest(
 
     private val root get() = "$baseUrl/v1/projects/${pairing.projectId}/databases/(default)/documents/families/${pairing.fid}"
 
+    /** 종단간 암호화 키. 쓸 때 잠그고(set) 읽을 때 푼다(parseFields) — 나머지 코드는 모른다 */
+    private val key = E2ee.keyOf(pairing.key)
+
     private fun url(path: String) = "$root/$path".toHttpUrl().newBuilder().addQueryParameter("key", pairing.apiKey).build()
 
     /** 문서를 읽는다. 없으면 null */
@@ -94,7 +100,7 @@ class FirestoreRest(
     /** 문서를 만들거나 통째로 바꾼다 (같은 id 로 여러 번 보내도 안전). */
     fun set(path: String, strings: Map<String, String>, ints: Map<String, Long> = emptyMap(), bools: Map<String, Boolean> = emptyMap()) {
         val fields = buildJsonObject {
-            strings.forEach { (k, v) -> put(k, buildJsonObject { put("stringValue", v) }) }
+            E2ee.sealFields(key, strings).forEach { (k, v) -> put(k, buildJsonObject { put("stringValue", v) }) }
             ints.forEach { (k, v) -> put(k, buildJsonObject { put("integerValue", v.toString()) }) }
             bools.forEach { (k, v) -> put(k, buildJsonObject { put("booleanValue", v) }) }
         }
@@ -185,7 +191,7 @@ class FirestoreRest(
         val ints = mutableMapOf<String, Long>()
         for ((k, v) in fields) {
             val o = v as? JsonObject ?: continue
-            (o["stringValue"] as? JsonPrimitive)?.let { strings[k] = it.content }
+            (o["stringValue"] as? JsonPrimitive)?.let { p -> E2ee.open(key, k, p.content)?.let { strings[k] = it } }
             (o["integerValue"] as? JsonPrimitive)?.let { p -> p.longOrNull?.let { ints[k] = it } ?: p.content.toLongOrNull()?.let { ints[k] = it } }
             (o["doubleValue"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { ints[k] = it.toLong() }
         }

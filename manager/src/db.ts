@@ -43,11 +43,14 @@ import {
 } from './types';
 import { AI_BASE, isService, passSecrets } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
+import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 
 export interface LocalConfig {
   projectId: string;
   apiKey: string;
   fid: string;
+  /** 종단간 암호화 키 (base64url). 없으면 예전처럼 잠그지 않는다 */
+  key?: string;
 }
 
 const LS_KEY = 'studymate.config.v1';
@@ -75,7 +78,7 @@ export function saveLocalConfig(c: LocalConfig | null) {
  * 학생 기기는 자기 공간만 알기 때문에 다른 학생의 기록은 볼 수 없다.
  */
 export function pairingCode(c: LocalConfig, mode?: DeviceMode, name?: string): string {
-  return 'SM1.' + b64urlEncode(JSON.stringify({ p: c.projectId, k: c.apiKey, f: c.fid, ...(mode ? { m: mode } : {}), ...(name ? { n: name } : {}) }));
+  return 'SM1.' + b64urlEncode(JSON.stringify({ p: c.projectId, k: c.apiKey, f: c.fid, ...(c.key ? { x: c.key } : {}), ...(mode ? { m: mode } : {}), ...(name ? { n: name } : {}) }));
 }
 
 export function parsePairingCode(code: string): (LocalConfig & { mode?: DeviceMode; name?: string }) | null {
@@ -83,7 +86,7 @@ export function parsePairingCode(code: string): (LocalConfig & { mode?: DeviceMo
   if (!t.startsWith('SM1.')) return null;
   try {
     const o = JSON.parse(b64urlDecode(t.slice(4)));
-    if (o.p && o.k && o.f) return { projectId: o.p, apiKey: o.k, fid: o.f, mode: o.m, name: o.n };
+    if (o.p && o.k && o.f) return { projectId: o.p, apiKey: o.k, fid: o.f, mode: o.m, name: o.n, ...(keyOf(o.x) ? { key: o.x } : {}) };
   } catch {
     /* fallthrough */
   }
@@ -97,6 +100,8 @@ export interface HubConfig {
   projectId: string;
   apiKey: string;
   hubId: string;
+  /** 사람 목록 공간의 암호화 키. 사람마다의 키는 그 목록 안(잠긴 채)에 있다 */
+  key?: string;
 }
 
 const HUB_KEY = 'studymate.hub.v1';
@@ -123,14 +128,14 @@ export function saveSelectedPerson(id: string) {
 
 /** 다른 매니저 기기(엄마 아이폰 등)로 같은 사람 목록에 들어가는 코드 */
 export function hubCode(h: HubConfig): string {
-  return 'SMH1.' + b64urlEncode(JSON.stringify({ p: h.projectId, k: h.apiKey, h: h.hubId }));
+  return 'SMH1.' + b64urlEncode(JSON.stringify({ p: h.projectId, k: h.apiKey, h: h.hubId, ...(h.key ? { x: h.key } : {}) }));
 }
 export function parseHubCode(code: string): HubConfig | null {
   const t = code.trim();
   if (!t.startsWith('SMH1.')) return null;
   try {
     const o = JSON.parse(b64urlDecode(t.slice(5)));
-    if (o.p && o.k && o.h) return { projectId: o.p, apiKey: o.k, hubId: o.h };
+    if (o.p && o.k && o.h) return { projectId: o.p, apiKey: o.k, hubId: o.h, ...(keyOf(o.x) ? { key: o.x } : {}) };
   } catch {
     /* fallthrough */
   }
@@ -155,18 +160,30 @@ export class Hub {
   readonly db: Db;
   private dbs = new Map<string, Db>();
 
+  private keys = new Map<string, string>();
+
   constructor(readonly cfg: HubConfig) {
-    this.db = new Db({ projectId: cfg.projectId, apiKey: cfg.apiKey, fid: cfg.hubId });
+    this.db = new Db({ projectId: cfg.projectId, apiKey: cfg.apiKey, fid: cfg.hubId, key: cfg.key });
   }
 
   /** 사람 한 명의 공간 */
   person(id: string): Db {
     let d = this.dbs.get(id);
     if (!d) {
-      d = new Db({ projectId: this.cfg.projectId, apiKey: this.cfg.apiKey, fid: id });
+      d = new Db({ projectId: this.cfg.projectId, apiKey: this.cfg.apiKey, fid: id, key: this.keys.get(id) });
       this.dbs.set(id, d);
     }
     return d;
+  }
+
+  /** 사람 목록을 읽을 때마다 그 사람들의 키를 기억한다 (먼저 열린 공간에도 채워 준다) */
+  private learnKeys(people: Person[]) {
+    for (const p of people) {
+      if (!p.key) continue;
+      this.keys.set(p.id, p.key);
+      this.dbs.get(p.id)?.setKey(p.key);
+    }
+    return people;
   }
 
   async close() {
@@ -176,10 +193,10 @@ export class Hub {
   }
 
   watchPeople(cb: (list: Person[], exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
-    return this.db.watchJson<{ people: Person[] }>('config/people', { people: [] }, (v, ex) => cb(v.people ?? [], ex), onErr);
+    return this.db.watchJson<{ people: Person[] }>('config/people', { people: [] }, (v, ex) => cb(this.learnKeys(v.people ?? []), ex), onErr);
   }
   async readPeople(): Promise<Person[]> {
-    return (await this.db.readJson<{ people: Person[] }>('config/people', { people: [] })).people ?? [];
+    return this.learnKeys((await this.db.readJson<{ people: Person[] }>('config/people', { people: [] })).people ?? []);
   }
   async savePeople(people: Person[]) {
     await this.db.writeJson('config/people', { people });
@@ -221,7 +238,9 @@ export class Hub {
 
   /** 새 사람: 비밀 공간을 만들고 기본 규칙 + 공통 설정을 넣는다 */
   async addPerson(name: string, kind: Person['kind'], defaultMode: DeviceMode, base?: Partial<Settings>): Promise<Person> {
-    const p: Person = { id: randomId(28), name: name.trim() || '학생', kind, defaultMode, createdAt: Date.now() };
+    // 사람 목록이 잠겨 있으면 새 사람도 처음부터 잠근다 (키는 잠긴 목록에만 저장된다)
+    const p: Person = { id: randomId(28), name: name.trim() || '학생', kind, defaultMode, createdAt: Date.now(), ...(this.cfg.key ? { key: newKey() } : {}) };
+    if (p.key) this.keys.set(p.id, p.key);
     await claimSpaces([p.id]);
     const d = this.person(p.id);
     const s: Settings = { ...defaultSettings(), ...(base ?? {}), studentName: p.name };
@@ -242,6 +261,28 @@ export class Hub {
       await d.writeJson('config/settings', { ...s, studentName: patch.name });
       await d.bump((c) => c);
     }
+  }
+
+  /**
+   * 종단간 암호화 켜기: 사람 목록 공간과 모든 사람 공간의 기록을 새 키로 잠근다. 새 HubConfig 를 돌려준다 (저장은 부르는 쪽).
+   * 순서가 중요하다: 목록을 먼저 잠그고, 사람 키를 (잠긴) 목록에 저장한 다음에 사람 공간을 잠근다.
+   * 그래야 중간에 끊겨도 키를 잃지 않고, 다시 누르면 이어서 한다.
+   */
+  async encryptAll(onStep?: (done: number, total: number) => void): Promise<HubConfig> {
+    const hubKey = this.cfg.key ?? newKey();
+    const people = (await this.readPeople()).map((p) => (p.key ? p : { ...p, key: newKey() }));
+    if (!this.db.encrypted) await this.db.reseal(hubKey);
+    this.cfg.key = hubKey;
+    await this.savePeople(people);
+    this.learnKeys(people);
+    let done = 0;
+    for (const p of people) {
+      onStep?.(done, people.length);
+      await this.person(p.id).reseal(p.key!);
+      done++;
+    }
+    onStep?.(done, people.length);
+    return { ...this.cfg, key: hubKey };
   }
 
   /** 목록에서만 뺀다 (기록은 남는다). 그 사람 기기는 모두 연결을 끊는다 */
@@ -285,6 +326,12 @@ export function parseFirebaseSnippet(text: string): { apiKey: string; projectId:
 
 type Unsub = () => void;
 
+export class LockedError extends Error {
+  constructor() {
+    super('이 공간은 종단간 암호화로 잠겨 있어요. 암호화 키가 들어 있는 새 매니저 코드나 연결 코드로 다시 연결하거나, 복구 비밀번호로 되찾아 주세요.');
+  }
+}
+
 // 같은 Firebase 프로젝트의 공간(사람)들은 Firestore 연결 하나를 같이 쓴다.
 // 사람마다 따로 열면 연결이 너무 많아져서 브라우저가 기다리게 된다.
 interface SharedFs {
@@ -326,9 +373,28 @@ async function releaseFs(cfg: { projectId: string; apiKey: string }) {
 export class Db {
   readonly fs: Firestore;
   private closed = false;
+  private k: Key | null;
 
   constructor(readonly cfg: LocalConfig) {
     this.fs = acquireFs(cfg).fs;
+    this.k = keyOf(cfg.key);
+  }
+
+  get encrypted() {
+    return !!this.k;
+  }
+  setKey(key: string) {
+    this.cfg.key = key;
+    this.k = keyOf(key);
+  }
+  /** 문서 필드 읽기: 잠긴 값이면 푼다 */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private g(d: { get(f: string): unknown }, f: string): any {
+    return open(this.k, f, d.get(f));
+  }
+  /** 문서 쓰기 전: 검색에 안 쓰는 글자 필드를 잠근다 */
+  private s<T extends Record<string, unknown>>(o: T): T {
+    return sealFields(this.k, o);
   }
 
   async close() {
@@ -345,17 +411,30 @@ export class Db {
   }
 
   // ---- JSON 문서 공통 ----
+  /** 잠긴 data 를 이 키로 못 풀면 LockedError: 빈 값으로 보고 덮어쓰면 키·기록을 잃기 때문 */
+  private data<T>(snap: { exists(): boolean; get(f: string): unknown }, fallback: T): T {
+    if (!snap.exists()) return fallback;
+    const raw = snap.get('data');
+    const v = open(this.k, 'data', raw);
+    if (raw !== undefined && v === undefined) throw new LockedError();
+    return safeJson<T>(v as string, fallback);
+  }
   async readJson<T>(path: string, fallback: T): Promise<T> {
-    const snap = await getDoc(this.ref(path));
-    return snap.exists() ? safeJson<T>(snap.get('data'), fallback) : fallback;
+    return this.data(await getDoc(this.ref(path)), fallback);
   }
   async writeJson(path: string, value: unknown, extra: Record<string, unknown> = {}) {
-    await setDoc(this.ref(path), { data: JSON.stringify(value), updatedAt: Date.now(), ...extra });
+    await setDoc(this.ref(path), this.s({ data: JSON.stringify(value), updatedAt: Date.now(), ...extra }));
   }
   watchJson<T>(path: string, fallback: T, cb: (v: T, exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
     return onSnapshot(
       this.ref(path),
-      (snap) => cb(snap.exists() ? safeJson<T>(snap.get('data'), fallback) : fallback, snap.exists()),
+      (snap) => {
+        try {
+          cb(this.data(snap, fallback), snap.exists());
+        } catch (e) {
+          onErr?.(e as Error);
+        }
+      },
       (e) => onErr?.(e),
     );
   }
@@ -364,12 +443,12 @@ export class Db {
   async addUsage(u: Omit<UsageDoc, 'deviceId' | 'source'>, deviceId: string, source: UsageDoc['source']) {
     const at = u.at || Date.now();
     const d: UsageDoc = { ...u, at, deviceId, source };
-    await setDoc(this.ref(`aiUsage/${randomId(20)}`), { month: dateKey(new Date(at)).slice(0, 7), at, data: JSON.stringify(d) });
+    await setDoc(this.ref(`aiUsage/${randomId(20)}`), this.s({ month: dateKey(new Date(at)).slice(0, 7), at, data: JSON.stringify(d) }));
   }
   /** 한 달(YYYY-MM) 사용량 */
   async readUsage(month: string): Promise<UsageDoc[]> {
     const snap = await getDocs(query(collection(this.fs, `${this.base()}/aiUsage`), where('month', '==', month)));
-    return snap.docs.map((d) => safeJson<UsageDoc | null>(d.get('data'), null)).filter((x): x is UsageDoc => !!x);
+    return snap.docs.map((d) => safeJson<UsageDoc | null>(this.g(d, 'data'), null)).filter((x): x is UsageDoc => !!x);
   }
 
   // ---- 설정 ----
@@ -399,7 +478,7 @@ export class Db {
     const ref = this.ref('config/command');
     await runTransaction(this.fs, async (tx) => {
       const snap = await tx.get(ref);
-      const cur = normCommand(snap.exists() ? safeJson<Command>(snap.get('data'), emptyCommand()) : emptyCommand());
+      const cur = normCommand(this.data<Command>(snap, emptyCommand()));
       const draft = structuredClone(cur);
       const next = mutate(draft) ?? draft;
       next.rev = cur.rev + 1;
@@ -407,7 +486,7 @@ export class Db {
       // 일주일 지난 검토 기록은 정리
       const cutoff = Date.now() - 8 * 86400_000;
       for (const [k, r] of Object.entries(next.reviews)) if (r.at < cutoff) delete next.reviews[k];
-      tx.set(ref, { data: JSON.stringify(next), updatedAt: next.updatedAt });
+      tx.set(ref, this.s({ data: JSON.stringify(next), updatedAt: next.updatedAt }));
     });
   }
   async setManualLock(locked: boolean, message: string) {
@@ -434,7 +513,7 @@ export class Db {
     return onSnapshot(collection(this.fs, `${this.base()}/devices`), (snap) => {
       const list: DeviceStatus[] = [];
       for (const d of snap.docs) {
-        const v = safeJson<DeviceStatus | null>(d.get('data'), null);
+        const v = safeJson<DeviceStatus | null>(this.g(d, 'data'), null);
         if (v) list.push({ ...v, id: v.id || d.id, kind: v.kind || 'android', name: v.name || '' });
       }
       // 태블릿 먼저, 그다음 PC. 같은 종류는 이름순
@@ -479,7 +558,7 @@ export class Db {
     for (let i = 0; i < dates.length; i += 30) {
       const snap = await getDocs(query(collection(this.fs, `${this.base()}/schedules`), where('date', 'in', dates.slice(i, i + 30))));
       for (const d of snap.docs) {
-        const s = safeJson<Schedule | null>(d.get('data'), null);
+        const s = safeJson<Schedule | null>(this.g(d, 'data'), null);
         if (s) out.push({ ...s, date: s.date || d.id });
       }
     }
@@ -516,13 +595,13 @@ export class Db {
     return onSnapshot(q, (snap) => {
       const list: Submission[] = snap.docs.map((d) => ({
         id: d.id,
-        date: d.get('date') ?? date,
-        itemId: d.get('itemId') ?? '',
-        type: d.get('type') ?? 'photo',
-        status: d.get('status') ?? 'submitted',
-        createdAt: Number(d.get('createdAt') ?? 0),
-        data: safeJson<SubmissionData>(d.get('data'), { title: '', subject: '', attempt: 1 }),
-        photo: d.get('photo') ?? '',
+        date: this.g(d, 'date') ?? date,
+        itemId: this.g(d, 'itemId') ?? '',
+        type: this.g(d, 'type') ?? 'photo',
+        status: this.g(d, 'status') ?? 'submitted',
+        createdAt: Number(this.g(d, 'createdAt') ?? 0),
+        data: safeJson<SubmissionData>(this.g(d, 'data'), { title: '', subject: '', attempt: 1 }),
+        photo: this.g(d, 'photo') ?? '',
       }));
       list.sort((a, b) => b.createdAt - a.createdAt);
       cb(list);
@@ -531,21 +610,24 @@ export class Db {
 
   /** 학생 웹앱: 제출물 올리기 (태블릿 Remote.submission 과 같은 모양) */
   async saveSubmission(sub: Submission) {
-    await setDoc(this.ref(`submissions/${sub.id}`), {
-      date: sub.date,
-      itemId: sub.itemId,
-      type: sub.type,
-      status: sub.status,
-      data: JSON.stringify(sub.data),
-      photo: sub.photo,
-      createdAt: sub.createdAt,
-    });
+    await setDoc(
+      this.ref(`submissions/${sub.id}`),
+      this.s({
+        date: sub.date,
+        itemId: sub.itemId,
+        type: sub.type,
+        status: sub.status,
+        data: JSON.stringify(sub.data),
+        photo: sub.photo,
+        createdAt: sub.createdAt,
+      }),
+    );
   }
 
   /** 학생 웹앱: 기록 남기기 (태블릿 Remote.event 와 같은 모양) */
   async addEvent(type: string, text: string, data: Record<string, unknown> = {}, deviceId = '') {
     const at = Date.now();
-    await setDoc(this.ref(`events/${randomId(20)}`), { date: dateKey(new Date(at)), type, text, data: JSON.stringify(data), deviceId, at });
+    await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(new Date(at)), type, text, data: JSON.stringify(data), deviceId, at }));
   }
 
   /** 학생 웹앱: 기기 상태 올리기 */
@@ -556,10 +638,13 @@ export class Db {
   /** 형의 검토: 제출물 상태를 바꾸고, 태블릿이 알 수 있게 command.reviews 에도 기록한다. */
   async review(sub: Submission, status: Review['status'], comment: string) {
     const data: SubmissionData = { ...sub.data, managerComment: comment };
-    await updateDoc(doc(this.fs, `${this.base()}/submissions/${sub.id}`), {
-      status: status as SubmissionStatus,
-      data: JSON.stringify(data),
-    });
+    await updateDoc(
+      doc(this.fs, `${this.base()}/submissions/${sub.id}`),
+      this.s({
+        status: status as SubmissionStatus,
+        data: JSON.stringify(data),
+      }),
+    );
     if (sub.type === 'schedule') return;
     await this.bump((c) => {
       c.reviews[`${sub.date}_${sub.itemId}`] = { status, comment, at: Date.now(), submissionId: sub.id };
@@ -572,7 +657,7 @@ export class Db {
   }
   async markScheduleSubmissionApplied(sub: Submission) {
     const data: SubmissionData = { ...sub.data, schedule: sub.data.schedule && { ...sub.data.schedule, applied: true } };
-    await updateDoc(doc(this.fs, `${this.base()}/submissions/${sub.id}`), { status: 'approved', data: JSON.stringify(data) });
+    await updateDoc(doc(this.fs, `${this.base()}/submissions/${sub.id}`), this.s({ status: 'approved', data: JSON.stringify(data) }));
   }
 
   // ---- 이벤트 기록 ----
@@ -581,12 +666,12 @@ export class Db {
     return onSnapshot(q, (snap) => {
       const list: AppEvent[] = snap.docs.map((d) => ({
         id: d.id,
-        date: d.get('date') ?? date,
-        at: Number(d.get('at') ?? 0),
-        type: d.get('type') ?? '',
-        text: d.get('text') ?? '',
-        deviceId: d.get('deviceId') ?? undefined,
-        data: safeJson<Record<string, unknown>>(d.get('data'), {}),
+        date: this.g(d, 'date') ?? date,
+        at: Number(this.g(d, 'at') ?? 0),
+        type: this.g(d, 'type') ?? '',
+        text: this.g(d, 'text') ?? '',
+        deviceId: this.g(d, 'deviceId') ?? undefined,
+        data: safeJson<Record<string, unknown>>(this.g(d, 'data'), {}),
       }));
       list.sort((a, b) => b.at - a.at);
       cb(list);
@@ -598,24 +683,27 @@ export class Db {
     const q = query(collection(this.fs, `${this.base()}/qna`), orderBy('createdAt', 'desc'), limit(max));
     return onSnapshot(q, (snap) => {
       const list = snap.docs
-        .map((d) => normQuestion(safeJson<Partial<Question> | null>(d.get('data'), null), d.id))
+        .map((d) => normQuestion(safeJson<Partial<Question> | null>(this.g(d, 'data'), null), d.id))
         .filter((x): x is Question => !!x);
       list.sort((a, b) => b.createdAt - a.createdAt);
       cb(list);
     });
   }
   async saveQuestion(q: Question, photo?: string) {
-    if (photo) await setDoc(doc(this.fs, `${this.base()}/qnaPhotos/${q.id}`), { photo, createdAt: q.createdAt });
-    await setDoc(doc(this.fs, `${this.base()}/qna/${q.id}`), {
-      data: JSON.stringify({ ...q, hasPhoto: q.hasPhoto || !!photo }),
-      status: q.status,
-      createdAt: q.createdAt,
-      updatedAt: Date.now(),
-    });
+    if (photo) await setDoc(doc(this.fs, `${this.base()}/qnaPhotos/${q.id}`), this.s({ photo, createdAt: q.createdAt }));
+    await setDoc(
+      doc(this.fs, `${this.base()}/qna/${q.id}`),
+      this.s({
+        data: JSON.stringify({ ...q, hasPhoto: q.hasPhoto || !!photo }),
+        status: q.status,
+        createdAt: q.createdAt,
+        updatedAt: Date.now(),
+      }),
+    );
   }
   async readQuestionPhoto(id: string): Promise<string> {
     const snap = await getDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`));
-    return snap.exists() ? String(snap.get('photo') ?? '') : '';
+    return snap.exists() ? String(this.g(snap, 'photo') ?? '') : '';
   }
   async answerQuestion(q: Question, a: QnaAnswer, close = false) {
     await this.saveQuestion({ ...q, answers: [...q.answers, a], status: close ? 'closed' : 'answered' });
@@ -666,7 +754,7 @@ export class Db {
         for (const r of rows) {
           if (!r.document) continue;
           const fields = r.document.fields ?? {};
-          out.push(toSub(r.document.name.split('/').pop() ?? '', (k) => restValue(fields[k]), chunk[0]));
+          out.push(toSub(r.document.name.split('/').pop() ?? '', (k) => open(this.k, k, restValue(fields[k])), chunk[0]));
         }
       }
       return out;
@@ -674,7 +762,7 @@ export class Db {
       const out: Omit<Submission, 'photo'>[] = [];
       for (let i = 0; i < dates.length; i += 30) {
         const snap = await getDocs(query(collection(this.fs, `${this.base()}/submissions`), where('date', 'in', dates.slice(i, i + 30))));
-        for (const d of snap.docs) out.push(toSub(d.id, (k) => d.get(k), dates[i]));
+        for (const d of snap.docs) out.push(toSub(d.id, (k) => this.g(d, k), dates[i]));
       }
       return out;
     }
@@ -683,10 +771,10 @@ export class Db {
   /** 「이제 알아요」를 누른 문제 key 들 */
   async readKnownNotes(): Promise<Set<string>> {
     const snap = await getDocs(collection(this.fs, `${this.base()}/notebook`));
-    return new Set(snap.docs.filter((d) => d.get('state') === 'known').map((d) => d.id));
+    return new Set(snap.docs.filter((d) => this.g(d, 'state') === 'known').map((d) => d.id));
   }
   async markNote(key: string, known: boolean, deviceId: string) {
-    await setDoc(this.ref(`notebook/${key}`), { data: '{}', state: known ? 'known' : '', by: deviceId, updatedAt: Date.now() });
+    await setDoc(this.ref(`notebook/${key}`), this.s({ data: '{}', state: known ? 'known' : '', by: deviceId, updatedAt: Date.now() }));
   }
 
   async readEvents(dates: string[]): Promise<AppEvent[]> {
@@ -696,12 +784,12 @@ export class Db {
       for (const d of snap.docs)
         out.push({
           id: d.id,
-          date: d.get('date') ?? '',
-          at: Number(d.get('at') ?? 0),
-          type: d.get('type') ?? '',
-          text: d.get('text') ?? '',
-          deviceId: d.get('deviceId') ?? undefined,
-          data: safeJson<Record<string, unknown>>(d.get('data'), {}),
+          date: this.g(d, 'date') ?? '',
+          at: Number(this.g(d, 'at') ?? 0),
+          type: this.g(d, 'type') ?? '',
+          text: this.g(d, 'text') ?? '',
+          deviceId: this.g(d, 'deviceId') ?? undefined,
+          data: safeJson<Record<string, unknown>>(this.g(d, 'data'), {}),
         });
     }
     return out.sort((a, b) => a.at - b.at);
@@ -709,9 +797,32 @@ export class Db {
   async readQuestionsBetween(from: number, to: number): Promise<Question[]> {
     const snap = await getDocs(query(collection(this.fs, `${this.base()}/qna`), where('createdAt', '>=', from), where('createdAt', '<', to)));
     return snap.docs
-      .map((d) => normQuestion(safeJson<Partial<Question> | null>(d.get('data'), null), d.id))
+      .map((d) => normQuestion(safeJson<Partial<Question> | null>(this.g(d, 'data'), null), d.id))
       .filter((x): x is Question => !!x)
       .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /**
+   * 이 공간의 모든 기록을 key 로 다시 잠근다 (예전 잠기지 않은 기록, 같은 키로 잠긴 기록 모두 괜찮다).
+   * 컬렉션 목록: 매니저·학생 웹·태블릿(Remote.kt, Sync.kt)·PC(guard.go)가 쓰는 곳 전부.
+   */
+  async reseal(key: string) {
+    const next = keyOf(key);
+    if (!next) throw new Error('키 모양이 틀렸어요');
+    const cols = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests'];
+    for (const c of cols) {
+      const snap = await getDocs(collection(this.fs, `${this.base()}/${c}`));
+      for (const d of snap.docs) {
+        if (c === 'config' && (d.id === 'meta' || d.id === 'ping')) continue; // 서비스 규칙이 owner 를 읽는다
+        const plain: Record<string, unknown> = {};
+        for (const [f, v] of Object.entries(d.data())) {
+          const o = open(this.k, f, v);
+          if (o !== undefined) plain[f] = o; // 못 푸는 값(다른 키)은 버린다
+        }
+        await setDoc(d.ref, sealFields(next, plain));
+      }
+    }
+    this.setKey(key);
   }
 
   /** 처음 연결할 때 Firestore 규칙/권한이 맞는지 확인 (쓰기→읽기). */

@@ -22,8 +22,11 @@ data class NtfyMsg(
 /** 형 아이패드의 ntfy 앱으로 푸시 알림을 보낸다. */
 class Ntfy(private val http: OkHttpClient = FirestoreRest.defaultHttp) {
 
-    fun send(server: String, topic: String, msg: NtfyMsg, click: String, photo: ByteArray? = null) {
+    /** generic: 종단간 암호화를 켠 공간이면 ntfy 서버가 내용을 못 보게 일반 문구만 보낸다 (사진도 안 보낸다) */
+    fun send(server: String, topic: String, msg0: NtfyMsg, click: String, photo0: ByteArray? = null, generic: Boolean = false) {
         if (topic.isBlank()) return
+        val msg = if (generic) NtfyMsg("스터디메이트", "새 알림이 있어요. 앱에서 확인해 주세요.", priority = msg0.priority) else msg0
+        val photo = if (generic) null else photo0
         val base = server.ifBlank { "https://ntfy.sh" }.trimEnd('/')
         if (photo != null) {
             try {

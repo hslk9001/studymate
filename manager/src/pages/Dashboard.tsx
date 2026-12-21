@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp } from '../state';
-import { DeviceIcon } from '../icons';
+import { DeviceIcon, Icon } from '../icons';
 import type { AppEvent, Exam, ItemProgressSummary, RewardGoal, Schedule, ScheduleItem, Submission } from '../types';
 import { KIND_LABEL } from '../types';
 import { bigDate, dateKey, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
@@ -293,7 +293,7 @@ function ExamsCard() {
                 aria-label={`${e.name} 지우기`}
                 onClick={() => confirm(`「${e.name}」 시험을 지울까요?`) && save((settings.exams ?? []).filter((x) => x.id !== e.id), '지웠어요')}
               >
-                ✕
+                <Icon name="x" size={16} />
               </button>
             </div>
           ))}

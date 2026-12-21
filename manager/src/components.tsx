@@ -15,7 +15,7 @@ export function Modal({ onClose, children, wide }: { onClose: () => void; childr
     <div class="modal-bg" onClick={onClose}>
       <div class={`modal ${wide ? 'wide' : ''}`} onClick={(e) => e.stopPropagation()}>
         <button class="modal-x" onClick={onClose} aria-label="닫기">
-          ✕
+          <Icon name="x" size={18} />
         </button>
         {children}
       </div>

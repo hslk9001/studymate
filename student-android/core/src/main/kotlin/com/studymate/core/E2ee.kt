@@ -1,0 +1,62 @@
+package com.studymate.core
+
+import java.security.GeneralSecurityException
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * 종단간 암호화. 매니저 manager/src/e2ee.ts, PC internal/remote/e2ee.go 와 같은 형식:
+ * "e1:" + base64url(nonce 12 | AES-256-GCM 암호문 | 태그 16), AAD = 필드 이름.
+ * 키는 연결 코드(QR)의 x 로만 온다. Firebase 에는 잠긴 글자만 간다.
+ */
+object E2ee {
+    private const val PREFIX = "e1:"
+
+    /** 검색·규칙에 쓰여서 잠그지 않는 필드 */
+    val PLAIN = setOf("date", "month", "owner")
+
+    private val rnd = SecureRandom()
+
+    fun keyOf(s: String?): ByteArray? {
+        if (s.isNullOrEmpty()) return null
+        return try {
+            Base64.getUrlDecoder().decode(s.pad()).takeIf { it.size == 32 }
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    fun seal(k: ByteArray, field: String, text: String, nonce: ByteArray = ByteArray(12).also(rnd::nextBytes)): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, nonce))
+        c.updateAAD(field.toByteArray(Charsets.UTF_8))
+        return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(nonce + c.doFinal(text.toByteArray(Charsets.UTF_8)))
+    }
+
+    /** 잠긴 값이면 풀고 아니면 그대로. 키가 없거나 틀리면 null (없는 필드처럼) */
+    fun open(k: ByteArray?, field: String, v: String): String? {
+        if (!v.startsWith(PREFIX)) return v
+        if (k == null) return null
+        return try {
+            val b = Base64.getUrlDecoder().decode(v.substring(PREFIX.length).pad())
+            if (b.size < 28) return null
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, b, 0, 12))
+            c.updateAAD(field.toByteArray(Charsets.UTF_8))
+            String(c.doFinal(b, 12, b.size - 12), Charsets.UTF_8)
+        } catch (e: GeneralSecurityException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** 쓰기 전: PLAIN 이 아닌 글자 필드를 모두 잠근다. 키가 없으면 그대로 */
+    fun sealFields(k: ByteArray?, m: Map<String, String>): Map<String, String> =
+        if (k == null) m else m.mapValues { (f, v) -> if (f in PLAIN) v else seal(k, f, v) }
+
+    private fun String.pad(): String = this + "=".repeat((4 - length % 4) % 4)
+}

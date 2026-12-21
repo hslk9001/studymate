@@ -1144,7 +1144,11 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 			if g.now().UnixMilli()-op.At > 24*3600_000 {
 				err = nil // 하루 지난 알림은 버린다
 			} else if op.Ntfy != nil {
-				err = remote.SendNtfy(ctx, g.hc, s.NtfyServer, s.NtfyTopic, s.ManagerURL, *op.Ntfy)
+				m := *op.Ntfy
+				if fs.P.Key != "" {
+					m = remote.GenericNtfy(m) // 암호화한 공간: ntfy 서버에 내용을 보이지 않는다
+				}
+				err = remote.SendNtfy(ctx, g.hc, s.NtfyServer, s.NtfyTopic, s.ManagerURL, m)
 			}
 		}
 		if err != nil && remote.Retryable(err) {

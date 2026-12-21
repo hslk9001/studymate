@@ -104,6 +104,8 @@ export interface HubLink {
   hubId: string;
   label: string;
   at: number;
+  /** 복구 비밀번호로 감싼 사람 목록 암호화 키 (e2ee.wrapKey). 비밀번호 없이는 아무도 못 푼다 */
+  wk?: string;
 }
 export interface PersonLink {
   fid: string;
@@ -134,9 +136,11 @@ async function writeLinks(c: FbConfig, uid: string, l: UserLinks) {
   }
 }
 
-export async function linkHub(c: FbConfig, uid: string, hubId: string, label: string) {
+/** wk 를 안 주면 예전에 저장한 wk 를 그대로 둔다 */
+export async function linkHub(c: FbConfig, uid: string, hubId: string, label: string, wk?: string) {
   const l = await readLinks(c, uid);
-  l.hubs = [{ hubId, label, at: Date.now() }, ...l.hubs.filter((h) => h.hubId !== hubId)].slice(0, 10);
+  const keep = wk ?? l.hubs.find((h) => h.hubId === hubId)?.wk;
+  l.hubs = [{ hubId, label, at: Date.now(), ...(keep ? { wk: keep } : {}) }, ...l.hubs.filter((h) => h.hubId !== hubId)].slice(0, 10);
   await writeLinks(c, uid, l);
 }
 

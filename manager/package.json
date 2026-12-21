@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
+    "@noble/ciphers": "^2.5.0",
     "firebase": "^13.5.1",
     "preact": "^11.3.0",
     "qrcode": "^1.5.4",

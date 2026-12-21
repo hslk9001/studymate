@@ -9,7 +9,7 @@ import { Modal, Spinner } from '../components';
 import { Icon } from '../icons';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
-import { ntfySend } from '../ntfy';
+import { ntfySend, setNtfyGeneric } from '../ntfy';
 import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subClass, subjectGroup } from '../subjects';
 import {
@@ -95,7 +95,7 @@ export function StudentApp() {
     if (p) {
       history.replaceState(null, '', location.pathname + location.search);
       const old = loadConn();
-      const c: Conn = { cfg: { projectId: p.projectId, apiKey: p.apiKey, fid: p.fid }, deviceId: old?.cfg.fid === p.fid ? old.deviceId : randomId(16), name: p.name ?? '', at: Date.now() };
+      const c: Conn = { cfg: { projectId: p.projectId, apiKey: p.apiKey, fid: p.fid, key: p.key }, deviceId: old?.cfg.fid === p.fid ? old.deviceId : randomId(16), name: p.name ?? '', at: Date.now() };
       saveConn(c);
       return c;
     }
@@ -117,7 +117,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
   const byCode = () => {
     const p = parsePairingCode(code);
     if (!p) return setErr('연결 코드가 올바르지 않아요. SM1. 으로 시작하는 코드를 그대로 붙여 넣어 주세요.');
-    onDone({ cfg: { projectId: p.projectId, apiKey: p.apiKey, fid: p.fid }, deviceId: randomId(16), name: p.name ?? '', at: Date.now() });
+    onDone({ cfg: { projectId: p.projectId, apiKey: p.apiKey, fid: p.fid, key: p.key }, deviceId: randomId(16), name: p.name ?? '', at: Date.now() });
   };
   const byGoogle = async () => {
     if (!fb) return;
@@ -173,6 +173,7 @@ type Toast = { id: number; text: string; err?: boolean };
 function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const db = useMemo(() => new Db(conn.cfg), [conn.cfg.fid]);
   useEffect(() => () => void db.close(), [db]);
+  setNtfyGeneric(db.encrypted);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);
@@ -890,7 +891,9 @@ function NotebookTab({ ctx }: { ctx: Ctx2 }) {
   if (st.items.length === 0)
     return (
       <section class="card note-empty">
-        <div class="note-empty-icon">🎉</div>
+        <div class="note-empty-icon">
+          <Icon name="check" size={28} />
+        </div>
         <h3>최근 {weeks}주 동안 틀린 퀴즈 문제가 없어요!</h3>
         <p class="muted">복습 퀴즈에서 틀린 문제가 생기면 여기 모여요. 다시 풀어 보고 「이제 알아요」를 누르면 돼요.</p>
       </section>

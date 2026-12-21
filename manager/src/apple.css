@@ -62,29 +62,7 @@ html.glass .lockcard.is-locked {
   box-shadow: 0 0 0 1.5px var(--primary);
 }
 
-/* ---------------------------------------------------------------- 버튼: 빛 번짐·그라데이션 없이 단색 */
-html.glass .btn.primary,
-html.glass .btn.accent {
-  background: var(--prom);
-  box-shadow: none;
-}
-html.glass .btn.primary:hover:not(:disabled),
-html.glass .btn.accent:hover:not(:disabled) {
-  background: var(--prom);
-  filter: brightness(1.08);
-}
-html.glass .btn.danger,
-html.glass .btn.danger:hover:not(:disabled) {
-  background: var(--bad);
-  box-shadow: none;
-}
-html.glass .btn.ok,
-html.glass .btn.ok:hover:not(:disabled) {
-  background: var(--ok);
-  box-shadow: none;
-}
-
-/* ---------------------------------------------------------------- 누르는 순간 반응 */
+/* ---------------------------------------------------------------- 누르는 순간 반응 (빠른 ease-out: 누른 즉시 움직인다) */
 .btn,
 .tab,
 .choice,
@@ -98,11 +76,11 @@ html.glass .btn.ok:hover:not(:disabled) {
 .choice:active,
 .person-switch:active {
   transform: scale(0.97);
-  transition: transform 100ms ease-out;
+  transition: transform 100ms var(--ease);
 }
 .tab:active {
-  transform: scale(0.94);
-  transition: transform 100ms ease-out;
+  transform: scale(0.96);
+  transition: transform 100ms var(--ease);
 }
 
 /* ---------------------------------------------------------------- 카드 제목: 헤드라인 크기 */

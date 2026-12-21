@@ -1674,7 +1674,16 @@ button.stat:active {
   max-width: min(92%, 560px);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
   font-weight: 550;
-  animation: rise 0.22s var(--ease);
+  /* 알림은 연달아 뜨므로 keyframes 대신 transition (중간에 끊겨도 이어서 움직인다) */
+  transition:
+    opacity 0.22s var(--ease),
+    transform 0.22s var(--ease);
+}
+@starting-style {
+  .toast {
+    opacity: 0;
+    transform: translateY(10px);
+  }
 }
 .toast.err {
   background: #b91c1c;

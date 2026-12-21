@@ -64,7 +64,7 @@ object Outbox {
                     "ntfy" -> {
                         val photo = op.photoFile.takeIf { it.isNotBlank() }?.let { File(Store.photosDir, it) }?.takeIf { it.exists() }?.readBytes()
                         if (settings.ntfyTopic.isNotBlank() && op.ntfy != null) {
-                            Remote.ntfy.send(settings.ntfyServer, settings.ntfyTopic, op.ntfy, settings.managerUrl, photo)
+                            Remote.ntfy.send(settings.ntfyServer, settings.ntfyTopic, op.ntfy, settings.managerUrl, photo, generic = pairing.key.isNotEmpty())
                         }
                     }
                 }

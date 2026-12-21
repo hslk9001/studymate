@@ -15,7 +15,9 @@ import { randomId, sha256Hex } from '../util';
 import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
 import { cleanSecrets, keyFor } from '../ai';
-import type { FbConfig } from '../auth';
+import type { FbConfig, HubLink } from '../auth';
+import { newKey, unwrapKey, wrapKey } from '../e2ee';
+import { Icon } from '../icons';
 import { isService } from '../service';
 
 type Toast = (m: string, k?: 'ok' | 'err') => void;
@@ -49,7 +51,8 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
   const [err, setErr] = useState('');
   const [rulesHint, setRulesHint] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [hubs, setHubs] = useState<{ hubId: string; label: string; at: number }[] | null>(null);
+  const [hubs, setHubs] = useState<HubLink[] | null>(null);
+  const [pw, setPw] = useState('');
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -182,6 +185,12 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
           {hubs && hubs.length === 0 && !isService() && (
             <div class="alert">이 계정에 저장된 사람 목록이 없어요. 원래 쓰던 기기에서 「사람 관리 → 구글 계정에 저장」을 눌러 주세요.</div>
           )}
+          {hubs?.some((h) => h.wk) && (
+            <label>
+              복구 비밀번호 <span class="muted small">(자물쇠 표시된 목록)</span>
+              <input type="password" autocomplete="current-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
+            </label>
+          )}
           <div class="choice-list">
             {(hubs ?? []).map((h) => (
               <button
@@ -190,7 +199,10 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    const cfg: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: h.hubId };
+                    // 암호화된 목록은 복구 비밀번호로 키를 푼다. 비밀번호가 없으면 Firebase 주인도 못 연다
+                    const key = h.wk ? await unwrapKey(h.wk, pw) : null;
+                    if (h.wk && !key) throw new Error(pw ? '복구 비밀번호가 틀렸어요.' : '복구 비밀번호를 넣어 주세요.');
+                    const cfg: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: h.hubId, ...(key ? { key } : {}) };
                     const hub = new Hub(cfg);
                     try {
                       await hub.readPeople();
@@ -201,7 +213,9 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
                   })
                 }
               >
-                <b>{h.label || '내 사람 목록'}</b>
+                <b>
+                  {h.wk && <Icon name="lock" size={15} />} {h.label || '내 사람 목록'}
+                </b>
                 <span class="muted small">{new Date(h.at).toLocaleDateString('ko-KR')} 저장</span>
               </button>
             ))}
@@ -304,6 +318,7 @@ function GlobalSetup({
   const [sec, setSec] = useState<Secrets>({ claudeApiKey: '', geminiApiKey: '', openaiApiKey: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pw, setPw] = useState('');
 
   async function create() {
     const key = isService() || keyFor(g.provider, sec);
@@ -311,7 +326,9 @@ function GlobalSetup({
     setBusy(true);
     setMsg('');
     try {
-      const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28) };
+      if (isService() && user && pw.length < 10) throw new Error('복구 비밀번호를 10자 이상 넣어 주세요.');
+      // 새 목록은 처음부터 종단간 암호화로 잠근다
+      const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28), key: newKey() };
       const hub = new Hub(h);
       const name = g.managerName.trim() || '형';
       try {
@@ -320,7 +337,7 @@ function GlobalSetup({
           await claimSpaces([h.hubId]);
           await hub.saveGlobal({ ...g, managerName: name });
           await hub.savePeople([]);
-          if (user) await (await loadAuth()).linkHub(fb, user.uid, h.hubId, `${name}의 학생들`);
+          if (user) await (await loadAuth()).linkHub(fb, user.uid, h.hubId, `${name}의 학생들`, await wrapKey(h.key!, pw));
         } else {
           await hub.db.writeJson('config/global', { ...g, managerName: name });
           await hub.db.writeJson('config/secrets', cleanSecrets(sec));
@@ -345,6 +362,13 @@ function GlobalSetup({
         학생들이 나를 부르는 호칭 {isService() && <span class="muted small">(예: 선생님, 민수쌤)</span>}
         <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
+      {isService() && user && (
+        <label>
+          복구 비밀번호 <span class="muted small">(10자 이상)</span>
+          <input type="password" autocomplete="new-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
+          <span class="muted small">학생 기록은 이 기기에서 잠가서 저장돼요. 새 기기에서 구글로 되찾을 때 이 비밀번호가 필요하고, 잊으면 운영자도 풀 수 없어요.</span>
+        </label>
+      )}
       <h4>AI</h4>
       <AiFields compact g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
       {msg && <div class="alert err">{msg}</div>}

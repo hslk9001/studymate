@@ -23,19 +23,12 @@ html.glass {
   --g-edge: 0 0 0 0.5px rgba(17, 17, 20, 0.09);
   --g-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.45);
   --g-drop: 0 10px 32px rgba(17, 17, 20, 0.12), 0 2px 6px rgba(17, 17, 20, 0.06);
-  --g-rim: linear-gradient(150deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.25) 32%, rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.75));
   /* 위 막대가 내용 위에서 흐려지는 색 */
   --bar-0: rgba(242, 242, 247, 0.9);
   --bar-1: rgba(242, 242, 247, 0.55);
   --bar-2: rgba(242, 242, 247, 0);
-  /* 칠한 유리 버튼 (보라) */
+  /* 단색 보라 버튼 (그라데이션·빛 번짐 없이: DESIGN.md 「The Quiet Desk」) */
   --prom: #6863b8;
-  --prom-top: #7f7ad2;
-  --prom-glow: rgba(104, 99, 184, 0.26);
-  /* 바탕에 은은하게 번지는 색 (유리가 살아 보이게) */
-  --wash-1: rgba(104, 99, 184, 0.15);
-  --wash-2: rgba(79, 160, 208, 0.12);
-  --wash-3: rgba(240, 160, 107, 0.1);
 }
 @media (prefers-color-scheme: dark) {
   html.glass {
@@ -48,52 +41,16 @@ html.glass {
     --g-edge: 0 0 0 0.5px rgba(255, 255, 255, 0.09);
     --g-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.2), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.06);
     --g-drop: 0 12px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
-    --g-rim: linear-gradient(150deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.2));
     --bar-0: rgba(5, 5, 7, 0.88);
     --bar-1: rgba(5, 5, 7, 0.5);
     --bar-2: rgba(5, 5, 7, 0);
     --prom: #6d68d4;
-    --prom-top: #8883e6;
-    --prom-glow: rgba(109, 104, 212, 0.4);
-    --wash-1: rgba(160, 155, 240, 0.16);
-    --wash-2: rgba(79, 160, 208, 0.1);
-    --wash-3: rgba(240, 160, 107, 0.06);
   }
 }
 
-/* ---------------------------------------------------------------- 바탕 */
+/* ---------------------------------------------------------------- 바탕: 번지는 색 없이 한 가지 회색 */
 html.glass body {
   background: var(--bg);
-}
-html.glass body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(60vmax 42vmax at 0% 0%, var(--wash-1), transparent 70%),
-    radial-gradient(52vmax 38vmax at 100% 12%, var(--wash-2), transparent 70%),
-    radial-gradient(62vmax 40vmax at 55% 105%, var(--wash-3), transparent 70%);
-}
-
-/* ---------------------------------------------------------------- 유리 공통: 가장자리 빛 */
-html.glass .tabbar::after,
-html.glass .person-menu::after,
-html.glass .modal::after,
-html.glass .toast::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  background: var(--g-rim);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
 }
 
 /* ---------------------------------------------------------------- 아래 탭 막대: 떠 있는 유리 알약 */
@@ -212,9 +169,6 @@ html.glass .toast {
     0 10px 30px rgba(0, 0, 0, 0.25),
     inset 0 1px 0.5px rgba(255, 255, 255, 0.22);
 }
-html.glass .toast::after {
-  opacity: 0.45;
-}
 html.glass .toast.err {
   background: rgba(185, 28, 28, 0.84);
 }
@@ -258,47 +212,36 @@ html.glass .btn:hover:not(:disabled) {
 html.glass .btn:focus-visible {
   box-shadow: 0 0 0 4px var(--primary-ring);
 }
-/* 칠한 유리: 주 버튼과 강조 버튼은 같은 보라 (iOS 의 눈에 띄는 버튼) */
+/* 주 버튼과 강조 버튼은 같은 단색 보라 (iOS 의 눈에 띄는 버튼). 색 버튼은 칠만 하고 빛은 내지 않는다 */
 html.glass .btn.primary,
 html.glass .btn.accent {
-  background: linear-gradient(180deg, var(--prom-top), var(--prom));
+  background: var(--prom);
   border-color: transparent;
   color: #fff;
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.08),
-    0 4px 14px var(--prom-glow);
+  box-shadow: none;
 }
 html.glass .btn.primary:hover:not(:disabled),
 html.glass .btn.accent:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--prom-top), var(--prom-top));
+  background: var(--prom);
+  filter: brightness(1.08);
 }
 html.glass .btn.primary:disabled {
   background: var(--fill);
   color: var(--muted);
+}
+html.glass .btn.danger,
+html.glass .btn.danger:hover:not(:disabled) {
+  background: var(--bad);
+  border-color: transparent;
+  color: #fff;
   box-shadow: none;
 }
-html.glass .btn.danger {
-  background: linear-gradient(180deg, #ef5f64, #e5484d);
-  border-color: transparent;
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
-    0 3px 10px rgba(229, 72, 77, 0.2);
-}
-html.glass .btn.ok {
-  background: linear-gradient(180deg, #3aa66a, #2f8f57);
-  border-color: transparent;
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
-    0 3px 10px rgba(47, 143, 87, 0.2);
-}
-html.glass .btn.danger:hover:not(:disabled) {
-  background: linear-gradient(180deg, #e5484d, #e5484d);
-}
+html.glass .btn.ok,
 html.glass .btn.ok:hover:not(:disabled) {
-  background: linear-gradient(180deg, #3aa66a, #3aa66a);
+  background: var(--ok);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: none;
 }
 html.glass .btn.ghost {
   background: transparent;
@@ -336,11 +279,9 @@ html.glass .subnav button {
   color: var(--text-2);
 }
 html.glass .subnav button.on {
-  background: linear-gradient(180deg, var(--prom-top), var(--prom));
+  background: var(--prom);
   color: #fff;
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.4),
-    0 3px 10px var(--prom-glow);
+  box-shadow: none;
 }
 
 /* ---------------------------------------------------------------- 입력칸: 선 없는 회색 채움 */
@@ -363,9 +304,6 @@ html.glass textarea:focus {
   html.glass {
     --g-bg: var(--surface);
     --g-bg-strong: var(--surface);
-  }
-  html.glass body::before {
-    display: none;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T00:00:00+09:00",
+  "title": "Design System: 스터디메이트",
+  "extensions": {
+    "colorMeta": {
+      "primary": { "role": "primary", "displayName": "Calm Violet", "canonical": "#6863b8", "tonalRamp": ["#2a2750", "#3c3880", "#4e49a0", "#6863b8", "#8581c6", "#a09bf0", "#c6c3f6", "#eeeefb"] }
+    },
+    "typographyMeta": {
+      "body": { "displayName": "Body", "purpose": "Default Korean reading text, system Gothic stack." },
+      "page-title": { "displayName": "Page Title", "purpose": "One heading per screen." }
+    },
+    "shadows": [
+      { "name": "shadow-sm", "value": "0 1px 2px rgba(17, 17, 20, 0.04)", "purpose": "Tiny lift for small floating pieces." },
+      { "name": "shadow-lg", "value": "0 14px 36px rgba(17, 17, 20, 0.12), 0 2px 8px rgba(17, 17, 20, 0.05)", "purpose": "Modals and large floating surfaces only." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.2, 0.8, 0.2, 1)", "purpose": "Default easing for tab and button transitions." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Default action button: ink pill.",
+      "html": "<button class=\"ds-btn-primary\">저장</button>",
+      "css": ".ds-btn-primary { background: #18181b; color: #ffffff; border: 1px solid #18181b; border-radius: 999px; padding: 9px 18px; min-height: 42px; font-weight: 700; } .ds-btn-primary:hover { background: #2e2e33; } .ds-btn-primary:focus-visible { outline: 3px solid rgba(104,99,184,0.24); outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Accent Button",
+      "kind": "button",
+      "refersTo": "button-accent",
+      "description": "Single emphasized action per screen.",
+      "html": "<button class=\"ds-btn-accent\">인증 사진 올리기</button>",
+      "css": ".ds-btn-accent { background: #6863b8; color: #ffffff; border: 1px solid #6863b8; border-radius: 999px; padding: 9px 18px; min-height: 42px; font-weight: 700; } .ds-btn-accent:hover { background: #57529f; } .ds-btn-accent:focus-visible { outline: 3px solid rgba(104,99,184,0.24); outline-offset: 2px; } .ds-btn-accent:active { transform: scale(0.98); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Desk",
+    "overview": "흰 책상 위에 필요한 것만 놓인 공부방처럼 조용하게 보여요. 화면은 흰 바탕과 검정 글씨를 기본으로 하고, 보라색은 지금 해야 할 일 하나를 가리킬 때만 써요.",
+    "keyCharacteristics": ["흰 바탕, 검정 알약 버튼, 보라 한 가지 강조색", "카드는 테두리로만 구분하고, 떠 있는 요소만 살짝 띄움", "한국어 본문에 맞춘 시스템 고딕 글꼴"],
+    "rules": [
+      { "name": "The One Accent Rule", "body": "한 화면에서 보라는 가장 중요한 한 요소에만 써요.", "section": "colors" },
+      { "name": "The Lifted-Only Rule", "body": "그림자는 화면 위에 떠 있는 것과 로그인 화면의 선택 카드에만 써요. 일반 카드에는 그림자를 주지 않아요. 선택 카드는 흰 바탕과 0 1px 2px rgba(17,17,20,0.04) 그림자를 써요.", "section": "elevation" }
+    ],
+    "dos": ["Do 보라는 한 화면에서 가장 중요한 요소 하나에만 쓰세요.", "Do 상태는 색 면보다 글과 작은 띠로 알려 주세요.", "Do 다크 모드는 기기 설정을 따르는 기본 색 변수로 맞추세요."],
+    "donts": ["Don't 일반 카드에 그림자를 주지 마세요. 떠 있는 요소와 로그인 선택 카드에만 쓰세요.", "Don't 그라데이션과 큰 색 면을 쓰지 마세요.", "Don't 과목 색을 강조 버튼에 쓰지 마세요. 과목 줄의 왼쪽 막대에만 쓰세요."]
+  }
+}

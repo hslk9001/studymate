@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { User } from 'firebase/auth';
 import { useApp } from '../state';
-import { hubCode } from '../db';
+import { hubCode, saveHubConfig } from '../db';
+import { wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
 import { PersonForm } from './Setup';
@@ -14,8 +15,11 @@ export function People() {
   const [user, setUser] = useState<User | null>(null);
   const [showHub, setShowHub] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pw, setPw] = useState('');
+  const [progress, setProgress] = useState('');
   const fb = { projectId: hub.cfg.projectId, apiKey: hub.cfg.apiKey };
   const code = hubCode(hub.cfg);
+  const locked = !!hub.cfg.key;
 
   useEffect(() => {
     let live = true;
@@ -94,20 +98,63 @@ export function People() {
       </section>
 
       <section class="card">
+        <h3>종단간 암호화 {locked ? <span class="chip ok">켜짐</span> : <span class="chip">꺼짐</span>}</h3>
+        {locked ? (
+          <p class="muted small">
+            일과표·사진·질문·설정은 이 기기와 학생 기기에서 잠근 다음 저장돼요. 키는 연결 코드에만 들어 있어서 Firebase 주인도 내용을 볼 수 없어요. 날짜와 시각만 잠기지 않아요. AI 기능을 쓸 때는 사진·글이 AI 회사로 가고, 알림(ntfy)에는 「새 알림이 있어요」만 보내요.
+          </p>
+        ) : (
+          <>
+            <p class="muted small">
+              켜면 지금까지의 기록을 포함해 모든 내용을 잠가요. 끝나면 학생 기기와 다른 매니저 기기를 <b>새 코드로 다시 연결</b>해야 해요 (예전 코드에는 키가 없어요). 구글 메일 초대는 지워져요.
+            </p>
+            <button
+              class="btn primary"
+              disabled={busy}
+              onClick={() => {
+                if (!confirm('모든 기록을 잠글까요? 끝나면 모든 학생 기기를 새 연결 코드로 다시 연결해야 해요.')) return;
+                void act(async () => {
+                  const next = await hub.encryptAll((d, n) => setProgress(`${d}/${n}명 잠그는 중…`));
+                  saveHubConfig(next);
+                  if (user) {
+                    const a = await loadAuth();
+                    for (const p of people) if (p.email) await a.deleteInvite(fb, p.email).catch(() => {});
+                  }
+                  toast('잠갔어요. 이제 기기들을 새 코드로 다시 연결해 주세요.');
+                  location.reload();
+                });
+              }}
+            >
+              {progress || '암호화 켜기'}
+            </button>
+          </>
+        )}
+      </section>
+
+      <section class="card">
         <h3>구글 계정</h3>
         {user ? (
           <>
             <p class="small">
               로그인: <b>{user.email}</b>
             </p>
+            {locked && (
+              <label>
+                복구 비밀번호 <span class="muted small">(10자 이상 · 새 기기에서 되찾을 때 필요해요. 잊으면 아무도 못 풀어요)</span>
+                <input type="password" autocomplete="new-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
+              </label>
+            )}
             <div class="row wrap">
               <button
                 class="btn"
                 disabled={busy}
                 onClick={() =>
                   act(async () => {
+                    if (locked && pw.length < 10) throw new Error('복구 비밀번호를 10자 이상 넣어 주세요.');
                     const a = await loadAuth();
-                    await a.linkHub(fb, user.uid, hub.cfg.hubId, `${global.managerName}의 사람 목록 (${people.length}명)`);
+                    const wk = locked ? await wrapKey(hub.cfg.key!, pw) : undefined;
+                    await a.linkHub(fb, user.uid, hub.cfg.hubId, `${global.managerName}의 사람 목록 (${people.length}명)`, wk);
+                    setPw('');
                     toast('구글 계정에 저장했어요. 새 기기에서 「구글 계정으로 되찾기」로 불러올 수 있어요.');
                   })
                 }
@@ -281,6 +328,10 @@ function PersonRow({
           </button>
 
           <h4>구글 메일로 초대</h4>
+          {p.key ? (
+            <p class="muted small">암호화된 사람은 구글 메일 초대를 쓸 수 없어요. 키가 들어 있는 연결 코드(QR)로 연결해 주세요.</p>
+          ) : (
+            <>
           <p class="muted small">
             학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. (형이 구글로 로그인해 있어야 해요)
           </p>
@@ -321,6 +372,8 @@ function PersonRow({
               </button>
             )}
           </div>
+            </>
+          )}
 
           <h4 class="danger-text">삭제</h4>
           <button
