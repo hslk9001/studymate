@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
-import { addDays, dateKey, randomId, sortItems, toMinutes, upcomingExams } from '../util';
+import { addDays, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
 
@@ -105,6 +105,91 @@ export function summarize(w: WeekData, cmd: Command | undefined, now = new Date(
   };
 }
 
+export type WeekSummary = ReturnType<typeof summarize>;
+
+/** 부모님(과외면 학부모님)께 카톡·문자로 보낼 한 주 요약: 숫자 + (있으면) AI 총평. 사진·질문 내용·앱 이름은 넣지 않는다 */
+export function parentReport(o: {
+  name: string;
+  manager: string;
+  start: string;
+  end: string;
+  r: WeekSummary;
+  review: WeeklyReview | null;
+  exams: { name: string; left: number }[];
+}): string {
+  const { r } = o;
+  const due = r.done + r.missed;
+  const L: string[] = [`[${o.name} 주간 리포트] ${md(o.start)}(${dowOf(o.start)}) ~ ${md(o.end)}(${dowOf(o.end)})`, ''];
+  L.push(due ? `📸 공부 인증 ${r.done}/${due}개 (${Math.round((r.done / due) * 100)}%)${r.missed ? ` · 못 한 것 ${r.missed}개` : ''}` : '📸 이번 주는 인증할 일정이 없었어요');
+  if (r.studyMin) L.push(`⏱️ 계획한 공부 ${fmtMin(r.studyMin)} · 인증된 공부 ${fmtMin(r.doneStudyMin)}`);
+  const subj = r.subjects.filter((x) => x.planned > 0).slice(0, 5);
+  if (subj.length) L.push(`📚 ${subj.map((x) => `${x.subject} ${fmtMin(x.planned)}`).join(' · ')}`);
+  if (r.quizTotal) L.push(`🧠 복습 퀴즈 정답률 ${Math.round((r.quizScore / r.quizTotal) * 100)}% (${r.quizCount}번)`);
+  if (r.questions) L.push(`❓ 모르는 것 질문 ${r.questions}개`);
+  if (r.distractions) L.push(`🎮 공부 시간에 오락 시도 ${r.distractions}번${r.locks ? ` (잠김 ${r.locks}번)` : ''}`);
+  if (o.exams.length) L.push(`🎯 ${o.exams.map((e) => `${e.name} ${ddayLabel(e.left)}`).join(' · ')}`);
+  const rv = o.review;
+  if (rv) {
+    if (rv.summary.trim()) L.push('', rv.summary.trim());
+    const sec = (title: string, xs: string[]) => {
+      const ys = xs.map((x) => x.trim()).filter(Boolean);
+      if (ys.length) L.push('', title, ...ys.map((x) => `- ${x}`));
+    };
+    sec('👍 잘한 점', rv.good);
+    sec('🤔 아쉬운 점', rv.improve);
+    sec('🗓️ 다음 주 계획', rv.next_week);
+  }
+  L.push('', `— ${o.manager}`);
+  return L.join('\n');
+}
+
+function ParentShare({ text, tutee, withAi }: { text: string; tutee: boolean; withAi: boolean }) {
+  const { toast } = useApp();
+  const [val, setVal] = useState(text);
+  useEffect(() => setVal(text), [text]);
+  const who = tutee ? '학부모님' : '부모님';
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const copy = () =>
+    navigator.clipboard?.writeText(val).then(
+      () => toast('복사했어요. 카톡·문자에 붙여 넣으면 돼요'),
+      () => toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요', 'err'),
+    );
+  const share = async () => {
+    try {
+      await navigator.share({ text: val });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') void copy();
+    }
+  };
+  return (
+    <section class="card parent-share">
+      <div class="card-head">
+        <h3>📤 {who}께 보내기</h3>
+        {val !== text && (
+          <button class="btn ghost small" onClick={() => setVal(text)}>
+            ↺ 처음대로
+          </button>
+        )}
+      </div>
+      <p class="muted small">
+        이번 주 숫자{withAi ? '와 AI 총평' : ''}으로 카톡·문자에 붙일 글을 만들었어요. 보내기 전에 고쳐도 돼요. 사진·질문 내용·앱 이름은 들어가지 않아요.
+        {!withAi && ' 위에서 🤖 AI 총평을 받으면 잘한 점·다음 주 계획도 같이 들어가요.'}
+      </p>
+      <textarea class="share-text" rows={Math.min(16, val.split('\n').length + 1)} value={val} aria-label={`${who}께 보낼 글`} onInput={(e) => setVal((e.target as HTMLTextAreaElement).value)} />
+      <div class="row wrap">
+        {canShare && (
+          <button class="btn primary" onClick={share}>
+            📤 공유하기 (카톡·문자)
+          </button>
+        )}
+        <button class={`btn ${canShare ? 'ghost' : 'primary'}`} onClick={copy}>
+          📋 복사
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function Report() {
   const { db, command, settings, global, hubSecrets, person, toast, go } = useApp();
   const [start, setStart] = useState(() => weekStart(dateKey()));
@@ -154,6 +239,21 @@ export function Report() {
   const quizPct = r && r.quizTotal ? Math.round((r.quizScore / r.quizTotal) * 100) : 0;
   const maxSubject = r ? Math.max(1, ...r.subjects.map((s) => s.planned)) : 1;
   const canAi = hasAiKey(global, hubSecrets, 'report');
+  const shareText = useMemo(
+    () =>
+      r
+        ? parentReport({
+            name: person.name,
+            manager: settings.managerName || '형',
+            start,
+            end,
+            r,
+            review,
+            exams: upcomingExams(settings.exams).slice(0, 2),
+          })
+        : '',
+    [r, review, person.name, settings.managerName, settings.exams, start, end],
+  );
 
   async function makeReview() {
     if (!r) return;
@@ -421,6 +521,8 @@ export function Report() {
               </>
             )}
           </section>
+
+          <ParentShare text={shareText} tutee={person.kind === 'tutee'} withAi={!!review} />
 
           {r.wrong.length > 0 && (
             <section class="card">

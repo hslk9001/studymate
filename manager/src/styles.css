@@ -2276,3 +2276,13 @@ button.stat:active {
     background: rgba(249, 115, 22, 0.14);
   }
 }
+
+/* ---------------------------------------------------------------- 📤 (학)부모님께 보내기 */
+.share-text {
+  width: 100%;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  resize: vertical;
+  margin: 4px 0 10px;
+  background: var(--surface-2);
+}
