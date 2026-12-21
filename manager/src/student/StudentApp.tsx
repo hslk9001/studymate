@@ -412,7 +412,6 @@ function Today({
   return (
     <>
       <h2 class="page-title today-title">
-        <span class="title-pill">{exams.length > 0 ? ddayLabel(exams[0].left) : '오늘'}</span>
         {big.ymd}
         <small>{big.dow}</small>
       </h2>

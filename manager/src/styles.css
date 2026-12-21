@@ -138,7 +138,7 @@ h2 {
 }
 h3 {
   font-size: 1.06rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 h4 {
@@ -227,7 +227,7 @@ ul.plain {
   align-items: center;
   gap: 8px;
   position: relative;
-  font-weight: 800;
+  font-weight: 700;
   font-size: 1.1rem;
 }
 .brand .logo {
@@ -257,7 +257,7 @@ ul.plain {
   gap: 10px;
   margin: 10px 2px 18px;
   font-size: 1.95rem;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
 }
@@ -276,7 +276,7 @@ ul.plain {
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   font-size: 0.85rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0;
   color: var(--text);
 }
@@ -349,7 +349,7 @@ ul.plain {
   background: var(--bad);
   color: #fff;
   font-size: 0.68rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 18px;
   text-align: center;
   box-shadow: 0 0 0 2px var(--surface);
@@ -928,7 +928,7 @@ pre.code.wrap {
   background: var(--primary);
   color: #fff;
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.6;
   letter-spacing: 0.02em;
   vertical-align: 0.1em;
@@ -1033,7 +1033,7 @@ pre.code.wrap {
 }
 .stat .stat-val {
   font-size: 2rem;
-  font-weight: 850;
+  font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
@@ -1114,7 +1114,7 @@ button.stat:active {
 }
 .datelabel {
   position: relative;
-  font-weight: 800;
+  font-weight: 700;
   font-size: 1.2rem;
   padding: 6px 12px;
   border-radius: 12px;
@@ -1414,7 +1414,7 @@ button.stat:active {
   border-radius: 50%;
   background: var(--primary);
   color: var(--on-primary);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.85rem;
   display: grid;
   place-items: center;
@@ -1542,7 +1542,7 @@ button.stat:active {
 }
 .usage-cost {
   font-size: 2rem;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -2030,7 +2030,7 @@ button.stat:active {
   background: var(--ink);
   color: var(--on-ink);
   font-size: 0.86rem;
-  font-weight: 800;
+  font-weight: 700;
   vertical-align: middle;
 }
 .person-icon.tutee {
@@ -2278,7 +2278,7 @@ button.stat:active {
   background: var(--surface-2);
 }
 .exam-d {
-  font-weight: 850;
+  font-weight: 700;
   color: var(--text);
   min-width: 62px;
   font-variant-numeric: tabular-nums;
@@ -2317,7 +2317,7 @@ button.stat:active {
 .exam-pill b {
   color: var(--text);
   margin-right: 4px;
-  font-weight: 850;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .exam-pill.soon {
@@ -2342,7 +2342,7 @@ button.stat:active {
 }
 .memo-label {
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.02em;
   color: color-mix(in srgb, var(--on-notice) 62%, transparent);
 }
@@ -2443,7 +2443,7 @@ button.stat:active {
   word-break: keep-all;
 }
 .reward-count {
-  font-weight: 800;
+  font-weight: 700;
   color: var(--primary);
   font-variant-numeric: tabular-nums;
 }
@@ -2518,7 +2518,7 @@ button.stat:active {
 .cal-dow {
   text-align: left;
   font-size: 0.8rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-2);
   padding: 9px 10px;
   background: var(--surface-2);
@@ -2558,7 +2558,7 @@ button.stat:active {
   color: var(--line-strong);
 }
 .cal-n {
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.98rem;
   font-variant-numeric: tabular-nums;
 }

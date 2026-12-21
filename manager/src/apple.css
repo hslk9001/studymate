@@ -1,0 +1,120 @@
+/* ==========================================================================
+   애플 디자인 원칙으로 다듬기 (기본·리퀴드 글래스 공통, 맨 마지막에 읽음)
+   - 장식 줄·빛 번짐 없이: 상태는 점·글자색으로만
+   - 크기마다 다른 자간: 큰 글자는 좁게, 작은 글자는 그대로
+   - 누르는 순간 바로 반응 (손을 뗄 때가 아니라)
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- 위 막대의 앱 표시: 홈 화면 아이콘과 같은 모양 */
+.brand .logo,
+html.glass .brand .logo {
+  border-radius: 9px;
+  background: linear-gradient(180deg, #837ed8, #5853a8);
+  color: #fff;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
+}
+.brand .logo .icon {
+  stroke-width: 2.6;
+}
+
+/* ---------------------------------------------------------------- 큰 날짜 제목 */
+.page-title {
+  align-items: baseline;
+  gap: 12px;
+  margin: 14px 2px 20px;
+  font-size: clamp(2.5rem, 6vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+.page-title small {
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* ---------------------------------------------------------------- 카드 위 색 띠·빨간 테두리 없애기 */
+.lockcard.is-locked,
+.attention,
+.stat.warn,
+.device.is-locked,
+.question.open,
+.reward-box.hit,
+.now-card,
+.q-card.ok,
+.q-card.bad,
+.wc-day.today,
+.cal-day.today {
+  box-shadow: none;
+}
+.lockcard.is-locked,
+.device.is-locked {
+  border-color: var(--line);
+}
+html.glass .lockcard.is-locked {
+  border-color: transparent;
+}
+.now-card {
+  padding-top: 18px;
+}
+/* 일주일 보기의 오늘 칸: 위 띠 대신 얇은 강조색 테두리 (달력 칸은 숫자 색으로 이미 표시) */
+.plan-day.today {
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+
+/* ---------------------------------------------------------------- 버튼: 빛 번짐·그라데이션 없이 단색 */
+html.glass .btn.primary,
+html.glass .btn.accent {
+  background: var(--prom);
+  box-shadow: none;
+}
+html.glass .btn.primary:hover:not(:disabled),
+html.glass .btn.accent:hover:not(:disabled) {
+  background: var(--prom);
+  filter: brightness(1.08);
+}
+html.glass .btn.danger,
+html.glass .btn.danger:hover:not(:disabled) {
+  background: var(--bad);
+  box-shadow: none;
+}
+html.glass .btn.ok,
+html.glass .btn.ok:hover:not(:disabled) {
+  background: var(--ok);
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- 누르는 순간 반응 */
+.btn,
+.tab,
+.choice,
+.seg button,
+.subnav button,
+.person-switch {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* 두 번 눌러 확대 대기(약 300ms) 없애기 */
+}
+.btn:active:not(:disabled),
+.choice:active,
+.person-switch:active {
+  transform: scale(0.97);
+  transition: transform 100ms ease-out;
+}
+.tab:active {
+  transform: scale(0.94);
+  transition: transform 100ms ease-out;
+}
+
+/* ---------------------------------------------------------------- 카드 제목: 헤드라인 크기 */
+.card h3 {
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled),
+  .choice:active,
+  .person-switch:active,
+  .tab:active {
+    transform: none;
+  }
+}

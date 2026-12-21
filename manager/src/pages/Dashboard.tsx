@@ -85,7 +85,6 @@ export function Dashboard() {
   return (
     <div class="page">
       <h2 class="page-title">
-        <span class="title-pill">오늘</span>
         {bigDate(today).ymd}
         <small>{bigDate(today).dow}</small>
       </h2>

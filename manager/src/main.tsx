@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { App } from './app';
 import './styles.css';
 import './glass.css';
+import './apple.css';
 import { watchForUpdates } from './update';
 
 render(<App />, document.getElementById('app')!);

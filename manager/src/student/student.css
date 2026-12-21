@@ -20,7 +20,7 @@
   right: 0;
   background: var(--primary);
   color: var(--on-primary);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.85rem;
   padding: 8px 14px 7px;
   /* 오른쪽 위는 카드(overflow: hidden)가 둥글게 잘라 준다 */
@@ -28,7 +28,7 @@
 }
 .now-time {
   font-size: 1.5rem;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
