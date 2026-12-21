@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'preact/hooks';
 import {
   Hub,
   loadHubConfig,
@@ -255,6 +255,15 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     onDisconnect();
   }, [hub, onDisconnect]);
   const glance = usePeopleGlance(hub, people ?? [], selected);
+  // 하루 지난 사진 지우기: 앱을 열 때 사람마다 한 번 (실패해도 다음에 다시)
+  const pruned = useRef(new Set<string>());
+  useEffect(() => {
+    for (const p of people ?? []) {
+      if (pruned.current.has(p.id)) continue;
+      pruned.current.add(p.id);
+      void hub.person(p.id).prunePhotos().catch(() => {});
+    }
+  }, [hub, people]);
 
   if (loadErr) {
     return (

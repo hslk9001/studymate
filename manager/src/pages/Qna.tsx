@@ -61,7 +61,7 @@ export function Qna() {
 
 function QuestionCard({ q }: { q: Question }) {
   const { db, global, hubSecrets, toast, person, settings } = useApp();
-  const [photo, setPhoto] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null); // null = 불러오는 중, '' = 없음(하루 지나 지움)
   const [big, setBig] = useState(false);
   const [text, setText] = useState('');
   const [draft, setDraft] = useState('');
@@ -69,7 +69,7 @@ function QuestionCard({ q }: { q: Question }) {
   const [label, cls] = STATUS_LABEL[q.status];
 
   useEffect(() => {
-    if (q.hasPhoto) db.readQuestionPhoto(q.id).then(setPhoto).catch(() => {});
+    if (q.hasPhoto) db.readQuestionPhoto(q.id).then(setPhoto).catch(() => setPhoto(''));
   }, [db, q.id, q.hasPhoto]);
 
   async function act(fn: () => Promise<void>) {
@@ -92,12 +92,13 @@ function QuestionCard({ q }: { q: Question }) {
       </div>
       <div class="q-body">
         {photo && <img class="thumb" src={jpegSrc(photo)} alt="질문 사진" onClick={() => setBig(true)} />}
-        {q.hasPhoto && !photo && <div class="photo-empty">사진 불러오는 중…</div>}
+        {q.hasPhoto && photo === null && <div class="photo-empty">사진 불러오는 중…</div>}
+        {q.hasPhoto && photo === '' && <div class="photo-empty">사진은 하루 지나 지웠어요</div>}
         <p class="q-text">{q.text || <span class="muted">(사진만 보냈어요)</span>}</p>
       </div>
       {big && (
         <div class="photo-full" onClick={() => setBig(false)}>
-          <img src={jpegSrc(photo)} alt="질문 사진" />
+          <img src={jpegSrc(photo ?? '')} alt="질문 사진" />
         </div>
       )}
       {q.answers.length > 0 && (

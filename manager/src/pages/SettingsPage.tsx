@@ -400,11 +400,12 @@ function RulesSection() {
             <input type="number" value={s.maxRetakes} onInput={num('maxRetakes')} />
           </label>
           <label>
-            재촬영을 다 써도 반려면
+            재촬영을 다 써도 반려되면
             <select value={s.escalation} onChange={(e) => set({ escalation: (e.target as HTMLSelectElement).value as Settings['escalation'] })}>
-              <option value="lock">형이 확인할 때까지 잠금 (강하게 기기만)</option>
+              <option value="lock">형이 확인할 때까지 잠금</option>
               <option value="pass">일단 통과, 형에게 표시</option>
             </select>
+            <span class="muted small">잠금은 「강하게」 기기에서만 돼요</span>
           </label>
           <label>
             AI 판정 엄격도

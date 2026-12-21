@@ -25,7 +25,7 @@ export function Modal({ onClose, children, wide }: { onClose: () => void; childr
 
 export function PhotoView({ b64, alt }: { b64: string; alt: string }) {
   const [open, setOpen] = useState(false);
-  if (!b64) return <div class="photo-empty">사진 없음</div>;
+  if (!b64) return <div class="photo-empty">사진 없음 · 하루 지나면 지워져요</div>;
   return (
     <>
       <img class="thumb" src={jpegSrc(b64)} alt={alt} onClick={() => setOpen(true)} />

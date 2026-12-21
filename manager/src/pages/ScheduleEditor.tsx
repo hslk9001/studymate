@@ -288,8 +288,10 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
             ))}
           </div>
         )}
-        <label class="block">
-          메모 <span class="muted small">· 학생 첫 화면 맨 위에 「메모」로 보여요</span>
+        <label class="block stack">
+          <span>
+            메모 <span class="muted small">· 학생 첫 화면 맨 위에 「메모」로 보여요</span>
+          </span>
           <input value={note} placeholder="예: 오늘은 수학 오답 꼭 다시 보기!"  onInput={(e) => { setNote((e.target as HTMLInputElement).value); setDirty(true); }} />
         </label>
       </section>

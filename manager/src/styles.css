@@ -185,6 +185,15 @@ code {
   display: block;
   margin-top: 12px;
 }
+/* 제목 아래에 입력칸을 꽉 차게 (옆에 붙으면 입력칸이 좁아져 예시 글이 잘린다) */
+.block.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.block.stack > input {
+  width: 100%;
+}
 .danger-text {
   color: var(--bad) !important;
 }

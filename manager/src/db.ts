@@ -16,6 +16,7 @@ import {
   type DocumentReference,
   getDocs,
   deleteDoc,
+  deleteField,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
 import {
@@ -712,6 +713,43 @@ export class Db {
   async deleteQuestion(id: string) {
     await deleteDoc(doc(this.fs, `${this.base()}/qna/${id}`));
     await deleteDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`)).catch(() => {});
+  }
+
+  /**
+   * 하루 지난 사진을 지운다 (기록·AI 판정·시각은 남는다). Firebase 용량을 아끼려고 매니저 앱이 열릴 때 돈다.
+   * 형 확인을 기다리는 인증 사진(의심·재촬영 실패)과 답을 못 받은 질문 사진은 7일까지 둔다.
+   */
+  async prunePhotos(now = Date.now()) {
+    const DAY = 86_400_000;
+    const cutoff = now - DAY;
+    const waitUntil = now - 7 * DAY;
+    // 지난번에 어디까지 봤는지 기억해서 같은 기록을 매번 다시 읽지 않는다
+    // shortcut: 하루 넘게 인터넷이 끊겼다가 늦게 올라온 사진은 이 표시보다 앞이라 남는다, 문제 되면 업로드 시각으로 바꾸기
+    const mark = `studymate.photoScan.${this.cfg.fid}`;
+    let next = cutoff;
+    const subs = await getDocs(
+      query(collection(this.fs, `${this.base()}/submissions`), where('createdAt', '>=', Number(localStorage.getItem(mark) ?? 0)), where('createdAt', '<', cutoff)),
+    );
+    for (const d of subs.docs) {
+      if (!d.get('photo')) continue;
+      const created = Number(d.get('createdAt'));
+      const status = this.g(d, 'status');
+      // 키가 없어 못 읽거나 형 확인 대기면 남겨 두고 다음에 다시 본다
+      if (status === undefined || ((status === 'flagged' || status === 'escalated') && created > waitUntil)) {
+        next = Math.min(next, created);
+        continue;
+      }
+      await updateDoc(d.ref, { photo: deleteField() });
+    }
+    localStorage.setItem(mark, String(next));
+
+    // 질문 사진은 따로 모여 있어서 남은 것만 본다 (지우고 나면 몇 개 안 된다)
+    const photos = await getDocs(query(collection(this.fs, `${this.base()}/qnaPhotos`), where('createdAt', '<', cutoff)));
+    for (const d of photos.docs) {
+      const q = await getDoc(this.ref(`qna/${d.id}`));
+      if (q.exists() && this.g(q, 'status') !== 'answered' && this.g(q, 'status') !== 'closed' && Number(d.get('createdAt')) > waitUntil) continue;
+      await deleteDoc(d.ref);
+    }
   }
 
   // ---- 주간 리포트 (읽기만) ----
