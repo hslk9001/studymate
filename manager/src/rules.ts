@@ -2,7 +2,7 @@
 export const RULES_TEXT = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // families/{비밀 공간 id}/... : 사람(학생)마다, 그리고 형(사람 목록)마다 하나씩 있는 공간.
+    // families/{비밀 공간 id}/... : 사람(학생)마다, 그리고 선생님(사람 목록)마다 하나씩 있는 공간.
     // id 는 28자리 무작위 문자열이라 모르면 접근할 수 없고, 공간 목록은 볼 수 없다.
     match /families/{fid}/{col}/{docId} {
       allow read, write: if fid.size() >= 24;
@@ -13,7 +13,7 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    // invites/{학생 구글 메일} : 형이 만든 초대. 그 메일로 로그인한 학생과 만든 형만 읽을 수 있다.
+    // invites/{학생 구글 메일} : 선생님이 만든 초대. 그 메일로 로그인한 학생과 만든 선생님만 읽을 수 있다.
     match /invites/{email} {
       allow get: if request.auth != null
         && ((request.auth.token.email_verified == true && request.auth.token.email.lower() == email)

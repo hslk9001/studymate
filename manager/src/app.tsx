@@ -64,7 +64,7 @@ export function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6000 : 3000);
   }, []);
 
-  // 예전 버전(동생 한 명)에서 쓰던 연결을 사람 목록으로 옮긴다. 동생 기기는 그대로 둬도 된다.
+  // 예전 버전(학생 한 명)에서 쓰던 연결을 사람 목록으로 옮긴다. 학생 기기는 그대로 둬도 된다.
   const runMigrate = useCallback(async () => {
     if (!legacy) return;
     setMigrateErr('');
@@ -105,7 +105,7 @@ export function App() {
               </button>
             </>
           ) : (
-            <p class="muted">새 버전(사람 목록)으로 옮기는 중… 동생 기기는 다시 연결할 필요 없어요.</p>
+            <p class="muted">새 버전(사람 목록)으로 옮기는 중… 학생 기기는 다시 연결할 필요 없어요.</p>
           )}
         </div>
       </div>
@@ -147,7 +147,7 @@ export function App() {
 }
 
 /**
- * 서비스 모드: 구글 로그인을 확인하고, 이 형 공간과 학생 공간들에 주인(config/meta)을 적는다.
+ * 서비스 모드: 구글 로그인을 확인하고, 이 선생님 공간과 학생 공간들에 주인(config/meta)을 적는다.
  * 예전부터 쓰던 공간(진짜 키가 들어 있음)은 서버 주소·통행 키로 바꾼다.
  */
 function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDisconnect: () => void; children: preact.ComponentChildren }) {
@@ -356,7 +356,7 @@ function PersonView(p: {
     };
   }, [db, hub, person.id, toast]);
 
-  // 형이 이 사람 일로 AI를 부르면 (일과표 읽기, 퀴즈 만들기, 답변 초안) 이 사람 공간에 사용량을 남긴다
+  // 선생님이 이 사람 일로 AI를 부르면 (일과표 읽기, 퀴즈 만들기, 답변 초안) 이 사람 공간에 사용량을 남긴다
   useEffect(() => {
     setAiUsageListener((u) => void db.addUsage(u, 'manager', 'manager').catch(() => {}));
     return () => setAiUsageListener(null);

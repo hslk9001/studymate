@@ -1,4 +1,4 @@
-// StudyMatePC: 동생 윈도우 PC 지킴이.
+// StudyMatePC: 학생 윈도우 PC 지킴이.
 //
 //	StudyMatePC.exe              설치 화면 (관리자 권한으로 다시 켜진다)
 //	StudyMatePC.exe service      윈도우 서비스 (SYSTEM, 설치하면 자동)
@@ -50,8 +50,8 @@ type installArgs struct {
 func parseInstallArgs(args []string) (installArgs, error) {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	var a installArgs
-	fs.StringVar(&a.code, "code", "", "형 매니저 앱의 연결 코드 (SM1. 으로 시작)")
-	fs.StringVar(&a.name, "name", "", "형 앱에 보일 이 PC 이름")
+	fs.StringVar(&a.code, "code", "", "매니저 앱의 연결 코드 (SM1. 으로 시작)")
+	fs.StringVar(&a.name, "name", "", "선생님 앱에 보일 이 PC 이름")
 	fs.BoolVar(&a.quiet, "quiet", false, "끝나고 창을 띄우지 않는다")
 	if err := fs.Parse(args); err != nil {
 		return a, err

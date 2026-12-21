@@ -1,4 +1,4 @@
-// Package model 은 형 매니저(manager/src/types.ts), 태블릿(core/Model.kt)과 같은 모양의 데이터다.
+// Package model 은 매니저(manager/src/types.ts), 태블릿(core/Model.kt)과 같은 모양의 데이터다.
 // Firestore 문서의 data 필드(JSON 문자열)에 들어간다. 모르는 필드는 무시하고, 없는 필드는 기본값을 쓴다.
 package model
 
@@ -197,8 +197,8 @@ type AiAppVerdict struct {
 // DefaultSettings 는 manager 의 defaultSettings() 와 같은 기본값 (PC에 필요한 것만).
 func DefaultSettings() Settings {
 	return Settings{
-		StudentName:              "동생",
-		ManagerName:              "형",
+		StudentName:              "학생",
+		ManagerName:              "선생님",
 		RemindBeforeEndMin:       5,
 		DistractionLockThreshold: 3,
 		PinUnlockMinutes:         60,

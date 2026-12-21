@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">스터디메이트</string>
     <string name="a11y_label">스터디메이트 지킴이</string>
-    <string name="a11y_desc">형이 정한 공부 시간에 딴짓 앱(유튜브, 게임 등)을 막고, 인증을 안 해서 잠겼을 때 잠금 화면을 띄워요. 화면에 무엇이 쓰여 있는지는 읽지 않고, 지금 맨 앞에 떠 있는 앱이 무엇인지만 확인해요.</string>
+    <string name="a11y_desc">선생님이 정한 공부 시간에 딴짓 앱(유튜브, 게임 등)을 막고, 인증을 안 해서 잠겼을 때 잠금 화면을 띄워요. 화면에 무엇이 쓰여 있는지는 읽지 않고, 지금 맨 앞에 떠 있는 앱이 무엇인지만 확인해요.</string>
 </resources>

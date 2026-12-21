@@ -40,7 +40,7 @@ function ReviewButtons({ sub }: { sub: Submission }) {
   const [busy, setBusy] = useState(false);
   async function go(status: 'approved' | 'rejected' | 'exempt') {
     if (status === 'rejected' && !comment.trim()) {
-      if (!confirm('반려 이유를 안 적었어요. 그래도 반려할까요? (동생 태블릿이 바로 잠기고 다시 인증해야 해요)')) return;
+      if (!confirm('반려 이유를 안 적었어요. 그래도 반려할까요? (학생 태블릿이 바로 잠기고 다시 인증해야 해요)')) return;
     }
     setBusy(true);
     try {
@@ -54,7 +54,7 @@ function ReviewButtons({ sub }: { sub: Submission }) {
   }
   return (
     <div class="review-actions">
-      <input placeholder="동생에게 남길 말 (선택)" value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} />
+      <input placeholder="학생에게 남길 말 (선택)" value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} />
       <div class="row">
         <button class="btn primary" disabled={busy} onClick={() => go('approved')}>
           승인
@@ -89,7 +89,7 @@ function PhotoCard({ sub }: { sub: Submission }) {
             <StatusChip status={sub.status} /> <VerdictBadge ai={sub.data.ai} />
           </div>
           <AiDetails sub={sub} />
-          {sub.data.managerComment && <div class="small">형: {sub.data.managerComment}</div>}
+          {sub.data.managerComment && <div class="small">선생님: {sub.data.managerComment}</div>}
         </div>
       </div>
       {sub.status !== 'ai_rejected' && (decided ? <details><summary class="small muted">결정 바꾸기</summary><ReviewButtons sub={sub} /></details> : <ReviewButtons sub={sub} />)}
@@ -119,7 +119,7 @@ function QuizCard({ sub }: { sub: Submission }) {
           <li key={qq.id} class={q.results[i]?.correct ? 'right' : 'wrong'}>
             <div>{qq.q}</div>
             <div class="small">
-              동생 답: <b>{q.answers[i] || '(빈칸)'}</b> <Icon name={q.results[i]?.correct ? 'check' : 'x'} size={16} class={q.results[i]?.correct ? 'ok' : 'bad'} /> · 정답: {qq.answer}
+              학생 답: <b>{q.answers[i] || '(빈칸)'}</b> <Icon name={q.results[i]?.correct ? 'check' : 'x'} size={16} class={q.results[i]?.correct ? 'ok' : 'bad'} /> · 정답: {qq.answer}
             </div>
             {q.results[i]?.feedback && <div class="muted small">{q.results[i].feedback}</div>}
           </li>
@@ -158,7 +158,7 @@ function ScheduleSubmission({ sub }: { sub: Submission }) {
     <section class="card sub-card">
       <div class="sub-head">
         <div>
-          <b>동생이 올린 일과표</b> → {dateLabel(sch.targetDate)}
+          <b>학생이 올린 일과표</b> → {dateLabel(sch.targetDate)}
         </div>
         <div class="muted small">{timeLabel(sub.createdAt)}</div>
       </div>

@@ -36,7 +36,7 @@ type devPlat struct{}
 
 func (devPlat) KillProcesses(func(string) bool) []string { return nil }
 func (devPlat) Session() guard.Session {
-	return guard.Session{ID: 1, User: "동생", LoggedOn: true}
+	return guard.Session{ID: 1, User: "학생", LoggedOn: true}
 }
 func (devPlat) Battery() (int, bool) { return 64, false }
 func (devPlat) OSName() string       { return "Windows 11 (개발용)" }
@@ -53,7 +53,7 @@ func devServer(args []string) int {
 	}
 	defer os.RemoveAll(dir)
 	// 연결된 것처럼: 에뮬레이터 주소가 없으면 동기화는 실패하고 저장된 상태로만 돈다
-	_ = guard.SaveConfig(dir, guard.Config{Pairing: remote.Pairing{ProjectID: "demo-studymate", APIKey: "dev", FID: strings.Repeat("d", 28)}, DeviceID: "devpc0000000000a", DeviceName: "동생 노트북"})
+	_ = guard.SaveConfig(dir, guard.Config{Pairing: remote.Pairing{ProjectID: "demo-studymate", APIKey: "dev", FID: strings.Repeat("d", 28)}, DeviceID: "devpc0000000000a", DeviceName: "학생 노트북"})
 	now := time.Now()
 	date := policy.DateKey(now)
 	min := policy.MinuteOfDay(now)
@@ -65,7 +65,7 @@ func devServer(args []string) int {
 		{ID: "d", Start: hm(min + 40), End: hm(min + 100), Title: "국어 비문학 2지문", Kind: "study"},
 	}}
 	settings := model.DefaultSettings()
-	settings.StudentName, settings.ManagerName = "민준", "형"
+	settings.StudentName, settings.ManagerName = "민준", "선생님"
 	st := guard.State{Settings: settings, Schedule: &sched, FetchedDate: date, LastFetchAt: now.UnixMilli(), LastSyncOk: now.UnixMilli()}
 	st.Command.DeviceLocks = map[string]model.ManualLock{"devpc0000000000a": {Locked: true, Message: "숙제 다 하고 연락해"}}
 	b, _ := json.Marshal(st)
@@ -83,10 +83,10 @@ window.smReady = async () => {
   const s = await (await fetch('/dev/state')).json();
   const kind = new URLSearchParams(location.search).get('kind') || 'start';
   if (mode === 'notice') s.notice = s.notice || (kind === 'warn'
-    ? {id: 1, kind, title: '경고 1/2 — 지금은 「영어 단어 50개」 시간 (~' + s.items[2].end + ')', text: '인벤은(는) 쉬는 시간에 해요. 앞으로 2번 더 하면 PC가 잠기고 형한테 알림이 가요.'}
+    ? {id: 1, kind, title: '경고 1/2 — 지금은 「영어 단어 50개」 시간 (~' + s.items[2].end + ')', text: '인벤은(는) 쉬는 시간에 해요. 앞으로 2번 더 하면 PC가 잠기고 선생님한테 알림이 가요.'}
     : {id: 1, kind, title: '영어 단어 50개 시작', text: '지금부터 ' + s.items[2].end + '까지 영어 단어 50개. 다 하면 태블릿으로 인증해요.'});
   window.sm.show(mode); window.sm.render(s);
-  if (mode === 'setup') window.sm.setupInfo({computerName: 'DESKTOP-7Q2K', installed: new URLSearchParams(location.search).has('installed'), paired: true, deviceName: '동생 노트북'});
+  if (mode === 'setup') window.sm.setupInfo({computerName: 'DESKTOP-7Q2K', installed: new URLSearchParams(location.search).has('installed'), paired: true, deviceName: '학생 노트북'});
 };
 </script>`
 	mux := http.NewServeMux()
@@ -112,7 +112,7 @@ window.smReady = async () => {
 			out = g.UnlockRequest(arg(0))
 		case "smInstall":
 			if _, ok := remote.ParsePairing(arg(0)); !ok {
-				out = guard.Result{Message: "연결 코드가 이상해요. 형 앱에서 다시 복사해 주세요."}
+				out = guard.Result{Message: "연결 코드가 이상해요. 선생님 앱에서 다시 복사해 주세요."}
 			}
 		case "smUninstall":
 			out = guard.Result{OK: true, Message: "지웠어요 (개발용)"}

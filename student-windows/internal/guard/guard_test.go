@@ -48,10 +48,10 @@ func at(h, m int) time.Time { return time.Date(2026, 3, 2, h, m, 0, 0, policy.KS
 func newTestGuard(t *testing.T, now *time.Time) (*Guard, *fakePlat) {
 	t.Helper()
 	dir := t.TempDir()
-	p := &fakePlat{sess: Session{ID: 1, User: "동생", LoggedOn: true}}
+	p := &fakePlat{sess: Session{ID: 1, User: "학생", LoggedOn: true}}
 	g := New(dir, p)
 	g.now = func() time.Time { return *now }
-	g.cfg = Config{Pairing: remote.Pairing{ProjectID: "demo", APIKey: "k", FID: strings.Repeat("f", 28)}, DeviceID: "pc1", DeviceName: "동생 PC"}
+	g.cfg = Config{Pairing: remote.Pairing{ProjectID: "demo", APIKey: "k", FID: strings.Repeat("f", 28)}, DeviceID: "pc1", DeviceName: "학생 PC"}
 	g.st.Settings = model.DefaultSettings()
 	g.st.Settings.PinSalt = "saltX"
 	g.st.Settings.PinHash = "a8a712ff69ad7bc596ed3becaed415046ad62265113b08194852d2606aa81ca4"
@@ -84,7 +84,7 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 	if g.notice == nil || g.notice.Kind != "warn" || !strings.Contains(g.notice.Title, "경고 1/2") {
 		t.Fatalf("먼저 가운데에 경고: %+v", g.notice)
 	}
-	// 30초 뒤 또 → 경고 2/2 (한 번 더 하면 잠김), 형한테는 아직 알림 없음
+	// 30초 뒤 또 → 경고 2/2 (한 번 더 하면 잠김), 선생님한테는 아직 알림 없음
 	now = now.Add(31 * time.Second)
 	g.HandleReport(rep)
 	g.Enforce()
@@ -93,7 +93,7 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 	}
 	for _, op := range g.st.Outbox {
 		if op.Kind == "ntfy" {
-			t.Fatal("경고 단계에서는 형한테 알리지 않는다")
+			t.Fatal("경고 단계에서는 선생님한테 알리지 않는다")
 		}
 	}
 	// 또 → 3번째에 잠김
@@ -102,7 +102,7 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 	if !g.State().Locked {
 		t.Fatalf("딴짓 3번이면 잠김: %+v", g.st.Distractions)
 	}
-	g.Enforce() // 잠금을 기록하고 형한테 알린다
+	g.Enforce() // 잠금을 기록하고 선생님한테 알린다
 	// 잠겨 있을 땐 창을 내리지 않는다 (잠금 화면이 덮는다)
 	now = now.Add(31 * time.Second)
 	if r := g.HandleReport(rep); len(r.Minimize) != 0 {
@@ -121,7 +121,7 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 		}
 	}
 	if !strings.Contains(strings.Join(kinds, ","), "distraction") || !strings.Contains(strings.Join(kinds, ","), "ntfy") {
-		t.Fatalf("딴짓 기록과 형 알림: %v", kinds)
+		t.Fatalf("딴짓 기록과 선생님 알림: %v", kinds)
 	}
 }
 
@@ -196,7 +196,7 @@ func TestPinUnlockAndLimit(t *testing.T) {
 	}
 	now = now.Add(61 * time.Minute)
 	if !g.State().Locked {
-		t.Fatal("60분 지나면 형 잠금이 다시 걸림")
+		t.Fatal("60분 지나면 선생님 잠금이 다시 걸림")
 	}
 }
 
@@ -244,7 +244,7 @@ func TestNoticesAndForgive(t *testing.T) {
 	if g2.notice != nil {
 		t.Fatalf("지난 안내: %+v", g2.notice)
 	}
-	// 용서: 형이 잠금 모두 풀기
+	// 용서: 선생님이 잠금 모두 풀기
 	g2.st.Distractions["2026-03-02_m"] = 5
 	g2.Enforce()
 	if !g2.State().Locked {
@@ -304,7 +304,7 @@ func TestClockUsesServerTimeWhenSystemClockIsChanged(t *testing.T) {
 	if !c.Now().Equal(wall) {
 		t.Fatal("시계가 맞으면 기기 시계")
 	}
-	// 동생이 시계를 3시간 뒤로 돌림. 실제로는 1초만 흘렀다
+	// 학생이 시계를 3시간 뒤로 돌림. 실제로는 1초만 흘렀다
 	wall, mono = wall.Add(-3*time.Hour+time.Second), mono+time.Second
 	want := time.Date(2026, 3, 2, 9, 1, 1, 0, time.UTC)
 	if got := c.Now(); !got.Equal(want) {
@@ -460,7 +460,7 @@ func TestWithFirestoreEmulator(t *testing.T) {
 	must(t, fs.SetJSON(ctx, "config/command", model.Command{Rev: 3, Revoked: []string{"pc1"}}, 3))
 	g.Sync(ctx)
 	if g.Config().Paired() || g.State().Locked {
-		t.Fatal("형이 연결을 끊으면 멈춘다")
+		t.Fatal("선생님이 연결을 끊으면 멈춘다")
 	}
 	if _, err := os.Stat(dir + "/config.json"); !os.IsNotExist(err) {
 		t.Fatal("연결 정보 지움")
@@ -571,7 +571,7 @@ func TestAIJudgesUnknownProgramThenWarns(t *testing.T) {
 	if len(st.AiApps) != 1 || st.AiApps[0].App != "brawl.exe" || !st.AiApps[0].Entertainment {
 		t.Fatalf("매니저에 보이는 AI 판단: %+v", st.AiApps)
 	}
-	// 형이 허용하면 AI 판단보다 우선
+	// 선생님이 허용하면 AI 판단보다 우선
 	g.st.Settings.PcAllowedApps = []string{"brawl.exe"}
 	now = now.Add(31 * time.Second)
 	if r := g.HandleReport(rep); len(r.Minimize) != 0 {
@@ -614,7 +614,7 @@ func TestAIJudgesSiteOnceForWholeSite(t *testing.T) {
 	if r := g.HandleReport(page("자유게시판 - 인벤")); len(r.Minimize) != 1 || f.n() != 1 {
 		t.Fatalf("사이트 이름으로 판단: %v calls=%d", r.Minimize, f.n())
 	}
-	// 형이 허용 단어로 넣으면 막지 않는다
+	// 선생님이 허용 단어로 넣으면 막지 않는다
 	g.st.Settings.PcAllowedKeywords = []string{"인벤"}
 	now = now.Add(31 * time.Second)
 	if r := g.HandleReport(page("자유게시판 - 인벤")); len(r.Minimize) != 0 {
@@ -724,7 +724,7 @@ func TestWeakModeWarnsAndReportsButNeverLocks(t *testing.T) {
 		t.Fatal("약하게는 잠그지 않는다")
 	}
 	if len(g.st.SoftReasons) == 0 || g.st.SoftReasons[0].Type != "distraction" {
-		t.Fatalf("잠갔을 이유는 형한테 알릴 것으로 남는다: %+v", g.st.SoftReasons)
+		t.Fatalf("잠갔을 이유는 선생님한테 알릴 것으로 남는다: %+v", g.st.SoftReasons)
 	}
 	if !strings.Contains(g.notice.Title, "알렸어요") {
 		t.Fatalf("경고 화면에 잠금 대신 알림: %+v", g.notice)
@@ -742,7 +742,7 @@ func TestWeakModeWarnsAndReportsButNeverLocks(t *testing.T) {
 		}
 	}
 	if reports != 1 || pushes != 1 {
-		t.Fatalf("형한테 한 번 알린다: %d %d", reports, pushes)
+		t.Fatalf("선생님한테 한 번 알린다: %d %d", reports, pushes)
 	}
 	st, _ := g.statusLocked()
 	if st.Mode != "weak" || st.Locked {

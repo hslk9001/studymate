@@ -124,7 +124,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
           <div class="choice-list">
             <button class="choice big" onClick={() => needFirebase('global')} disabled={busy}>
               <b>처음 시작하기</b>
-              <span class="muted small">Firebase 프로젝트를 연결하고 형 공간을 새로 만들어요 (README 「1. Firebase 만들기」 먼저)</span>
+              <span class="muted small">Firebase 프로젝트를 연결하고 선생님 공간을 새로 만들어요 (README 「1. Firebase 만들기」 먼저)</span>
             </button>
             <button class="choice big" onClick={() => needFirebase('google')} disabled={busy}>
               <b>구글 계정으로 되찾기</b>
@@ -295,7 +295,7 @@ export function RulesHelp() {
   );
 }
 
-/** 처음 시작: 형 이름, AI 고르기 → 형 공간 만들기 */
+/** 처음 시작: 선생님 이름, AI 고르기 → 선생님 공간 만들기 */
 function GlobalSetup({
   fb,
   user,
@@ -330,7 +330,7 @@ function GlobalSetup({
       // 새 목록은 처음부터 종단간 암호화로 잠근다
       const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28), key: newKey() };
       const hub = new Hub(h);
-      const name = g.managerName.trim() || '형';
+      const name = g.managerName.trim() || '선생님';
       try {
         if (isService()) {
           // 주인 등록 → 공통 설정(서버 주소·통행 키는 saveGlobal 이 채운다) → 내 구글 계정에 묶기
@@ -432,7 +432,7 @@ export function PersonForm({
     <div class="form">
       <label>
         이름(호칭)
-        <input value={name} placeholder={kind === 'family' ? '예: 동생' : '예: 김민수'} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <input value={name} placeholder={kind === 'family' ? '예: 민지' : '예: 김민수'} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
       </label>
       <div class="seg">
         {(Object.keys(PERSON_KIND_LABEL) as PersonKind[]).map((k) => (
@@ -497,7 +497,7 @@ export function FirstPerson({
   return (
     <div class="setup">
       <h1>첫 학생 추가</h1>
-      <p class="muted">관리할 사람을 추가해요. 가족(동생)은 「강하게」, 과외 학생은 「과외용」이 기본이에요.</p>
+      <p class="muted">관리할 사람을 추가해요. 가족은 「강하게」, 과외 학생은 「과외용」이 기본이에요.</p>
       <div class="card">
         <PersonForm hub={hub} toast={toast} onAdded={onAdded} submitLabel="추가하고 시작" />
       </div>

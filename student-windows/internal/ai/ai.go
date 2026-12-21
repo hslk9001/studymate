@@ -1,4 +1,4 @@
-// Package ai: 형이 정한 목록에 없는 프로그램/사이트가 오락인지 AI(Claude, 제미나이 또는 OpenAI)에게 묻는다.
+// Package ai: 선생님이 정한 목록에 없는 프로그램/사이트가 오락인지 AI(Claude, 제미나이 또는 OpenAI)에게 묻는다.
 // 지시문은 태블릿(student-android/core/.../Prompts.kt 의 APP_SYSTEM)과 같은 내용을 유지한다.
 package ai
 
@@ -80,7 +80,7 @@ func (c *Client) report(in, out int64) {
 	}
 }
 
-// NewFor: 형이 고른 AI. provider 가 gemini 면 제미나이 REST, openai 면 OpenAI Responses API 로 묻는다
+// NewFor: 선생님이 고른 AI. provider 가 gemini 면 제미나이 REST, openai 면 OpenAI Responses API 로 묻는다
 // RelayBase: 서비스 모드의 중계 서버에서 그 회사 몫의 주소. aiBase 가 비면 "" (실제 API)
 func RelayBase(aiBase, provider string) string {
 	b := strings.TrimRight(strings.TrimSpace(aiBase), "/")

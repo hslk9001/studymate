@@ -7,7 +7,7 @@ import (
 
 var processStart = time.Now()
 
-// Clock: 동생이 윈도우 시계를 바꿔도 서버 시간으로 동작한다.
+// Clock: 학생이 윈도우 시계를 바꿔도 서버 시간으로 동작한다.
 // Firestore 응답의 Date 헤더를 기준점으로 잡고, 그 뒤로는 단조 시계(시계를 바꿔도 안 변함)로 흐른 시간을 더한다.
 type Clock struct {
 	mu       sync.Mutex

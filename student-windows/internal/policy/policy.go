@@ -131,7 +131,7 @@ func NormExe(exe string) string {
 	return e
 }
 
-// AllowedApp: 형이 언제나 허용한 프로그램
+// AllowedApp: 선생님이 언제나 허용한 프로그램
 func AllowedApp(s model.Settings, exe string) bool {
 	e := NormExe(exe)
 	for _, a := range s.PcAllowedApps {
@@ -167,7 +167,7 @@ func containsAny(title string, words []string) string {
 	return ""
 }
 
-// AllowedTitle: 창 제목에 형이 허용한 말이 있으면 (예: 유튜브 인강 채널 이름) 딴짓 단어·AI 판단보다 우선해서 막지 않는다
+// AllowedTitle: 창 제목에 선생님이 허용한 말이 있으면 (예: 유튜브 인강 채널 이름) 딴짓 단어·AI 판단보다 우선해서 막지 않는다
 func AllowedTitle(s model.Settings, title string) bool {
 	return containsAny(title, s.PcAllowedKeywords) != ""
 }
@@ -212,11 +212,11 @@ type Output struct {
 	Focus       *model.ScheduleItem // 지금 오락을 막는 집중 시간 일정
 	Current     *model.ScheduleItem
 	Next        *model.ScheduleItem
-	// Soft: 약하게·과외용 기기에서 강하게였다면 잠갔을 이유 (형한테 알리기만 한다). guard 가 채운다
+	// Soft: 약하게·과외용 기기에서 강하게였다면 잠갔을 이유 (선생님한테 알리기만 한다). guard 가 채운다
 	Soft []model.LockReason
 }
 
-// 다른 기기에서 따라올 잠금 종류 (형이 그 기기만 잠근 건 따라오지 않는다)
+// 다른 기기에서 따라올 잠금 종류 (선생님이 그 기기만 잠근 건 따라오지 않는다)
 var followTypes = map[string]bool{"missing_photo": true, "rejected": true, "escalated": true, "quiz": true, "distraction": true}
 
 func Decide(in Input) Output {
@@ -317,7 +317,7 @@ func SameReasons(a, b []model.LockReason) bool {
 	return key(a) == key(b)
 }
 
-// Describe: 잠금 이유를 동생이 읽을 말로
+// Describe: 잠금 이유를 학생이 읽을 말로
 func Describe(r model.LockReason, s model.Settings) string {
 	m := s.ManagerName
 	src := ""

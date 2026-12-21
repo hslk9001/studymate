@@ -68,7 +68,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
 
             st.lockReasons.forEach { r -> ReasonCard(r, st, nav) }
 
-            // ---- 형에게 요청 ----
+            // ---- 선생님에게 요청 ----
             Section(container = C.LockCard, border = C.LockLine) {
                 Text("${s.managerName}한테 풀어 달라고 하기", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 OutlinedTextField(

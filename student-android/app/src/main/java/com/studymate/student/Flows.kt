@@ -53,14 +53,14 @@ object Flows {
     // ------------------------------------------------------------------ 연결
 
     suspend fun pair(ctx: Context, code: String): String? {
-        val p = Pairing.parse(code) ?: return "연결 코드가 올바르지 않아요. 형 앱의 코드를 그대로 붙여 넣어 주세요."
+        val p = Pairing.parse(code) ?: return "연결 코드가 올바르지 않아요. 선생님 앱의 코드를 그대로 붙여 넣어 주세요."
         return pairWith(ctx, p)
     }
 
     /** 앱에 구글 로그인 설정이 들어 있는지 (CI 저장소 변수) */
     fun googleReady() = BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
-    /** 구글로 로그인 → 형이 이 메일로 만든 초대를 찾아 연결. 반환: 오류 문구 또는 null */
+    /** 구글로 로그인 → 선생님이 이 메일로 만든 초대를 찾아 연결. 반환: 오류 문구 또는 null */
     suspend fun googleSignIn(activity: Context): String? {
         val token = try {
             val cm = androidx.credentials.CredentialManager.create(activity)
@@ -84,7 +84,7 @@ object Flows {
             try {
                 val g = com.studymate.core.GoogleLogin(BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_API_KEY, Remote.http)
                 val s = g.signIn(token)
-                val inv = g.invite(s) ?: return@withContext "${s.email} 로 온 초대가 없어요. 형에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요."
+                val inv = g.invite(s) ?: return@withContext "${s.email} 로 온 초대가 없어요. 선생님에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요."
                 pairWith(activity, g.pairing(inv))
             } catch (e: IOException) {
                 e.message ?: "인터넷 연결을 확인해 주세요."
@@ -96,15 +96,15 @@ object Flows {
         try {
             val fs = Remote.fs(p)
             val settings = fs.getJson<Settings>("config/settings")
-                ?: return@withContext "형 앱에서 첫 설정을 아직 안 끝냈어요."
+                ?: return@withContext "선생님 앱에서 첫 설정을 아직 안 끝냈어요."
             val cmd = fs.getJson<Command>("config/command") ?: Command()
             Store.update { LocalState(pairing = p, deviceId = Ids.random(16), settings = settings, command = cmd, lastForgiveRev = cmd.forgiveRev) }
-            Remote.event("app_started", "동생 태블릿이 연결됐어요 (${Build.MANUFACTURER} ${Build.MODEL}, 안드로이드 ${Build.VERSION.RELEASE})")
+            Remote.event("app_started", "학생 태블릿이 연결됐어요 (${Build.MANUFACTURER} ${Build.MODEL}, 안드로이드 ${Build.VERSION.RELEASE})")
             GuardService.start(ctx)
             Sync.kick(ctx, force = true)
             null
         } catch (e: FirestoreException) {
-            if (e.code == 403) "권한이 없어요. Firestore 보안 규칙을 설명서대로 넣었는지 형에게 확인해 달라고 해 주세요." else "연결 실패 (${e.code})"
+            if (e.code == 403) "권한이 없어요. Firestore 보안 규칙을 설명서대로 넣었는지 선생님에게 확인해 달라고 해 주세요." else "연결 실패 (${e.code})"
         } catch (e: IOException) {
             "인터넷 연결을 확인해 주세요."
         }
@@ -268,7 +268,7 @@ object Flows {
         QuizLoad(qs)
     }
 
-    /** 문제를 만들 수 없을 때만 (AI 오류). 형에게 기록이 남는다. */
+    /** 문제를 만들 수 없을 때만 (AI 오류). 선생님에게 기록이 남는다. */
     fun skipQuiz(ctx: Context, itemId: String, reason: String) {
         val now = Clock.now()
         val dk = todayKey(now)
@@ -339,7 +339,7 @@ object Flows {
 
     // ------------------------------------------------------------------ 종이 일과표
 
-    /** existing: 그날 이미 있던 일정 (없으면 null). 강하게 관리 받는 기기는 이게 있으면 형 확인을 거친다 */
+    /** existing: 그날 이미 있던 일정 (없으면 null). 강하게 관리 받는 기기는 이게 있으면 선생님 확인을 거친다 */
     class PaperParsed(val parsed: Ai.ParsedSchedule, val jpeg: ByteArray, val targetDate: String, val existing: Schedule?)
 
     suspend fun parsePaper(raw: File, targetDate: String): PaperParsed = withContext(Dispatchers.IO) {
@@ -362,7 +362,7 @@ object Flows {
 
     /**
      * merge: 그날 있던 일정에 더하기 (false 면 바꾸기).
-     * 반환: true = 바로 적용됨, false = 형에게 확인 요청으로 보냄 (강하게 관리 받는 기기에서 그날 일정이 이미 있을 때)
+     * 반환: true = 바로 적용됨, false = 선생님에게 확인 요청으로 보냄 (강하게 관리 받는 기기에서 그날 일정이 이미 있을 때)
      */
     fun submitPaper(ctx: Context, paper: PaperParsed, items: List<ScheduleItem>, merge: Boolean = false): Boolean {
         val st = Store.current
@@ -377,7 +377,7 @@ object Flows {
                 data = SubmissionData(title = title, schedule = ScheduleSubmissionInfo(items, applied = false, targetDate = paper.targetDate)),
                 jpeg = paper.jpeg, now = now,
             )
-            Remote.event("schedule_submitted", "$title 을(를) 올렸어요 (형이 확인하면 적용)", now = now)
+            Remote.event("schedule_submitted", "$title 을(를) 올렸어요 (선생님이 확인하면 적용)", now = now)
             Remote.push("📝 $name: 일과표를 올렸어요", "${paper.targetDate} 일과표가 이미 있어서 확인을 기다려요. 제출물 탭에서 적용해 주세요.", 3, listOf("memo"))
             Sync.kick(ctx)
             return false
@@ -412,7 +412,7 @@ object Flows {
         val st = Store.current
         val now = Clock.now()
         if (now < st.pinBlockedUntil) return PinResult.Blocked(st.pinBlockedUntil)
-        if (st.settings.pinHash.isBlank()) return PinResult.Error("엄마 PIN이 아직 설정되지 않았어요 (형 앱 → 설정)")
+        if (st.settings.pinHash.isBlank()) return PinResult.Error("엄마 PIN이 아직 설정되지 않았어요 (선생님 앱 → 설정)")
         if (Pin.check(st.settings, pin)) {
             Store.update { it.copy(pinFailures = 0) }
             return PinResult.Ok

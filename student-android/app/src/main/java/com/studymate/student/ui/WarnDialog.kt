@@ -22,7 +22,7 @@ import com.studymate.student.Policy
 
 /**
  * 집중 시간에 오락 앱을 열려고 해서 되돌아왔을 때 뜨는 경고.
- * 형한테는 아직 알리지 않는다. 경고를 다 쓰고 또 열면 그때 잠기고 형한테 알림이 간다.
+ * 선생님한테는 아직 알리지 않는다. 경고를 다 쓰고 또 열면 그때 잠기고 선생님한테 알림이 간다.
  */
 @Composable
 fun WarnDialog(st: LocalState, now: Long, nav: Nav) {

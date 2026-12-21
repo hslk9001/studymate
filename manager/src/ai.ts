@@ -271,7 +271,7 @@ type GeminiError = { error?: { code?: number; message?: string; status?: string;
 const isKeyRejected = (status: number, j: GeminiError) =>
   (status === 400 || status === 401) && (/api key|credential|ACCESS_TOKEN_TYPE/i.test(j?.error?.message ?? '') || (j?.error?.details ?? []).some((d) => /API_KEY|ACCESS_TOKEN/.test(d.reason ?? '')));
 
-/** 구글이 알려 준 오류를 형이 고칠 수 있는 말로 바꾼다 */
+/** 구글이 알려 준 오류를 선생님이 고칠 수 있는 말로 바꾼다 */
 export function explainGemini(status: number, j: GeminiError): string {
   const msg = j?.error?.message ?? `HTTP ${status}`;
   const reason = (j?.error?.details ?? []).map((d) => d.reason).find(Boolean) ?? j?.error?.status ?? '';
@@ -368,7 +368,7 @@ class OpenAiHttpError extends AiError {
   }
 }
 
-/** OpenAI 가 알려 준 오류를 형이 고칠 수 있는 말로 바꾼다 */
+/** OpenAI 가 알려 준 오류를 선생님이 고칠 수 있는 말로 바꾼다 */
 export function explainOpenAi(status: number, j: OpenAiError): string {
   const msg = j?.error?.message ?? `HTTP ${status}`;
   const code = j?.error?.code ?? j?.error?.type ?? '';
@@ -533,7 +533,7 @@ function taskInfo(item: ScheduleItem, extra: string[] = []): string {
     `할 일: ${item.title}`,
     item.detail ? `범위/분량: ${item.detail}` : '',
     judgeRubric(subjectGroup(item.subject, item.title)) ? `과목별 기준: ${judgeRubric(subjectGroup(item.subject, item.title))}` : '',
-    item.criteria ? `인증 기준(형이 적음): ${item.criteria}` : '',
+    item.criteria ? `인증 기준(선생님이 적음): ${item.criteria}` : '',
     ...extra,
   ]
     .filter(Boolean)
@@ -590,7 +590,7 @@ export async function judgePhoto(
 
 // ---------------------------------------------------------------- Q&A
 
-/** 형이 적은 공통·과목별 가이드를 기본 지침 뒤에 붙인 시스템 프롬프트 (과목은 칩 이름이거나 자유 입력) */
+/** 선생님이 적은 공통·과목별 가이드를 기본 지침 뒤에 붙인 시스템 프롬프트 (과목은 칩 이름이거나 자유 입력) */
 export function qnaSystemPrompt(guide: { qnaGuide?: string; qnaGuides?: Record<string, string> } | undefined, subject: string): string {
   const common = (guide?.qnaGuide ?? '').trim().slice(0, QNA_GUIDE_MAX);
   const guides = guide?.qnaGuides ?? {};
@@ -624,7 +624,7 @@ const WeeklyOut = z.object({
 });
 export type WeeklyReview = z.infer<typeof WeeklyOut>;
 
-/** 일주일 기록(숫자 요약)을 보고 형에게 총평을 써 준다. 사진은 보내지 않는다. */
+/** 일주일 기록(숫자 요약)을 보고 선생님에게 총평을 써 준다. 사진은 보내지 않는다. */
 export async function weeklyReview(ai: AiConfig, opts: { studentName: string; managerName: string; report: unknown }): Promise<WeeklyReview> {
   const system = [
     `너는 학생의 공부 습관을 돌봐 주는 코치야. ${opts.managerName}(관리하는 사람)에게 ${opts.studentName}의 지난 일주일 기록을 보고 총평을 써 줘.`,

@@ -152,7 +152,7 @@ class AdminReceiver : DeviceAdminReceiver() {
     }
 
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
-        "기기 관리자를 끄면 스터디메이트를 지울 수 있게 돼요. 끄면 형에게 바로 알림이 가요."
+        "기기 관리자를 끄면 스터디메이트를 지울 수 있게 돼요. 끄면 선생님에게 바로 알림이 가요."
 
     override fun onDisabled(context: Context, intent: Intent) {
         if (Store.current.strong) Sync.reportTamper(context.applicationContext, "기기 관리자 권한을 껐어요 (앱 삭제 가능 상태)")

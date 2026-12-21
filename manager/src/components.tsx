@@ -58,7 +58,7 @@ const STATUS: Record<SubmissionStatus, [string, string]> = {
   ai_rejected: ['재촬영 요청됨', 'bad soft'],
   submitted: ['제출됨', 'ok'],
   flagged: ['확인 권장', 'warn'],
-  escalated: ['형 확인 필요', 'bad'],
+  escalated: ['선생님 확인 필요', 'bad'],
   approved: ['승인', 'ok'],
   rejected: ['반려', 'bad'],
   exempt: ['면제', ''],
@@ -75,7 +75,7 @@ const ITEM_STATE: Record<string, [string, string]> = {
   awaiting: ['인증 대기', 'warn'],
   quiz: ['퀴즈 푸는 중', 'info'],
   done: ['완료', 'ok'],
-  escalated: ['형 확인 필요', 'bad'],
+  escalated: ['선생님 확인 필요', 'bad'],
   missed: ['미인증 · 잠금', 'bad'],
   rejected: ['반려 · 재인증', 'bad'],
   exempt: ['면제', ''],
@@ -133,7 +133,7 @@ export function AiDetails({ sub }: { sub: Submission }) {
         </ul>
       )}
       {ai.managerNote && <div class="ai-note">확인 포인트: {ai.managerNote}</div>}
-      {ai.studentFeedback && <div class="muted small">동생에게 보낸 말: {ai.studentFeedback}</div>}
+      {ai.studentFeedback && <div class="muted small">학생에게 보낸 말: {ai.studentFeedback}</div>}
       {sub.data.duplicate && (
         <div class="alert warn small">예전에 낸 사진과 거의 같아요 (재사용 의심)</div>
       )}

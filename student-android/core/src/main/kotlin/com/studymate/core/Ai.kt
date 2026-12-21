@@ -129,7 +129,7 @@ class Ai(
             val tag = (reason.ifBlank { status }).let { if (it.isBlank()) "" else " [$it]" }
             val all = msg + reason
             return when {
-                geminiKeyRejected(code, raw) -> "구글이 이 제미나이 키를 받지 않았어요$tag. 형한테 매니저 설정에서 키(AQ. 또는 AIza 로 시작)를 다시 붙여 넣어 달라고 해요"
+                geminiKeyRejected(code, raw) -> "구글이 이 제미나이 키를 받지 않았어요$tag. 선생님한테 매니저 설정에서 키(AQ. 또는 AIza 로 시작)를 다시 붙여 넣어 달라고 해요"
                 code == 403 && Regex("SERVICE_DISABLED|has not been used|is disabled", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요$tag"
                 code == 403 && Regex("blocked|SERVICE_BLOCKED|restrict", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키는 Gemini API를 쓰지 못하게 제한돼 있어요$tag"
                 code == 403 -> "이 제미나이 키로는 쓸 수 없어요 (권한)$tag"
@@ -174,8 +174,8 @@ class Ai(
             val c = (e?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: (e?.get("type") as? JsonPrimitive)?.content ?: ""
             val tag = if (c.isBlank()) "" else " [$c]"
             return when {
-                code == 401 -> "OpenAI가 이 키를 받지 않았어요$tag. 형한테 매니저 설정에서 키를 다시 넣어 달라고 해요"
-                code == 429 && Regex("insufficient_quota|billing|quota", RegexOption.IGNORE_CASE).containsMatchIn(c + msg) -> "OpenAI 계정에 남은 크레딧이 없어요$tag. 형한테 충전해 달라고 해요"
+                code == 401 -> "OpenAI가 이 키를 받지 않았어요$tag. 선생님한테 매니저 설정에서 키를 다시 넣어 달라고 해요"
+                code == 429 && Regex("insufficient_quota|billing|quota", RegexOption.IGNORE_CASE).containsMatchIn(c + msg) -> "OpenAI 계정에 남은 크레딧이 없어요$tag. 선생님한테 충전해 달라고 해요"
                 code == 429 -> "OpenAI에 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
                 code == 404 || c == "model_not_found" -> "OpenAI 모델을 찾을 수 없어요$tag"
                 code == 403 -> "이 OpenAI 키로는 쓸 수 없어요 (권한)$tag"
@@ -536,7 +536,7 @@ class Ai(
             .takeIf { Subjects.quizByDefault(Subjects.group(item)) }
         val info = Prompts.taskInfo(item, listOfNotNull("문제 수: $count", concept, extraInfo.takeIf { it.isNotBlank() }))
         val blocks = photosBase64.take(3).map { img(it) } +
-            txt(if (photosBase64.isNotEmpty()) "위 사진은 동생이 이 공부를 하고 낸 인증 사진이에요.\n$info" else info)
+            txt(if (photosBase64.isNotEmpty()) "위 사진은 학생이 이 공부를 하고 낸 인증 사진이에요.\n$info" else info)
         val out = call<QuizOut>(Prompts.QUIZ_SYSTEM, blocks, QUIZ_SCHEMA)
         return out.questions.take(count).mapIndexed { i, q ->
             QuizQuestion(
@@ -581,7 +581,7 @@ class Ai(
         )
     }
 
-    /** 학생 질문에 답하기 (과외 Q&A). 형이 나중에 덧붙일 수 있다 */
+    /** 학생 질문에 답하기 (과외 Q&A). 선생님이 나중에 덧붙일 수 있다 */
     fun answerQuestion(question: String, subject: String, photoBase64: String?, guide: String = "", guides: Map<String, String> = emptyMap()): String {
         val parts = buildList {
             if (!photoBase64.isNullOrBlank()) add(img(photoBase64))

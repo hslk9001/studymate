@@ -12,7 +12,7 @@ export interface Glance {
   need: number;
   /** 답을 기다리는 질문 */
   open: number;
-  /** 형 확인이 필요한 인증 (AI가 의심해서 넘긴 것) */
+  /** 선생님 확인이 필요한 인증 (AI가 의심해서 넘긴 것) */
   escalated: number;
 }
 
@@ -68,7 +68,7 @@ export function usePeopleGlance(hub: Hub, people: Person[], currentId: string): 
   return map;
 }
 
-/** 지금 보고 있지 않은 사람들 중 봐야 할 것 (질문 + 형 확인) */
+/** 지금 보고 있지 않은 사람들 중 봐야 할 것 (질문 + 선생님 확인) */
 export function othersAttention(map: Map<string, Glance>, currentId: string): number {
   let n = 0;
   for (const [id, g] of map) if (id !== currentId) n += g.open + g.escalated;

@@ -141,7 +141,7 @@ object Sync {
     }
 
     /**
-     * 그날 마지막 일정이 끝나고 30분 뒤 형에게 「오늘 정리」를 한 번 보낸다.
+     * 그날 마지막 일정이 끝나고 30분 뒤 선생님에게 「오늘 정리」를 한 번 보낸다.
      * 같은 사람의 태블릿이 여러 대면 digests/{날짜} 표시를 먼저 남긴 한 대만 보낸다.
      */
     private fun dailyDigest(fs: FirestoreRest, st: LocalState, now: Long, dk: String, dayStart: Long) {
@@ -155,7 +155,7 @@ object Sync {
                 val exams = Exams.upcoming(st.settings.exams, LocalDate.parse(dk))
                 val streak = if (st.streakDate == dk) Streak.digestLine(st.streakPast, todayStreakStatus(st, dk)) else null
                 val reward = if (st.streakDate == dk) Streak.rewardDigestLine(st.settings.reward, st.streakPast, todayStreakStatus(st, dk)) else null
-                // 내일 일과표: 형이 방금 넣었을 수도 있으니 서버에서 바로 읽는다 (못 읽으면 이 줄만 뺀다)
+                // 내일 일과표: 선생님이 방금 넣었을 수도 있으니 서버에서 바로 읽는다 (못 읽으면 이 줄만 뺀다)
                 val tomorrow = LocalDate.parse(dk).plusDays(1).toString()
                 val tomorrowLine = try {
                     Digest.tomorrowLine(fs.getJson<Schedule>("schedules/$tomorrow"))
@@ -177,7 +177,7 @@ object Sync {
         return Streak.todayStatus(items.map { st.states[it.id] ?: "" })
     }
 
-    /** 어제부터 30일을 서버에서 읽어 🔥 연속 기록을 센다 (하루 처음, 형이 면제·승인을 바꿨을 때, 3시간마다) */
+    /** 어제부터 30일을 서버에서 읽어 🔥 연속 기록을 센다 (하루 처음, 선생님이 면제·승인을 바꿨을 때, 3시간마다) */
     private fun refreshStreak(fs: FirestoreRest, st: LocalState, now: Long, dk: String) {
         if (st.streakDate == dk && st.streakRev == st.command.rev && now - st.streakAt < 3 * 3600_000L) return
         val today = LocalDate.parse(dk)
@@ -235,7 +235,7 @@ object Sync {
         }
     }
 
-    /** 이 기기가 일정이 끝난 뒤에야 알게 된 경우(늦게 연결, 형이 나중에 추가)는 그 일정으로 잠그지 않는다. */
+    /** 이 기기가 일정이 끝난 뒤에야 알게 된 경우(늦게 연결, 선생님이 나중에 추가)는 그 일정으로 잠그지 않는다. */
     private fun markSeen(now: Long, dk: String, dayStart: Long) {
         Store.update { s ->
             val items = s.schedules[dk]?.items ?: return@update s
@@ -316,7 +316,7 @@ object Sync {
         }
     }
 
-    /** 약하게·과외용: 잠그지 않고, 강하게였다면 잠갔을 일을 형한테 알려 주기만 한다 */
+    /** 약하게·과외용: 잠그지 않고, 강하게였다면 잠갔을 일을 선생님한테 알려 주기만 한다 */
     private fun softTransitions(ctx: Context, before: LocalState, after: LocalState, now: Long) {
         val s = after.settings
         val prevKeys = before.softReasons.map { it.type + ":" + it.itemId }.toSet()
@@ -328,7 +328,7 @@ object Sync {
         Notifier.simple(ctx, 2, "📣 ${s.managerName}에게 알렸어요", text)
     }
 
-    /** 형이 관리 강도를 바꿨을 때: 정지해 둔 앱을 풀고, 학생에게 알려 준다 */
+    /** 선생님이 관리 강도를 바꿨을 때: 정지해 둔 앱을 풀고, 학생에게 알려 준다 */
     private fun modeChange(ctx: Context, before: LocalState) {
         val mode = before.mode
         if (before.appliedMode == mode) return
@@ -357,8 +357,8 @@ object Sync {
     // ---------------------------------------------------------------- 딴짓 / 보호 기능
 
     /**
-     * 집중 시간에 오락 앱을 열려고 했을 때. 기기가 먼저 경고하고(형한테 알림 없음, 기록만),
-     * 잠금 기준에 닿으면 엔진이 잠그고 lockTransitions 가 형한테 알린다.
+     * 집중 시간에 오락 앱을 열려고 했을 때. 기기가 먼저 경고하고(선생님한테 알림 없음, 기록만),
+     * 잠금 기준에 닿으면 엔진이 잠그고 lockTransitions 가 선생님한테 알린다.
      */
     fun onDistraction(ctx: Context, pkg: String, item: ScheduleItem, why: Policy.Why = Policy.Why.LIST) {
         if (!Store.current.monitors) return
@@ -506,9 +506,9 @@ object Sync {
         }
     }
 
-    /** 형이 매니저에서 이 기기 연결을 끊었다: 잠금·차단을 멈추고 연결 화면으로 돌아간다. */
+    /** 선생님이 매니저에서 이 기기 연결을 끊었다: 잠금·차단을 멈추고 연결 화면으로 돌아간다. */
     private fun revoked(ctx: Context, pairing: Pairing) {
-        Remote.event("unpaired", "형이 이 태블릿 연결을 끊었어요")
+        Remote.event("unpaired", "선생님이 이 태블릿 연결을 끊었어요")
         try {
             Outbox.flush(pairing)
         } catch (_: Exception) {

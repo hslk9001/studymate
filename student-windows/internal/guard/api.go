@@ -142,7 +142,7 @@ func (c *Client) UnlockRequest(text string) (Result, error) {
 
 // ---------------------------------------------------------------- 설치할 때 연결 확인
 
-// CheckPairing: 연결 코드로 Firestore 에 붙어 보고, 형 앱 첫 설정이 끝났는지 본다. 문제가 있으면 동생/엄마가 읽을 말.
+// CheckPairing: 연결 코드로 Firestore 에 붙어 보고, 선생님 앱 첫 설정이 끝났는지 본다. 문제가 있으면 학생/엄마가 읽을 말.
 func CheckPairing(ctx context.Context, p remote.Pairing, baseURL string) (model.Settings, error) {
 	fs := remote.NewFirestore(p, baseURL, nil)
 	d, err := fs.Get(ctx, "config/settings")
@@ -157,7 +157,7 @@ func CheckPairing(ctx context.Context, p remote.Pairing, baseURL string) (model.
 		return model.Settings{}, errors.New("인터넷 연결을 확인해 주세요. (" + shortErr(err) + ")")
 	}
 	if d == nil {
-		return model.Settings{}, errors.New("형 앱에서 첫 설정을 아직 안 끝냈어요.")
+		return model.Settings{}, errors.New("선생님 앱에서 첫 설정을 아직 안 끝냈어요.")
 	}
 	s, _ := model.ParseSettings(d.Data())
 	return s, nil

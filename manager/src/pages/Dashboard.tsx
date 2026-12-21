@@ -122,7 +122,7 @@ export function Dashboard() {
           ))}
           {needsLook.map((s) => (
             <div key={s.id} class="attn-row">
-              <StatusChip status={s.status} /> {s.type === 'schedule' ? '동생이 새 일과표를 올렸어요' : s.data.title}{' '}
+              <StatusChip status={s.status} /> {s.type === 'schedule' ? '학생이 새 일과표를 올렸어요' : s.data.title}{' '}
               <span class="muted small">{timeLabel(s.createdAt)}</span>
             </div>
           ))}

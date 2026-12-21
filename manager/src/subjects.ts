@@ -84,7 +84,7 @@ export function judgeRubric(g: SubjectGroup): string {
 
 /**
  * 과목을 알아냈을 때 기본 규칙을 적용한다.
- * 복습 퀴즈는 탐구·한국사만 자동으로 켜고, 다른 과목은 자동 퀴즈를 끈다 (형이 직접 넣은 문제는 그대로 둔다).
+ * 복습 퀴즈는 탐구·한국사만 자동으로 켜고, 다른 과목은 자동 퀴즈를 끈다 (선생님이 직접 넣은 문제는 그대로 둔다).
  */
 export function applySubjectDefaults(item: ScheduleItem, quizCount: number): ScheduleItem {
   if (item.kind !== 'study') return item;

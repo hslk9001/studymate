@@ -1,5 +1,5 @@
 /**
- * 학생 웹앱(아이폰·아이패드)의 일정 상태. 기기에 따로 기억하지 않고 서버의 제출물과 형의 검토로 계산한다.
+ * 학생 웹앱(아이폰·아이패드)의 일정 상태. 기기에 따로 기억하지 않고 서버의 제출물과 선생님의 검토로 계산한다.
  * 그래서 다른 기기에서 낸 것도 그대로 이어진다. 잠금은 없다 (과외용).
  */
 import { REST_KINDS, type Command, type ScheduleItem, type Submission } from '../types';
@@ -53,7 +53,7 @@ export function itemView(item: ScheduleItem, date: string, subs: Submission[], c
     if (nowMin < end) return v('active');
     return v('free');
   }
-  // 형이 반려했으면 그 뒤에 새로 낸 사진이 있어야 한다
+  // 선생님이 반려했으면 그 뒤에 새로 낸 사진이 있어야 한다
   const rejectedByManager = review?.status === 'rejected' && !(latest && latest.createdAt > review.at && PHOTO_OK.has(latest.status));
   if (needsPhoto(item)) {
     if (rejectedByManager) return v('rejected', 'retake');
@@ -81,7 +81,7 @@ export const STATE_LABEL: Record<WebState, string> = {
   quiz: '퀴즈 남음',
   done: '완료',
   rejected: '반려됨',
-  escalated: '형 확인 중',
+  escalated: '선생님 확인 중',
   exempt: '면제',
   free: '끝',
 };

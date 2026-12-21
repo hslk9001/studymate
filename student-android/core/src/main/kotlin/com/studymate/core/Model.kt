@@ -77,8 +77,8 @@ data class Schedule(
 
 @Serializable
 data class Settings(
-    val studentName: String = "동생",
-    val managerName: String = "형",
+    val studentName: String = "학생",
+    val managerName: String = "선생님",
     val graceMinutes: Int = 10,
     val maxRetakes: Int = 2,
     val escalation: String = "lock", // lock | pass
@@ -117,10 +117,10 @@ data class Settings(
     val qnaAutoNight: Boolean = true,
     val qnaNightStart: Int = 22,
     val qnaNightEnd: Int = 8,
-    /** AI가 질문에 답할 때 따를 형의 공통 지침 · 과목별 지침(키: 국어·수학·영어·탐구·한국사·기타) */
+    /** AI가 질문에 답할 때 따를 선생님의 공통 지침 · 과목별 지침(키: 국어·수학·영어·탐구·한국사·기타) */
     val qnaGuide: String = "",
     val qnaGuides: Map<String, String> = emptyMap(),
-    /** 그날 마지막 일정이 끝나고 30분 뒤 형에게 「오늘 정리」 알림 (태블릿이 보냄) */
+    /** 그날 마지막 일정이 끝나고 30분 뒤 선생님에게 「오늘 정리」 알림 (태블릿이 보냄) */
     val dailyDigest: Boolean = true,
     /** 다가오는 시험 (첫 화면에 D-day 로 보인다) */
     val exams: List<Exam> = emptyList(),
@@ -220,7 +220,7 @@ data class Command(
     val manualLock: ManualLock = ManualLock(),
     /** 기기별 잠금 (key: 기기 id) */
     val deviceLocks: Map<String, ManualLock> = emptyMap(),
-    /** 형이 연결을 끊은 기기 id */
+    /** 선생님이 연결을 끊은 기기 id */
     val revoked: List<String> = emptyList(),
     /** 기기별 관리 강도 (key: 기기 id). 없으면 연결 코드에 들어 있던 값 */
     val deviceModes: Map<String, String> = emptyMap(),

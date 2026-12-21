@@ -19,7 +19,7 @@ import java.io.File
 import java.io.IOException
 
 /**
- * 질문함: 동생이 묻고(글·사진), 형(또는 AI)이 답한다. 매니저 db.ts 의 qna / qnaPhotos 와 같은 모양.
+ * 질문함: 학생이 묻고(글·사진), 선생님(또는 AI)이 답한다. 매니저 db.ts 의 qna / qnaPhotos 와 같은 모양.
  * 보내기는 대기열(Outbox)을 거쳐서 인터넷이 없어도 잃어버리지 않는다.
  */
 object Qna {
@@ -110,7 +110,7 @@ object Qna {
         }
         if (text.isBlank()) return
         val now = Clock.now()
-        // 그 사이 형이 먼저 답했으면 그 답을 지우지 않게 지금 알고 있는 것에 붙인다
+        // 그 사이 선생님이 먼저 답했으면 그 답을 지우지 않게 지금 알고 있는 것에 붙인다
         val cur = Store.current.questions.firstOrNull { it.id == q.id } ?: q
         val nq = cur.copy(answers = cur.answers + QnaAnswer(text, now, "ai"), status = if (cur.status == "closed") "closed" else "answered")
         write(nq, now)
@@ -155,7 +155,7 @@ object Qna {
         // 아직 서버에 안 올라간 내 질문은 남겨 둔다
         val pending = st.questions.filter { it.id !in ids && now - it.createdAt < 3 * 24 * 3600_000L }
         val merged = (remote + pending).sortedByDescending { it.createdAt }.take(KEEP)
-        // 새 답이 달린 내 질문 + 형이 먼저 보낸 글(주간 리포트 등, deviceId = manager)
+        // 새 답이 달린 내 질문 + 선생님이 먼저 보낸 글(주간 리포트 등, deviceId = manager)
         val fresh = merged.filter { q ->
             val old = before[q.id]
             if (old != null) q.answers.size > old.answers.size

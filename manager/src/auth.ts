@@ -1,5 +1,5 @@
 // 구글 로그인 (Firebase Auth). 매니저: 사람 목록을 계정에 묶어 두고 새 기기에서 되찾기.
-// 학생: 형이 그 학생의 구글 메일로 초대해 두면, 학생은 구글로 로그인만 하면 연결된다.
+// 학생: 선생님이 그 학생의 구글 메일로 초대해 두면, 학생은 구글로 로그인만 하면 연결된다.
 //
 // Firestore 규칙 (firebase/firestore.rules):
 //   users/{uid}      — 본인만 읽고 쓴다
@@ -163,7 +163,7 @@ export interface Invite {
 export const normEmail = (e: string) => e.trim().toLowerCase();
 export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
 
-/** 형(로그인 필요)이 학생 메일로 초대를 만든다. 그 메일로 로그인한 기기는 이 사람 공간에 연결된다 */
+/** 선생님(로그인 필요)이 학생 메일로 초대를 만든다. 그 메일로 로그인한 기기는 이 사람 공간에 연결된다 */
 export async function putInvite(c: FbConfig, owner: User, email: string, inv: Invite) {
   try {
     await setDoc(doc(handle(c).fs, `invites/${normEmail(email)}`), { owner: owner.uid, data: JSON.stringify(inv), updatedAt: Date.now() });

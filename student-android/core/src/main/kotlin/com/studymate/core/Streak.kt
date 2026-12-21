@@ -12,7 +12,7 @@ object Streak {
 
     private val DONE = setOf("submitted", "approved", "flagged")
 
-    /** 일정 하나가 어떻게 끝났는지: done | exempt | missed | later | none (제출물·형의 확인 기준) */
+    /** 일정 하나가 어떻게 끝났는지: done | exempt | missed | later | none (제출물·선생님의 확인 기준) */
     fun outcome(date: String, item: ScheduleItem, subs: List<SubLite>, reviews: Map<String, Review>, today: String, nowMin: Int): String {
         if (!item.isRequired) return "none"
         val review = reviews["${date}_${item.id}"]?.status
@@ -56,7 +56,7 @@ object Streak {
         else -> null
     }
 
-    /** 형에게 가는 하루 정리 한 줄 (2일 이상일 때만) */
+    /** 선생님에게 가는 하루 정리 한 줄 (2일 이상일 때만) */
     fun digestLine(past: Int, today: String): String? = when {
         today == "complete" && past + 1 >= 2 -> "🔥 ${past + 1}일 연속 다 했어요"
         today != "complete" && today != "none" && past >= 2 -> "💔 ${past}일 연속 기록이 오늘 끊겼어요"
@@ -81,7 +81,7 @@ object Streak {
         return RewardProgress(if (reached) need else count % need, need, reached, text)
     }
 
-    /** 형에게 가는 하루 정리 한 줄: 오늘 다 해서 목표에 닿은 날만 */
+    /** 선생님에게 가는 하루 정리 한 줄: 오늘 다 해서 목표에 닿은 날만 */
     fun rewardDigestLine(goal: RewardGoal, past: Int, today: String): String? {
         val r = reward(goal, past, today) ?: return null
         return if (today == "complete" && r.reached) "🎁 보상 목표 ${r.need}일 연속 달성! 「${r.text}」 챙겨 주세요" else null

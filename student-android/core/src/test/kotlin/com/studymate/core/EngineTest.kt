@@ -116,7 +116,7 @@ class EngineTest {
         // escalation = pass 이면 잠그지 않는다
         val o2 = Engine.run(input(t(10, 34), mapOf(key("m") to p), s = settings.copy(escalation = "pass")))
         assertFalse(o2.locked)
-        // 형이 승인하면 풀린다
+        // 선생님이 승인하면 풀린다
         val cmd = Command(reviews = mapOf(key("m") to Review("approved", "", t(10, 50), "c")))
         val o3 = Engine.run(input(t(10, 51), mapOf(key("m") to p), command = cmd))
         assertFalse(o3.locked)
@@ -321,7 +321,7 @@ class EngineTest {
         assertTrue(end.actions.none { it.text.contains("잠겨") })
         val o = Engine.run(input(t(10, 40), p, command = cmd).copy(mode = Modes.WEAK))
         assertFalse(o.locked)
-        assertEquals(listOf("missing_photo"), o.softReasons.map { it.type }) // 형이 건 잠금은 약하게에선 무시
+        assertEquals(listOf("missing_photo"), o.softReasons.map { it.type }) // 선생님이 건 잠금은 약하게에선 무시
         assertEquals("missed", o.states["m"])
 
         // 딴짓: 약하게는 기준 횟수에 보고, 과외용은 세지 않는다

@@ -22,7 +22,7 @@ data class Pairing(
     val fid: String,
     /** 연결 코드에 들어 있던 관리 강도 (strong | weak | tutor). 비면 strong */
     val mode: String = "",
-    /** 형이 정한 이 사람 이름 */
+    /** 선생님이 정한 이 사람 이름 */
     val name: String = "",
     /** 종단간 암호화 키 (base64url). 비면 예전처럼 잠그지 않는다 */
     val key: String = "",

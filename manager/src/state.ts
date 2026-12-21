@@ -4,7 +4,7 @@ import type { Db, Hub } from './db';
 import type { Command, DeviceStatus, GlobalSettings, Person, Question, Secrets, Settings } from './types';
 
 export interface AppState {
-  /** 형 공간 (사람 목록, 공통 설정) */
+  /** 선생님 공간 (사람 목록, 공통 설정) */
   hub: Hub;
   people: Person[];
   global: GlobalSettings;

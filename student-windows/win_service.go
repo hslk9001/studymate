@@ -158,7 +158,7 @@ func (s *service) poke() {
 	}
 }
 
-// supervise: 로그인한 화면마다 화면 쪽 프로그램을 켜 두고, 누가 끄면 다시 켜고 형에게 알린다
+// supervise: 로그인한 화면마다 화면 쪽 프로그램을 켜 두고, 누가 끄면 다시 켜고 선생님에게 알린다
 func (s *service) supervise(ctx context.Context) {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()

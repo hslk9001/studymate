@@ -52,7 +52,7 @@ object Notifier {
         val today = Clock.today(now).toString()
         val cur = st.schedules[today]?.items?.firstOrNull { it.id == st.currentItemId }
         val (title, text) = when {
-            st.pairing == null -> "스터디메이트" to "아직 형 앱과 연결되지 않았어요"
+            st.pairing == null -> "스터디메이트" to "아직 선생님 앱과 연결되지 않았어요"
             Policy.locked(st, now) -> "🔒 태블릿이 잠겨 있어요" to "앱을 열어서 해야 할 일을 확인해요"
             cur != null -> "지금: ${cur.title}" to "${cur.start}~${cur.end}" + if (cur.needsPhoto) " · 끝나면 인증 사진" else ""
             else -> "스터디메이트 작동 중" to "다음 일정을 기다리는 중"

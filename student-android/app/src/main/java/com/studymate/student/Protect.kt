@@ -69,7 +69,7 @@ object Protect {
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(ctx))
         .putExtra(
             DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-            "켜 두면 스터디메이트를 함부로 지울 수 없어요. 끄면 형에게 바로 알림이 가요.",
+            "켜 두면 스터디메이트를 함부로 지울 수 없어요. 끄면 선생님에게 바로 알림이 가요.",
         )
     fun dateSettings() = Intent(Settings.ACTION_DATE_SETTINGS)
     fun wifiPanel() = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
@@ -191,7 +191,7 @@ object Policy {
 
     fun distractingList(st: LocalState) = st.settings.distractingApps.ifEmpty { DEFAULT_DISTRACTING }
 
-    /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 형이 허용한 앱 > 형이 막은 앱 > 게임 분류 > AI 판단 순서 */
+    /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 선생님이 허용한 앱 > 선생님이 막은 앱 > 게임 분류 > AI 판단 순서 */
     enum class Why { LIST, GAME, AI }
 
     fun distractingWhy(ctx: Context, st: LocalState, pkg: String): Why? {

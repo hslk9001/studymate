@@ -109,11 +109,11 @@ object Remote {
     private val aiCache = HashMap<String, Pair<String, Ai?>>()
 
     init {
-        // AI를 부를 때마다 쓴 토큰을 모아 둔다 (형이 매니저에서 이번 달 비용을 볼 수 있게)
+        // AI를 부를 때마다 쓴 토큰을 모아 둔다 (선생님이 매니저에서 이번 달 비용을 볼 수 있게)
         Ai.usageListener = { u -> usage(u) }
     }
 
-    /** 이 기능에 형이 고른 AI (기능별로 고른 게 없으면 기본 AI). API 키가 없으면 null */
+    /** 이 기능에 선생님이 고른 AI (기능별로 고른 게 없으면 기본 AI). API 키가 없으면 null */
     @Synchronized
     fun ai(feature: String): Ai? {
         val st = Store.current

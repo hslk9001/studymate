@@ -333,7 +333,7 @@ function PersonRow({
           ) : (
             <>
           <p class="muted small">
-            학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. (형이 구글로 로그인해 있어야 해요)
+            학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. (선생님이 구글로 로그인해 있어야 해요)
           </p>
           <div class="row">
             <input type="email" placeholder="student@gmail.com" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />

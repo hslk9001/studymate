@@ -114,7 +114,7 @@
       </div>
     </div>
     <div class="panel">
-      <h3><span id="l-mgr">형</span>에게 부탁하기</h3>
+      <h3><span id="l-mgr">선생님</span>에게 부탁하기</h3>
       <p>왜 풀어 줘야 하는지 적어 보내면 바로 알림이 가요.</p>
       <textarea id="l-req" maxlength="200" placeholder="예: 수학 인증 사진 태블릿으로 냈어요!"></textarea>
       <button class="btn-primary" id="l-req-btn">보내기</button>
@@ -126,7 +126,7 @@
       <div class="msg" id="l-pin-msg"></div>
     </div>
   </div>
-  <div class="lock-foot" id="l-foot">태블릿 스터디메이트에서 인증하거나 형이 풀어 주면 자동으로 풀려요.</div>
+  <div class="lock-foot" id="l-foot">태블릿 스터디메이트에서 인증하거나 선생님이 풀어 주면 자동으로 풀려요.</div>
 </div>
 
 <!-- 안내 -->
@@ -139,7 +139,7 @@
 <!-- 설치 -->
 <div id="setup" class="hide">
   <h1><span class="ic" data-i="mark"></span>스터디메이트 PC 지킴이</h1>
-  <div class="muted">동생 PC의 사용 기록을 형 매니저 앱으로 보내고, 공부 시간에 딴짓을 막고, 형이 원격으로 잠글 수 있게 해요.</div>
+  <div class="muted">학생 PC의 사용 기록을 매니저 앱으로 보내고, 공부 시간에 딴짓을 막고, 선생님이 원격으로 잠글 수 있게 해요.</div>
 
   <div id="s-installed" class="card hide">
     <div class="ok-box">이미 설치돼 있어요 · <span id="s-inst-name"></span></div>
@@ -149,11 +149,11 @@
 
   <div id="s-form" class="card">
     <label>1. 연결 코드
-      <span class="muted" style="font-weight:400">형 아이패드 매니저 → 설정 → 「동생 윈도우 PC 연결」 → 연결 코드 복사. SM1. 으로 시작해요.</span>
+      <span class="muted" style="font-weight:400">선생님 아이패드 매니저 → 설정 → 「학생 윈도우 PC 연결」 → 연결 코드 복사. SM1. 으로 시작해요.</span>
       <textarea id="s-code" spellcheck="false" placeholder="SM1.eyJwIjoi..."></textarea>
     </label>
     <div class="rowb"><button class="btn-soft" id="s-paste">붙여넣기</button></div>
-    <label>2. 이 PC 이름 <span class="muted" style="font-weight:400">형 앱에 이 이름으로 보여요</span>
+    <label>2. 이 PC 이름 <span class="muted" style="font-weight:400">선생님 앱에 이 이름으로 보여요</span>
       <input id="s-name" maxlength="30" />
     </label>
     <button class="btn-primary" id="s-install">설치하기</button>
@@ -161,12 +161,12 @@
   </div>
 
   <div id="s-done" class="card hide">
-    <div class="ok-box">🎉 설치했어요! 형 매니저 앱 「오늘」 화면에 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
+    <div class="ok-box">🎉 설치했어요! 매니저 앱 「오늘」 화면에 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
     <b>꼭 해 주세요</b>
     <ol class="steps">
-      <li><b>동생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (동생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
-      <li>형·엄마 관리자 계정 비밀번호는 동생이 모르게 해 주세요.</li>
-      <li>동생 계정으로 로그인하면 지킴이가 자동으로 켜져요. 따로 실행할 필요 없어요.</li>
+      <li><b>학생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (학생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
+      <li>선생님·엄마 관리자 계정 비밀번호는 학생이 모르게 해 주세요.</li>
+      <li>학생 계정으로 로그인하면 지킴이가 자동으로 켜져요. 따로 실행할 필요 없어요.</li>
     </ol>
     <div id="s-warn"></div>
     <div class="rowb"><button class="btn-primary" id="s-close">닫기</button></div>
@@ -242,8 +242,8 @@
 
   function renderLock(s) {
     $('l-device').textContent = s.deviceName || 'PC';
-    $('l-mgr').textContent = s.managerName || '형';
-    $('l-sub').textContent = (s.studentName || '동생') + ', 할 일을 끝내면 풀려요.';
+    $('l-mgr').textContent = s.managerName || '선생님';
+    $('l-sub').textContent = (s.studentName || '학생') + ', 할 일을 끝내면 풀려요.';
     const rs = $('l-reasons'); rs.innerHTML = '';
     for (const r of s.reasons || []) {
       const d = document.createElement('div'); d.className = 'reason';
@@ -263,13 +263,13 @@
       row.append(t, n); tb.appendChild(row);
     }
     $('l-today-box').classList.toggle('hide', !(s.items || []).length);
-    $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + (s.managerName || '형') + '이(가) 풀어 주면 자동으로 풀려요.'
-                                       : '인터넷이 끊겨 있어요. 연결되면 형 앱과 다시 맞춰요.';
+    $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + (s.managerName || '선생님') + '이(가) 풀어 주면 자동으로 풀려요.'
+                                       : '인터넷이 끊겨 있어요. 연결되면 선생님 앱과 다시 맞춰요.';
     if (s.pinBlockedUntil > s.now) setMsg('l-pin-msg', '너무 많이 틀려서 ' + hm(s.pinBlockedUntil) + ' 이후에 넣을 수 있어요', false);
   }
   function icon(t) { return { manual: 'lock', missing_photo: 'camera', rejected: 'x', escalated: 'clock', quiz: 'book', distraction: 'alert' }[t] || 'lock'; }
   function hint(r, s) {
-    const m = s.managerName || '형';
+    const m = s.managerName || '선생님';
     switch (r.type) {
       case 'missing_photo': return '태블릿 스터디메이트에서 인증 사진을 찍으면 풀려요';
       case 'quiz': return '태블릿에서 복습 퀴즈를 풀면 풀려요';
@@ -315,7 +315,7 @@
   };
   $('s-reinstall').onclick = () => { $('s-form').classList.remove('hide'); $('s-code').focus(); };
   $('s-uninstall').onclick = async () => {
-    if (!confirm('PC 지킴이를 지울까요? 형에게 알림이 가요.')) return;
+    if (!confirm('PC 지킴이를 지울까요? 선생님에게 알림이 가요.')) return;
     const r = await call('smUninstall');
     alert(r.message);
     if (r.ok) call('smClose');

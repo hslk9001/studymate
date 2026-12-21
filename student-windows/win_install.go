@@ -29,16 +29,16 @@ import (
 const uninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\StudyMatePC`
 
 const doneText = "꼭 해 주세요:\n" +
-	"1. 동생 윈도우 계정을 「표준 사용자」로 바꿔 주세요 (설정 → 계정 → 가족 및 다른 사용자). 관리자 계정이면 지킴이를 끌 수 있어요.\n" +
-	"2. 관리자 계정 비밀번호는 동생이 모르게 해 주세요.\n" +
-	"3. 동생 계정으로 로그인하면 지킴이가 자동으로 켜져요."
+	"1. 학생 윈도우 계정을 「표준 사용자」로 바꿔 주세요 (설정 → 계정 → 가족 및 다른 사용자). 관리자 계정이면 지킴이를 끌 수 있어요.\n" +
+	"2. 관리자 계정 비밀번호는 학생이 모르게 해 주세요.\n" +
+	"3. 학생 계정으로 로그인하면 지킴이가 자동으로 켜져요."
 
 // runSetup: 그냥 더블클릭했을 때. 관리자 권한으로 다시 켜서 설치 화면을 보여 준다.
 func runSetup() int {
 	if !isElevated() {
 		if err := runElevated("setup"); err != nil {
 			if isCancelled(err) {
-				msgBox("설치하려면 관리자 권한이 필요해요.\n엄마(또는 형) 관리자 계정으로 「예」를 눌러 주세요.", mbIconWarning)
+				msgBox("설치하려면 관리자 권한이 필요해요.\n엄마(또는 선생님) 관리자 계정으로 「예」를 눌러 주세요.", mbIconWarning)
 			} else {
 				msgBox("관리자 권한으로 다시 켜지 못했어요: "+err.Error(), mbIconError)
 			}
@@ -107,7 +107,7 @@ func runSetup() int {
 // setupFallback: WebView2 가 없는 PC. 메시지 창과 클립보드로 설치한다.
 func setupFallback() int {
 	if msgBox("이 PC에는 화면 구성 요소(Microsoft Edge WebView2)가 없어서 간단하게 설치할게요.\n\n"+
-		"1. 형 매니저 앱 → 설정 → 「동생 윈도우 PC 연결」에서 연결 코드를 복사해 이 PC로 보내 주세요 (카톡 PC 등).\n"+
+		"1. 매니저 앱 → 설정 → 「학생 윈도우 PC 연결」에서 연결 코드를 복사해 이 PC로 보내 주세요 (카톡 PC 등).\n"+
 		"2. 이 PC에서 연결 코드를 복사(Ctrl+C)한 다음 「확인」을 누르세요.", mbOKCancel|mbIconInfo) != idOK {
 		return 1
 	}
@@ -117,7 +117,7 @@ func setupFallback() int {
 		msgBox("설치 실패: "+err.Error(), mbIconError)
 		return 1
 	}
-	text := "설치했어요! 형 매니저 앱에 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
+	text := "설치했어요! 매니저 앱에 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
 		"\n\nWebView2 를 설치하면 잠금 화면에서 엄마 PIN 도 쓸 수 있어요: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 	if msg != "" {
 		text += "\n\n" + msg
@@ -165,7 +165,7 @@ func runUninstallCmd() int {
 		}
 		return 0
 	}
-	if msgBox("PC 지킴이를 지울까요?\n형에게 「지킴이를 지웠어요」 알림이 가요.", mbYesNo|mbIconQuestion) != idYes {
+	if msgBox("PC 지킴이를 지울까요?\n선생님에게 「지킴이를 지웠어요」 알림이 가요.", mbYesNo|mbIconQuestion) != idYes {
 		return 1
 	}
 	msg, err := doUninstall()
@@ -189,7 +189,7 @@ func readConfig(dir string) guard.Config {
 func doInstall(code, name string) (string, error) {
 	p, ok := remote.ParsePairing(code)
 	if !ok {
-		return "", errors.New("연결 코드가 이상해요. 형 매니저 앱 → 설정 → 「동생 윈도우 PC 연결」에서 「연결 코드 복사」를 다시 눌러 주세요.")
+		return "", errors.New("연결 코드가 이상해요. 매니저 앱 → 설정 → 「학생 윈도우 PC 연결」에서 「연결 코드 복사」를 다시 눌러 주세요.")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
@@ -238,7 +238,7 @@ func doInstall(code, name string) (string, error) {
 		return "", fmt.Errorf("서비스를 켜지 못했어요: %v", err)
 	}
 	if settings.PinHash == "" {
-		warn = append(warn, "엄마 PIN이 아직 없어요. 형 매니저 앱 설정에서 정해 두면 잠겼을 때 엄마가 PC에서 바로 풀 수 있어요.")
+		warn = append(warn, "엄마 PIN이 아직 없어요. 매니저 앱 설정에서 정해 두면 잠겼을 때 엄마가 PC에서 바로 풀 수 있어요.")
 	}
 	return strings.Join(warn, "\n"), nil
 }
@@ -312,7 +312,7 @@ func installService(exe string) error {
 		return err
 	}
 	defer m.Disconnect()
-	desc := "동생 PC 사용 기록을 형 매니저 앱(스터디메이트)으로 보내고, 공부 시간 딴짓 차단과 원격 잠금을 해요."
+	desc := "학생 PC 사용 기록을 매니저 앱(스터디메이트)으로 보내고, 공부 시간 딴짓 차단과 원격 잠금을 해요."
 	s, err := m.OpenService(serviceName)
 	if err == nil {
 		c, err := s.Config()
@@ -418,7 +418,7 @@ func writeUninstallEntry(exe string) error {
 	return nil
 }
 
-// doUninstall: 형에게 알리고 → 서비스 멈추고 지우고 → 파일 정리
+// doUninstall: 선생님에게 알리고 → 서비스 멈추고 지우고 → 파일 정리
 func doUninstall() (string, error) {
 	dir := dataDir()
 	by := os.Getenv("USERNAME")
@@ -445,5 +445,5 @@ func doUninstall() (string, error) {
 	} else {
 		_ = os.RemoveAll(inst)
 	}
-	return "PC 지킴이를 지웠어요. 형에게 알림이 갔어요.", nil
+	return "PC 지킴이를 지웠어요. 선생님에게 알림이 갔어요.", nil
 }

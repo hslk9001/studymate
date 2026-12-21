@@ -12,7 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
-/** 형이 매니저에서 학생 구글 메일로 만든 초대. manager/src/auth.ts 의 Invite */
+/** 선생님이 매니저에서 학생 구글 메일로 만든 초대. manager/src/auth.ts 의 Invite */
 @Serializable
 data class Invite(val fid: String = "", val name: String = "", val mode: String = "", val managerName: String = "", val at: Long = 0)
 
@@ -47,7 +47,7 @@ class GoogleLogin(
                 val msg = runCatching { AppJson.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content }.getOrNull() ?: ""
                 throw LoginException(
                     when {
-                        msg.contains("OPERATION_NOT_ALLOWED") -> "Firebase 에서 구글 로그인이 꺼져 있어요. 형에게 설명서의 「구글 로그인 켜기」를 부탁해 주세요."
+                        msg.contains("OPERATION_NOT_ALLOWED") -> "Firebase 에서 구글 로그인이 꺼져 있어요. 선생님에게 설명서의 「구글 로그인 켜기」를 부탁해 주세요."
                         msg.contains("INVALID_IDP_RESPONSE") -> "구글 로그인 확인에 실패했어요. 다시 해 주세요."
                         msg.contains("API key") || msg.contains("API_KEY") -> "앱에 넣은 Firebase 설정이 맞지 않아요."
                         else -> "로그인 실패 (${res.code}${if (msg.isNotBlank()) " $msg" else ""})"
@@ -71,7 +71,7 @@ class GoogleLogin(
         http.newCall(req).execute().use { res ->
             if (res.code == 404) return null
             val text = res.body?.string() ?: ""
-            if (res.code == 403) throw LoginException("초대를 읽을 권한이 없어요. 형에게 Firestore 규칙을 새로 넣어 달라고 해 주세요.")
+            if (res.code == 403) throw LoginException("초대를 읽을 권한이 없어요. 선생님에게 Firestore 규칙을 새로 넣어 달라고 해 주세요.")
             if (!res.isSuccessful) throw LoginException("초대 확인 실패 (${res.code})")
             val fields = AppJson.parseToJsonElement(text).jsonObject["fields"]?.jsonObject ?: return null
             val data = fields["data"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return null

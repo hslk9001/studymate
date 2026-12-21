@@ -94,9 +94,9 @@ export function parsePairingCode(code: string): (LocalConfig & { mode?: DeviceMo
   return null;
 }
 
-// ---------------------------------------------------------------- 형(매니저) 공간: 사람 목록과 공통 설정
+// ---------------------------------------------------------------- 선생님(매니저) 공간: 사람 목록과 공통 설정
 
-/** 매니저 기기가 기억하는 것: Firebase 프로젝트 + 형 공간(사람 목록) id */
+/** 매니저 기기가 기억하는 것: Firebase 프로젝트 + 선생님 공간(사람 목록) id */
 export interface HubConfig {
   projectId: string;
   apiKey: string;
@@ -297,7 +297,7 @@ export class Hub {
 
 /**
  * 예전(사람 한 명) 매니저 → 사람 목록 매니저로 옮기기.
- * 예전 가족 공간은 그대로 첫 번째 사람이 된다. 동생 기기는 다시 연결할 필요가 없다.
+ * 예전 가족 공간은 그대로 첫 번째 사람이 된다. 학생 기기는 다시 연결할 필요가 없다.
  */
 export async function migrateLegacy(old: LocalConfig): Promise<HubConfig> {
   const hub: HubConfig = { projectId: old.projectId, apiKey: old.apiKey, hubId: randomId(28) };
@@ -311,7 +311,7 @@ export async function migrateLegacy(old: LocalConfig): Promise<HubConfig> {
     for (const k of GLOBAL_KEYS) g[k] = s[k];
     await h.db.writeJson('config/global', g);
     await h.db.writeJson('config/secrets', isService() ? passSecrets(hub.hubId) : sec);
-    await h.savePeople([{ id: old.fid, name: s.studentName || '동생', kind: 'family', defaultMode: 'strong', createdAt: Date.now() }]);
+    await h.savePeople([{ id: old.fid, name: s.studentName || '학생', kind: 'family', defaultMode: 'strong', createdAt: Date.now() }]);
   } finally {
     await h.close();
   }
@@ -636,7 +636,7 @@ export class Db {
     await this.writeJson(`devices/${d.id}`, d);
   }
 
-  /** 형의 검토: 제출물 상태를 바꾸고, 태블릿이 알 수 있게 command.reviews 에도 기록한다. */
+  /** 선생님의 검토: 제출물 상태를 바꾸고, 태블릿이 알 수 있게 command.reviews 에도 기록한다. */
   async review(sub: Submission, status: Review['status'], comment: string) {
     const data: SubmissionData = { ...sub.data, managerComment: comment };
     await updateDoc(
@@ -651,7 +651,7 @@ export class Db {
       c.reviews[`${sub.date}_${sub.itemId}`] = { status, comment, at: Date.now(), submissionId: sub.id };
     });
   }
-  async exemptItem(date: string, itemId: string, comment = '형이 면제') {
+  async exemptItem(date: string, itemId: string, comment = '선생님이 면제') {
     await this.bump((c) => {
       c.reviews[`${date}_${itemId}`] = { status: 'exempt', comment, at: Date.now(), submissionId: '' };
     });
@@ -717,7 +717,7 @@ export class Db {
 
   /**
    * 하루 지난 사진을 지운다 (기록·AI 판정·시각은 남는다). Firebase 용량을 아끼려고 매니저 앱이 열릴 때 돈다.
-   * 형 확인을 기다리는 인증 사진(의심·재촬영 실패)과 답을 못 받은 질문 사진은 7일까지 둔다.
+   * 선생님 확인을 기다리는 인증 사진(의심·재촬영 실패)과 답을 못 받은 질문 사진은 7일까지 둔다.
    */
   async prunePhotos(now = Date.now()) {
     const DAY = 86_400_000;
@@ -734,7 +734,7 @@ export class Db {
       if (!d.get('photo')) continue;
       const created = Number(d.get('createdAt'));
       const status = this.g(d, 'status');
-      // 키가 없어 못 읽거나 형 확인 대기면 남겨 두고 다음에 다시 본다
+      // 키가 없어 못 읽거나 선생님 확인 대기면 남겨 두고 다음에 다시 본다
       if (status === undefined || ((status === 'flagged' || status === 'escalated') && created > waitUntil)) {
         next = Math.min(next, created);
         continue;

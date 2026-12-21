@@ -72,7 +72,7 @@ fun AdminScreen(nav: Nav) {
                 Text("가족 ID: ${p?.fid?.take(6) ?: "-"}…", fontSize = 15.sp)
                 Text("마지막 동기화: ${if (st.lastSyncOk > 0) Clock.hhmm(st.lastSyncOk) else "없음"} · 보낼 것 ${Outbox.size()}개", fontSize = 15.sp)
                 if (st.lastError.isNotBlank()) Text("최근 오류: ${st.lastError}", fontSize = 14.sp, color = C.Bad)
-                Text("AI: ${if (Remote.hasAi(st)) "키 있음 · ${Ai.resolve(st.settings, st.secrets, null).let { "${it.provider} ${it.model}" }}" else "키 없음 (형 앱에서 설정)"}", fontSize = 15.sp)
+                Text("AI: ${if (Remote.hasAi(st)) "키 있음 · ${Ai.resolve(st.settings, st.secrets, null).let { "${it.provider} ${it.model}" }}" else "키 없음 (선생님 앱에서 설정)"}", fontSize = 15.sp)
                 val routed = listOf(AiFeatures.PHOTO to "사진", AiFeatures.SCHEDULE to "일과표", AiFeatures.QUIZ to "퀴즈", AiFeatures.QNA to "질문", AiFeatures.APPS to "앱 판단")
                     .filter { (f, _) -> st.settings.aiRoutes.containsKey(f) }
                     .joinToString(" · ") { (f, l) -> Ai.resolve(st.settings, st.secrets, f).let { "$l: ${it.model}" } }
@@ -107,7 +107,7 @@ fun AdminScreen(nav: Nav) {
                 })
             }
             Section(title = "연결 끊기") {
-                Text("이 태블릿의 기록을 지우고 처음 화면으로 돌아가요. 형 앱에 기록이 남아요.", fontSize = 15.sp)
+                Text("이 태블릿의 기록을 지우고 처음 화면으로 돌아가요. 선생님 앱에 기록이 남아요.", fontSize = 15.sp)
                 SoftButton("연결 끊기", { confirmUnpair = true })
             }
             if (Updater.enabled()) {
@@ -136,7 +136,7 @@ fun AdminScreen(nav: Nav) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
             title = { Text("연결을 끊을까요?") },
-            text = { Text("다시 쓰려면 형 앱의 QR 코드로 다시 연결해야 해요.") },
+            text = { Text("다시 쓰려면 선생님 앱의 QR 코드로 다시 연결해야 해요.") },
             confirmButton = {
                 TextButton({
                     confirmUnpair = false

@@ -222,7 +222,7 @@ fun stateLabel(state: String): Pair<String, Color?> = when (state) {
     "done" -> "완료" to C.Ok
     "missed" -> "놓침" to C.Bad
     "rejected" -> "반려됨" to C.Bad
-    "escalated" -> "형 확인 중" to C.Warn
+    "escalated" -> "선생님 확인 중" to C.Warn
     "exempt" -> "면제" to null
     "free" -> "끝" to null
     else -> state.ifBlank { "-" } to null

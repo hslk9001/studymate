@@ -5,10 +5,10 @@ import { type AiAppVerdict, type Command, type DeviceMode, type DeviceStatus, ty
 import { agoLabel, dateKey, timeLabel } from '../util';
 
 export const LOCK_LABEL: Record<LockReason['type'], string> = {
-  manual: '형이 잠금',
+  manual: '선생님이 잠금',
   missing_photo: '인증 사진 안 냄',
-  rejected: '형이 반려 → 다시 인증 필요',
-  escalated: 'AI가 계속 반려 → 형 확인 필요',
+  rejected: '선생님이 반려 → 다시 인증 필요',
+  escalated: 'AI가 계속 반려 → 선생님 확인 필요',
   quiz: '복습 퀴즈 안 품',
   distraction: '집중 시간에 오락 (경고 후)',
 };
@@ -30,7 +30,7 @@ const CAT_LABEL: Record<string, string> = {
 
 type Rule = 'allow' | 'block' | '';
 
-/** AI 판단을 형이 고친 상태: 허용 목록이나 막을 목록에 들어 있는지 */
+/** AI 판단을 선생님이 고친 상태: 허용 목록이나 막을 목록에 들어 있는지 */
 function ruleOf(s: Settings, d: DeviceStatus, v: AiAppVerdict): Rule {
   const k = v.app.toLowerCase();
   const has = (xs: string[] | undefined) => (xs ?? []).some((x) => x.trim().toLowerCase() === k);
@@ -53,7 +53,7 @@ function withRule(s: Settings, d: DeviceStatus, v: AiAppVerdict, rule: Rule): Pa
   return { pcAllowedApps: add(drop(s.pcAllowedApps), rule === 'allow'), pcBlockedApps: add(drop(s.pcBlockedApps), rule === 'block') };
 }
 
-/** 기기가 AI에게 물어본 앱/프로그램/사이트. 형이 허용·막기로 고칠 수 있다 */
+/** 기기가 AI에게 물어본 앱/프로그램/사이트. 선생님이 허용·막기로 고칠 수 있다 */
 function AiAppsView({ d }: { d: DeviceStatus }) {
   const { db, settings, toast } = useApp();
   const [open, setOpen] = useState(false);
@@ -89,7 +89,7 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
                 <div class="ai-main">
                   <b>{v.label || v.app}</b> <span class="chip">{CAT_LABEL[v.category] ?? v.category}</span>{' '}
                   <span class={blocked ? 'bad' : 'good'}>{blocked ? '집중 시간엔 막음' : '막지 않음'}</span>
-                  {rule && <span class="chip">형이 정함</span>}
+                  {rule && <span class="chip">선생님이 정함</span>}
                   <div class="muted small">
                     {v.type === 'site' ? '사이트' : v.app} · AI: {v.reason} · {agoLabel(v.at)}
                   </div>
@@ -112,7 +112,7 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
   );
 }
 
-/** 이 기기의 관리 강도: 형이 정한 값 → 기기가 알려 준 값 → 강하게 */
+/** 이 기기의 관리 강도: 선생님이 정한 값 → 기기가 알려 준 값 → 강하게 */
 export function modeOf(d: DeviceStatus, c: Command): DeviceMode {
   if (d.kind === 'web') return 'tutor';
   return c.deviceModes?.[d.id] ?? d.mode ?? 'strong';
@@ -163,7 +163,7 @@ export function deviceWarnings(d: DeviceStatus, mode: DeviceMode = 'strong'): st
   }
   if (d.kind === 'windows' && d.pc && mode !== 'tutor') {
     const p = d.pc.protections;
-    if (p.studentIsAdmin) w.push(`지금 계정(${p.userName || '?'})이 관리자예요 → 지킴이를 끌 수 있어요. 동생 계정은 「표준 사용자」로 바꿔 주세요.`);
+    if (p.studentIsAdmin) w.push(`지금 계정(${p.userName || '?'})이 관리자예요 → 지킴이를 끌 수 있어요. 학생 계정은 「표준 사용자」로 바꿔 주세요.`);
     if (!p.agent && p.userName) w.push('화면 쪽 지킴이가 안 떠 있어요');
     if (p.agentKills > 0) w.push(`오늘 지킴이를 ${p.agentKills}번 강제로 껐어요 (곧바로 다시 켜졌어요)`);
     if (!p.webview) w.push('잠금 화면 구성요소(WebView2)가 없어요 → 잠금 화면이 안 떠요. README 참고');
@@ -232,7 +232,7 @@ export function DevicesCard() {
         </div>
         {pendingAll && <div class="alert small">잠금 명령을 보냈어요. 기기가 받으면(최대 30초) 잠겨요.</div>}
         <p class="muted small">
-          「잠금 모두 풀기」는 형이 건 잠금과 자동 잠금(미인증·딴짓)을 모든 기기에서 한 번에 풀어요. 이미 지난 일정의 인증은 면제 처리돼요.
+          「잠금 모두 풀기」는 선생님이 건 잠금과 자동 잠금(미인증·딴짓)을 모든 기기에서 한 번에 풀어요. 이미 지난 일정의 인증은 면제 처리돼요.
           잠금은 「강하게」 기기에만 걸려요.
         </p>
       </div>

@@ -61,7 +61,7 @@ import java.util.Locale
 private val BIG_DATE = DateTimeFormatter.ofPattern("yyyy.MM.dd")
 private val DOW_EN = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 
-/** 이 일정에서 지금 동생이 할 수 있는 행동 */
+/** 이 일정에서 지금 학생이 할 수 있는 행동 */
 private enum class Act { PHOTO, RETAKE, QUIZ, NONE }
 
 private fun actionFor(item: ScheduleItem, state: String, st: LocalState, dk: String): Act {
@@ -326,7 +326,7 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         Alert("엄마 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
     }
 
-    // ---- 오늘 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것): 어두운 공지 카드 ----
+    // ---- 오늘 메모 (선생님이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것): 어두운 공지 카드 ----
     val sch = st.schedules[dk]
     val note = sch?.note.orEmpty().trim()
     if (note.isNotBlank()) {

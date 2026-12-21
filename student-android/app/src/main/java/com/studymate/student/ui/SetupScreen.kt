@@ -145,7 +145,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
             } else {
                 Alert("필수 항목(1~$needN)을 모두 켜야 시작할 수 있어요.")
                 if (showSkip) {
-                    Alert(if (monitors) "일부를 건너뛰면 딴짓 경고가 제대로 안 될 수 있고, 형 앱에 경고가 떠요." else "알림을 안 켜면 일정 시작·끝을 놓칠 수 있어요.", fg = C.Bad, bg = C.BadSoft)
+                    Alert(if (monitors) "일부를 건너뛰면 딴짓 경고가 제대로 안 될 수 있고, 선생님 앱에 경고가 떠요." else "알림을 안 켜면 일정 시작·끝을 놓칠 수 있어요.", fg = C.Bad, bg = C.BadSoft)
                     SoftButton("그래도 시작", onDone)
                 } else {
                     TextButton({ showSkip = true }) { Text("기기에서 안 되는 항목이 있나요?") }

@@ -24,7 +24,7 @@ class StreakTest {
             "2027-01-10" to Schedule(items = listOf(item("a"), item("b"), item("r", kind = "rest", photo = false))),
             "2027-01-09" to Schedule(items = listOf(item("a"))),
             // 1/8: 일정 없음 → 건너뜀
-            "2027-01-07" to Schedule(items = listOf(item("a"))), // 형이 면제
+            "2027-01-07" to Schedule(items = listOf(item("a"))), // 선생님이 면제
             "2027-01-06" to Schedule(items = listOf(item("a"))), // AI 반려만 → 놓침
             "2027-01-05" to Schedule(items = listOf(item("a"))),
         )

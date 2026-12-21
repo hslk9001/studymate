@@ -25,7 +25,7 @@ class SubjectsTest {
         assertEquals("none", Subjects.applyDefaults(study("수학"), 4).quiz.mode)
         assertEquals("none", Subjects.applyDefaults(study("국어").copy(quiz = QuizSpec(mode = "auto")), 3).quiz.mode)
         assertEquals("none", Subjects.applyDefaults(study("한국사", photo = false), 3).quiz.mode)
-        // 형이 직접 넣은 문제는 건드리지 않는다
+        // 선생님이 직접 넣은 문제는 건드리지 않는다
         assertEquals("manual", Subjects.applyDefaults(study("수학").copy(quiz = QuizSpec(mode = "manual")), 3).quiz.mode)
     }
 

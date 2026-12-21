@@ -11,9 +11,9 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 형이 정한 목록에 없는 앱을 집중 시간에 열었을 때, 오락 앱인지 AI에게 한 번 묻는다.
+ * 선생님이 정한 목록에 없는 앱을 집중 시간에 열었을 때, 오락 앱인지 AI에게 한 번 묻는다.
  * 묻는 동안은 앱을 막지 않는다 (몇 초). 답이 「오락」이고 아직 그 앱이 앞에 있으면 바로 경고한다.
- * 결과는 기기에 저장해 두고 다시 묻지 않는다. 형은 매니저에서 결과를 보고 허용/막기로 바꿀 수 있다.
+ * 결과는 기기에 저장해 두고 다시 묻지 않는다. 선생님은 매니저에서 결과를 보고 허용/막기로 바꿀 수 있다.
  */
 object AppJudge {
     private const val TAG = "StudyMate.AppJudge"

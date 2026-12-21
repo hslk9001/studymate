@@ -43,7 +43,7 @@ object Engine {
         val currentItem: ScheduleItem?,
         val activeStudyItem: ScheduleItem?,
         val pinOverride: Boolean,
-        /** 약하게·과외용: 강하게였다면 잠갔을 이유 (형에게 보고만 한다) */
+        /** 약하게·과외용: 강하게였다면 잠갔을 이유 (선생님에게 보고만 한다) */
         val softReasons: List<LockReason> = emptyList(),
     ) {
         val locked: Boolean get() = lockReasons.isNotEmpty()
@@ -70,7 +70,7 @@ object Engine {
             p.photoState == "accepted" || p.photoState == "flagged" ||
                 (p.photoState == "escalated" && s.escalation == "pass")))
         val quizOk = !item.needsQuiz || managerDone || p.quizState == "done" || p.quizState == "skipped" ||
-            (item.needsPhoto && p.photoState == "escalated") // 사진이 형 확인으로 넘어가면 퀴즈는 건너뜀
+            (item.needsPhoto && p.photoState == "escalated") // 사진이 선생님 확인으로 넘어가면 퀴즈는 건너뜀
         val complete = (photoOk && quizOk) || p.forgiven
         val escalatedLock = item.needsPhoto && p.photoState == "escalated" && s.escalation == "lock" &&
             !managerDone && !p.forgiven && !rejectedActive
@@ -245,7 +245,7 @@ object Engine {
         return Output(progress, states, finalReasons, actions, nextWake, current, activeStudy, pinOverride, soft)
     }
 
-    /** 형이 「잠금 모두 풀기」를 누르거나 엄마 PIN이 들어왔을 때: 이미 지난 미인증 일정과 딴짓 기록을 용서한다. */
+    /** 선생님이 「잠금 모두 풀기」를 누르거나 엄마 PIN이 들어왔을 때: 이미 지난 미인증 일정과 딴짓 기록을 용서한다. */
     fun forgive(inp: Input): Map<String, ItemProgress> {
         val nowMin = ((inp.now - inp.dayStart) / MIN).toInt()
         val out = inp.progress.toMutableMap()
@@ -300,7 +300,7 @@ object Engine {
             lastVerdict = verdict.verdict,
             lastFeedback = verdict.studentFeedback,
             lastPhotoFile = if (photoState == "accepted" || photoState == "flagged") photoFile else p.lastPhotoFile,
-            // 형이 반려한 뒤 새로 찍은 경우 용서 상태는 초기화
+            // 선생님이 반려한 뒤 새로 찍은 경우 용서 상태는 초기화
             forgiven = false,
         )
         return np to status

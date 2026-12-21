@@ -8,7 +8,7 @@ import { addDays, dateKey, toMinutes } from './util';
 type Lite = Omit<Submission, 'photo'>;
 export type ItemOutcome = 'done' | 'exempt' | 'missed' | 'later' | 'none';
 
-/** 지난 날의 일정 하나가 어떻게 끝났는지 (제출물·형의 확인 기준) */
+/** 지난 날의 일정 하나가 어떻게 끝났는지 (제출물·선생님의 확인 기준) */
 export function outcomeOf(date: string, it: ScheduleItem, subs: Lite[], cmd: Command | undefined, now = new Date()): ItemOutcome {
   if (!(it.requirePhoto || it.kind === 'quiz')) return 'none';
   const review = cmd?.reviews?.[`${date}_${it.id}`]?.status;
@@ -123,7 +123,7 @@ export function usePastStreak(db: Db, today: string, cmd: Command | undefined): 
     return () => {
       alive = false;
     };
-    // 형이 면제·승인을 바꾸면(rev) 다시 센다
+    // 선생님이 면제·승인을 바꾸면(rev) 다시 센다
   }, [db, ck]);
   return v && v.key === ck ? v.n : null;
 }

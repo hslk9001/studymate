@@ -402,8 +402,8 @@ function RulesSection() {
           <label>
             재촬영을 다 써도 반려되면
             <select value={s.escalation} onChange={(e) => set({ escalation: (e.target as HTMLSelectElement).value as Settings['escalation'] })}>
-              <option value="lock">형이 확인할 때까지 잠금</option>
-              <option value="pass">일단 통과, 형에게 표시</option>
+              <option value="lock">선생님이 확인할 때까지 잠금</option>
+              <option value="pass">일단 통과, 선생님에게 표시</option>
             </select>
             <span class="muted small">잠금은 「강하게」 기기에서만 돼요</span>
           </label>
@@ -430,11 +430,11 @@ function RulesSection() {
         </div>
         <label class="toggle">
           <input type="checkbox" checked={s.qnaAutoAi} onChange={(e) => set({ qnaAutoAi: (e.target as HTMLInputElement).checked })} />
-          질문이 오면 항상 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
+          질문이 오면 항상 AI가 먼저 바로 답하기 (선생님은 나중에 덧붙일 수 있어요)
         </label>
         <label class="toggle">
           <input type="checkbox" checked={s.qnaAutoNight !== false} onChange={(e) => set({ qnaAutoNight: (e.target as HTMLInputElement).checked })} />
-          밤에는 AI가 먼저 바로 답하기 (형이 자는 시간)
+          밤에는 AI가 먼저 바로 답하기 (선생님이 자는 시간)
         </label>
         {s.qnaAutoNight !== false && (
           <div class="row wrap">
@@ -492,7 +492,7 @@ function RulesSection() {
             <p class="muted small">
               일과표에서 <b>휴식·식사·취침·아픔·병원</b>이 아닌 모든 일정이 집중 시간이에요. 오락 앱을 열면 기기가 바로 되돌리고 <b>경고</b>를 띄워요.
               <br />
-              강하게: 경고를 다 쓰고 또 열면 <b>잠기고</b> 알림이 와요. 약하게: 잠그지 않고 그 횟수에 형에게 <b>알림</b>만 와요.
+              강하게: 경고를 다 쓰고 또 열면 <b>잠기고</b> 알림이 와요. 약하게: 잠그지 않고 그 횟수에 선생님에게 <b>알림</b>만 와요.
             </p>
             <label class="toggle">
               <input type="checkbox" checked={s.blockDistractions} onChange={(e) => set({ blockDistractions: (e.target as HTMLInputElement).checked })} />
@@ -621,7 +621,7 @@ function AiSection() {
     setBusy(true);
     try {
       await hub.saveGlobal(
-        { ...d.g, managerName: d.g.managerName.trim() || '형' },
+        { ...d.g, managerName: d.g.managerName.trim() || '선생님' },
         cleanSecrets(d.sec),
       );
       d.reset();
@@ -639,7 +639,7 @@ function AiSection() {
         <h3>AI 회사 · 모델 · 키</h3>
         <AiFields g={d.g} set={d.setG} sec={d.sec} setSec={d.setSec} toast={toast} />
         <p class="muted small">
-          키는 형 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 크지 않게 각 회사 사이트에서 월 사용 한도를 걸어 두세요.
+          키는 선생님 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 크지 않게 각 회사 사이트에서 월 사용 한도를 걸어 두세요.
         </p>
       </section>
       <AiUsageCard />

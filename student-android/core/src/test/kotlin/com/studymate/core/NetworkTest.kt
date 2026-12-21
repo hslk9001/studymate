@@ -49,7 +49,7 @@ class NetworkTest {
         assertEquals("image", content[0].jsonObject["type"]!!.jsonPrimitive.content)
         assertEquals("image/jpeg", content[0].jsonObject["source"]!!.jsonObject["media_type"]!!.jsonPrimitive.content)
         val txt = content[1].jsonObject["text"]!!.jsonPrimitive.content
-        assertTrue(txt.contains("인증 기준(형이 적음): 풀이 과정"))
+        assertTrue(txt.contains("인증 기준(선생님이 적음): 풀이 과정"))
         assertTrue(txt.contains("2번째"))
         assertTrue(txt.contains("예전에 낸 사진과 거의 같아요"))
         assertTrue(!body.containsKey("thinking"))
@@ -339,7 +339,7 @@ class NetworkTest {
     fun googleLoginExchangesTokenAndReadsInvite() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("""{"idToken":"FBTOKEN","email":"Kid@Example.com","emailVerified":true,"localId":"u1"}"""))
-        val inv = AppJson.encodeToString(Invite(fid = "f".repeat(28), name = "김과외", mode = "tutor", managerName = "형"))
+        val inv = AppJson.encodeToString(Invite(fid = "f".repeat(28), name = "김과외", mode = "tutor", managerName = "선생님"))
         server.enqueue(MockResponse().setBody("""{"fields":{"owner":{"stringValue":"o"},"data":{"stringValue":${AppJson.encodeToString(kotlinx.serialization.serializer<String>(), inv)}}}}"""))
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"OPERATION_NOT_ALLOWED"}}"""))
         server.start()

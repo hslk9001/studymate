@@ -17,7 +17,7 @@ export interface QuizQuestion {
 }
 
 export interface QuizSpec {
-  mode: 'none' | 'auto' | 'manual'; // auto: 동생 사진을 보고 AI가 출제, manual: 형이 넣은(또는 미리 AI로 만든) 문제
+  mode: 'none' | 'auto' | 'manual'; // auto: 학생 사진을 보고 AI가 출제, manual: 선생님이 넣은(또는 미리 AI로 만든) 문제
   count: number;
   questions: QuizQuestion[];
 }
@@ -31,7 +31,7 @@ export interface ScheduleItem {
   detail: string; // 범위, 교재, 쪽수 등
   kind: Kind;
   requirePhoto: boolean;
-  criteria: string; // 형이 적는 인증 기준 (AI 판정에 쓰임)
+  criteria: string; // 선생님이 적는 인증 기준 (AI 판정에 쓰임)
   quiz: QuizSpec;
 }
 
@@ -40,7 +40,7 @@ export interface Schedule {
   items: ScheduleItem[];
   note: string;
   source: 'manager' | 'student';
-  paperSubmissionId: string; // 동생이 찍어 올린 종이 일과표 제출물 id (없으면 '')
+  paperSubmissionId: string; // 학생이 찍어 올린 종이 일과표 제출물 id (없으면 '')
   updatedAt: number;
 }
 
@@ -49,7 +49,7 @@ export interface Settings {
   managerName: string;
   graceMinutes: number; // 끝나고 몇 분 안에 인증 안 하면 잠금
   maxRetakes: number; // AI 반려 후 다시 찍을 수 있는 횟수
-  escalation: 'lock' | 'pass'; // 재촬영을 다 써도 반려면: 형 확인까지 잠금 / 일단 통과
+  escalation: 'lock' | 'pass'; // 재촬영을 다 써도 반려면: 선생님 확인까지 잠금 / 일단 통과
   remindBeforeEndMin: number;
   repeatEveryMin: number; // 인증 안 하면 몇 분마다 다시 알림
   strictness: 'lenient' | 'normal' | 'strict';
@@ -80,7 +80,7 @@ export interface Settings {
   managerUrl: string;
   /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
   aiBase: string;
-  // ---- 동생 윈도우 PC ----
+  // ---- 학생 윈도우 PC ----
   pcBlockDuringStudy: boolean; // 집중 시간(쉬는 시간 계열이 아닌 모든 일정)에 게임·딴짓 프로그램/사이트 막기
   pcBlockedApps: string[]; // 실행 파일 이름 (예: steam.exe) — 공부 시간엔 바로 꺼져요
   pcDistractingKeywords: string[]; // 창 제목에 이 말이 있으면 딴짓 (예: YouTube) — 창을 내려요
@@ -88,13 +88,13 @@ export interface Settings {
   pcAllowedKeywords: string[]; // 창 제목에 이 말이 있으면 막지 않음 (딴짓 키워드·AI 판단보다 우선)
   pcFollowTablet: boolean; // 태블릿이 (미인증·딴짓 등으로) 잠기면 PC도 같이 잠그기
   // ---- 질문하기 (Q&A) ----
-  /** 학생이 질문하면 AI가 바로 먼저 답해 주기 (형은 나중에 덧붙일 수 있음) */
+  /** 학생이 질문하면 AI가 바로 먼저 답해 주기 (선생님은 나중에 덧붙일 수 있음) */
   qnaAutoAi: boolean;
   /** 밤에는 (qnaAutoAi 를 꺼 둬도) AI가 먼저 바로 답하기. 기본 켜짐, 밤 22시~아침 8시 (한국 시간) */
   qnaAutoNight: boolean;
   qnaNightStart: number; // 0~23
   qnaNightEnd: number; // 0~23
-  /** AI가 질문에 답할 때 따를 공통 지침 (형이 적음) */
+  /** AI가 질문에 답할 때 따를 공통 지침 (선생님이 적음) */
   qnaGuide: string;
   /** 과목별 지침. 키: 국어·수학·영어·탐구·한국사·기타 */
   qnaGuides: Record<string, string>;
@@ -236,7 +236,7 @@ export interface AiAppVerdict {
 export interface DeviceStatus {
   id: string;
   kind: DeviceKind;
-  name: string; // 기기 이름 (예: Galaxy Tab S9, 동생-PC)
+  name: string; // 기기 이름 (예: Galaxy Tab S9, 학생-PC)
   model: string;
   lastSeen: number;
   appVersion: string;
@@ -385,8 +385,8 @@ export const DEFAULT_PC_KEYWORDS = [
 
 export function defaultSettings(): Settings {
   return {
-    studentName: '동생',
-    managerName: '형',
+    studentName: '학생',
+    managerName: '선생님',
     graceMinutes: 10,
     maxRetakes: 2,
     escalation: 'lock',
@@ -471,7 +471,7 @@ export const MODE_LABEL: Record<DeviceMode, string> = {
 };
 export const MODE_HELP: Record<DeviceMode, string> = {
   strong: '오락 앱을 막고, 인증을 안 하거나 경고를 무시하면 기기를 잠가요.',
-  weak: '오락 앱을 열면 경고하고 형에게 보고해요. 기기를 잠그지는 않아요.',
+  weak: '오락 앱을 열면 경고하고 선생님에게 보고해요. 기기를 잠그지는 않아요.',
   tutor: '앱 감시·잠금 없이 일정 알림, 사진 인증, 복습 퀴즈, 질문하기만 해요.',
 };
 
@@ -507,7 +507,7 @@ export const AI_FEATURES: { id: AiFeature; label: string; help: string }[] = [
   { id: 'quiz', label: '복습 퀴즈 (만들기·채점)', help: '공부한 내용으로 문제를 내고 서술형 답을 채점해요.' },
   { id: 'qna', label: '질문 답변', help: '학생 질문에 풀이·설명을 써요.' },
   { id: 'apps', label: '앱·사이트 판단', help: '목록에 없는 앱·사이트가 오락인지 판단해요. 쉬운 일이라 가장 싼 모델로 충분해요.' },
-  { id: 'report', label: '주간 리포트 총평', help: '일주일 기록을 보고 잘한 점·아쉬운 점·다음 주 제안을 써요. 형이 누를 때만 써요.' },
+  { id: 'report', label: '주간 리포트 총평', help: '일주일 기록을 보고 잘한 점·아쉬운 점·다음 주 제안을 써요. 선생님이 누를 때만 써요.' },
 ];
 /** 기능별 AI. model 이 비면 그 회사의 기본 모델 */
 export interface AiRoute {
@@ -515,7 +515,7 @@ export interface AiRoute {
   model: string;
 }
 
-/** 모든 사람에게 같이 쓰는 설정 (형 이름, AI, 알림). 바꾸면 모든 사람의 설정에 복사된다 */
+/** 모든 사람에게 같이 쓰는 설정 (선생님 이름, AI, 알림). 바꾸면 모든 사람의 설정에 복사된다 */
 export interface GlobalSettings {
   managerName: string;
   provider: AiProvider;
@@ -562,7 +562,7 @@ export interface Question {
   subject: string;
   createdAt: number;
   deviceId: string;
-  /** 형이나 AI의 답 (여러 번 이어질 수 있음) */
+  /** 선생님이나 AI의 답 (여러 번 이어질 수 있음) */
   answers: QnaAnswer[];
   status: 'open' | 'answered' | 'closed';
   /** 학생이 마지막으로 답을 본 시각 */

@@ -1,6 +1,6 @@
 // Package guard: PC 지킴이 서비스의 본체. 윈도우 API는 Platform 뒤에 숨겨서 리눅스에서도 테스트한다.
 //
-// 서비스(관리자 권한, 동생 계정으로 못 끔)가 이 Guard 를 돌리고, 로그인한 화면 쪽 프로그램(agent)은
+// 서비스(관리자 권한, 학생 계정으로 못 끔)가 이 Guard 를 돌리고, 로그인한 화면 쪽 프로그램(agent)은
 // 127.0.0.1 HTTP 로 상태를 받아 잠금 화면을 띄우고 맨 앞 창 정보를 보낸다.
 package guard
 
@@ -419,10 +419,10 @@ func (g *Guard) deviceName() string {
 	return "PC"
 }
 
-// 형이 매니저에서 이 PC 연결을 끊었다: 잠금·차단을 멈춘다.
+// 선생님이 매니저에서 이 PC 연결을 끊었다: 잠금·차단을 멈춘다.
 func (g *Guard) revoked(ctx context.Context) {
 	g.mu.Lock()
-	g.eventLocked("unpaired", "💻 형이 "+g.deviceName()+" 연결을 끊었어요", nil)
+	g.eventLocked("unpaired", "💻 선생님이 "+g.deviceName()+" 연결을 끊었어요", nil)
 	g.mu.Unlock()
 	g.flushOutbox(ctx)
 	g.mu.Lock()
@@ -456,7 +456,7 @@ func (g *Guard) policyInput() policy.Input {
 	}
 }
 
-// Mode: 이 PC 관리 강도. 형이 매니저에서 정한 값 → 연결 코드 → 강하게
+// Mode: 이 PC 관리 강도. 선생님이 매니저에서 정한 값 → 연결 코드 → 강하게
 func (g *Guard) Mode() string {
 	if m := model.NormMode(g.st.Command.DeviceModes[g.cfg.DeviceID]); m != "" {
 		return m
@@ -484,7 +484,7 @@ func (g *Guard) decide() policy.Output {
 }
 
 func (g *Guard) decideLocked() policy.Output {
-	// 형이 「잠금 모두 풀기」를 누르면 딴짓 기록을 용서한다
+	// 선생님이 「잠금 모두 풀기」를 누르면 딴짓 기록을 용서한다
 	if g.st.Command.ForgiveRev > g.st.ForgiveSeen {
 		g.st.Distractions = map[string]int{}
 		g.st.DistractionWhat = map[string]string{}
@@ -529,7 +529,7 @@ func (g *Guard) decideLocked() policy.Output {
 			g.eventLocked("lock", "💻 PC 잠김: "+text, nil)
 			prio := 4
 			if len(out.Reasons) == 1 && out.Reasons[0].Type == "manual" {
-				prio = 2 // 형이 직접 건 잠금은 조용히
+				prio = 2 // 선생님이 직접 건 잠금은 조용히
 			}
 			g.pushLocked(remote.NtfyMsg{Title: "🔒 " + g.deviceName() + " 잠김", Message: text, Tags: []string{"lock"}, Priority: prio})
 		case !out.Locked && wasLocked:
@@ -712,8 +712,8 @@ func studyHint(it model.ScheduleItem, s model.Settings, mode string) string {
 }
 
 // distractionLocked: 집중 시간 오락 1번 (30초 안에 또 하면 같은 걸로 친다).
-// 먼저 PC 화면에 경고를 띄우고(형한테는 기록만), 경고를 다 쓰고 또 하면 잠근다 — 잠길 때 decideLocked 가 형한테 알린다.
-// why: list(형이 정한 목록) | ai(AI 판단)
+// 먼저 PC 화면에 경고를 띄우고(선생님한테는 기록만), 경고를 다 쓰고 또 하면 잠근다 — 잠길 때 decideLocked 가 선생님한테 알린다.
+// why: list(선생님이 정한 목록) | ai(AI 판단)
 func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	now := g.now()
 	key := policy.DateKey(now) + "_" + item.ID
@@ -976,7 +976,7 @@ func (g *Guard) Pin(pin string) Result {
 	return Result{true, until + "까지 풀렸어요"}
 }
 
-// UnlockRequest: 잠금 화면에서 형에게 보내는 부탁 (3분에 한 번)
+// UnlockRequest: 잠금 화면에서 선생님에게 보내는 부탁 (3분에 한 번)
 func (g *Guard) UnlockRequest(text string) Result {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -1040,7 +1040,7 @@ func (g *Guard) OnAgentKilled(user string) {
 	go g.Kick()
 }
 
-// OnServiceStopping: 관리자가 서비스를 멈출 때 (동생 계정은 못 한다)
+// OnServiceStopping: 관리자가 서비스를 멈출 때 (학생 계정은 못 한다)
 func (g *Guard) OnServiceStopping(ctx context.Context, shutdown bool) {
 	g.mu.Lock()
 	_, err := os.Stat(filepath.Join(g.dir, UninstallMarker))
@@ -1061,7 +1061,7 @@ func (g *Guard) OnServiceStopping(ctx context.Context, shutdown bool) {
 // UninstallMarker: 제거하는 중이면 서비스가 멈출 때 「멈췄어요」 알림을 또 보내지 않는다
 const UninstallMarker = "uninstalling"
 
-// NotifyUninstall: 관리자 계정으로 지킴이를 지울 때. 형에게 바로 알리고 보낸다.
+// NotifyUninstall: 관리자 계정으로 지킴이를 지울 때. 선생님에게 바로 알리고 보낸다.
 func (g *Guard) NotifyUninstall(ctx context.Context, by string) {
 	g.mu.Lock()
 	if !g.cfg.Paired() {
@@ -1098,7 +1098,7 @@ func (g *Guard) eventLocked(typ, text string, data map[string]any) {
 	g.trimOutbox()
 }
 
-// usageLocked: AI 사용량 한 건 (형이 매니저에서 이번 달 비용을 본다)
+// usageLocked: AI 사용량 한 건 (선생님이 매니저에서 이번 달 비용을 본다)
 func (g *Guard) usageLocked(u ai.Usage) {
 	now := g.now()
 	b, _ := json.Marshal(model.UsageDoc{Feature: model.FeatureApps, Provider: u.Provider, Model: u.Model, InTok: u.In, OutTok: u.Out, At: now.UnixMilli(), DeviceID: g.cfg.DeviceID, Source: "pc"})

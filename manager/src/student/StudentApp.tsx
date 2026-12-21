@@ -89,7 +89,7 @@ const friendly = (e: unknown) => (e instanceof AiError ? e.message : e instanceo
 
 export function StudentApp() {
   const [conn, setConn] = useState<Conn | null>(() => {
-    // 형이 보낸 링크: …/student/#c=SM1.xxx
+    // 선생님이 보낸 링크: …/student/#c=SM1.xxx
     const m = /[#&]c=(SM1\.[A-Za-z0-9_-]+)/.exec(location.hash);
     const p = m ? parsePairingCode(m[1]) : null;
     if (p) {
@@ -127,7 +127,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
       const user = await googleSignIn(fb);
       const inv = await myInvite(fb, user);
       if (!inv) {
-        setErr(`${user.email ?? '이 계정'} 으로 온 초대가 없어요. 선생님(형)에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요.`);
+        setErr(`${user.email ?? '이 계정'} 으로 온 초대가 없어요. 선생님에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요.`);
         return;
       }
       onDone({ cfg: { projectId: fb.projectId, apiKey: fb.apiKey, fid: inv.fid }, deviceId: randomId(16), name: inv.name, at: Date.now() });
@@ -141,7 +141,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
     <div class="center-page">
       <div class="card setup">
         <h1>스터디메이트</h1>
-        <p class="muted">선생님(형)의 관리 앱과 연결해요. 연결하면 오늘 일정, 인증 사진, 복습 문제, 질문하기를 쓸 수 있어요.</p>
+        <p class="muted">선생님의 관리 앱과 연결해요. 연결하면 오늘 일정, 인증 사진, 복습 문제, 질문하기를 쓸 수 있어요.</p>
         {fb && (
           <>
             <button class="btn primary big" disabled={busy} onClick={byGoogle}>
@@ -221,7 +221,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   };
 
-  // 형이 매니저에서 이 기기 연결을 끊었다
+  // 선생님이 매니저에서 이 기기 연결을 끊었다
   useEffect(() => {
     if (cmd.revoked?.includes(conn.deviceId)) {
       void db.addEvent('unpaired', `${deviceName()} 연결이 끊겼어요`, {}, conn.deviceId).catch(() => {});
@@ -391,9 +391,9 @@ function Today({
   ctx: Ctx2;
   current: ItemView | null;
   streak: StreakMsg | null;
-  /** 🎁 보상 목표 진행 (형이 정해 두었을 때만) */
+  /** 🎁 보상 목표 진행 (선생님이 정해 두었을 때만) */
   reward: RewardProgress | null;
-  /** 오늘 일과표의 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) */
+  /** 오늘 일과표의 메모 (선생님이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) */
   note: string;
   noteMine: boolean;
   onPhoto: (v: ItemView) => void;
@@ -1033,7 +1033,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
         const ans = await draftAnswer(aiConfig(s, ctx.secrets, 'qna'), { question: q.text, subject, photo: photo || undefined, guide: s });
         if (ans) await ctx.db.saveQuestion({ ...q, hasPhoto: !!photo, answers: [{ text: ans, at: Date.now(), by: 'ai' }], status: 'answered' });
       } catch {
-        /* 형이 답해 줄 거라 조용히 넘어간다 */
+        /* 선생님이 답해 줄 거라 조용히 넘어간다 */
       }
     }
   };

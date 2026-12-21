@@ -1,4 +1,4 @@
-/** 형 아이패드의 ntfy 앱으로 푸시 알림 (태블릿 core/Ntfy.kt 와 같은 모양). 실패해도 조용히 넘어간다 */
+/** 선생님 아이패드의 ntfy 앱으로 푸시 알림 (태블릿 core/Ntfy.kt 와 같은 모양). 실패해도 조용히 넘어간다 */
 export interface NtfyTarget {
   ntfyServer: string;
   ntfyTopic: string;

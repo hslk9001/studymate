@@ -251,7 +251,7 @@ export function Report() {
       r
         ? parentReport({
             name: person.name,
-            manager: settings.managerName || '형',
+            manager: settings.managerName || '선생님',
             start,
             end,
             r,
@@ -289,7 +289,7 @@ export function Report() {
         wrongReviewedAndKnown: r.wrong.filter((w) => known.has(w.key)).length,
         upcomingExams: upcomingExams(settings.exams, addDays(start, 7)).map((e) => ({ name: e.name, date: e.date, daysLeftFromNextMonday: e.left })),
       };
-      const out = await weeklyReview(aiConfig(global, hubSecrets, 'report'), { studentName: person.name, managerName: settings.managerName || '형', report: payload });
+      const out = await weeklyReview(aiConfig(global, hubSecrets, 'report'), { studentName: person.name, managerName: settings.managerName || '선생님', report: payload });
       setReview(out);
       setSentAt(0);
       await db.writeJson(`reports/${start}`, { review: out, at: Date.now() }).catch(() => {});

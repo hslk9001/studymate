@@ -27,7 +27,7 @@ data class HashRec(val hash: String, val date: String, val itemId: String, val t
 @Serializable
 data class LocalState(
     val pairing: Pairing? = null,
-    /** 이 태블릿의 id (형 앱에서 기기를 구분). 연결할 때 만든다 */
+    /** 이 태블릿의 id (선생님 앱에서 기기를 구분). 연결할 때 만든다 */
     val deviceId: String = "",
     val setupDone: Boolean = false,
     // ---- 서버에서 받아 둔 것 (오프라인이어도 이걸로 동작) ----
@@ -77,7 +77,7 @@ data class LocalState(
     val updateAvailable: String = "",
     val updateError: String = "",
     // ---- 관리 강도 · 질문 ----
-    /** 약하게·과외용에서 강하게였다면 잠갔을 이유 (형에게 보고만) */
+    /** 약하게·과외용에서 강하게였다면 잠갔을 이유 (선생님에게 보고만) */
     val softReasons: List<LockReason> = emptyList(),
     /** 마지막으로 적용한 관리 강도 (바뀌면 알림) */
     val appliedMode: String = "",
@@ -94,7 +94,7 @@ data class LocalState(
     val streakAt: Long = 0,
     val streakRev: Long = -1,
 ) {
-    /** 이 기기의 관리 강도: 형이 정한 값 → 연결 코드 → 강하게 */
+    /** 이 기기의 관리 강도: 선생님이 정한 값 → 연결 코드 → 강하게 */
     val mode: String get() = Modes.norm(command.deviceModes[deviceId]) ?: Modes.norm(pairing?.mode) ?: Modes.STRONG
     val strong: Boolean get() = mode == Modes.STRONG
     /** 앱 감시(딴짓 경고)를 하는지 */
