@@ -30,6 +30,11 @@ export function subjectGroup(subject: string, title = ''): SubjectGroup {
   return 'other';
 }
 
+/** 줄 왼쪽 과목 색 막대용 클래스 (공부·퀴즈만 과목 색, 나머지는 회색) */
+export function subClass(it: { kind: string; subject: string; title: string }): string {
+  return it.kind === 'study' || it.kind === 'quiz' ? `sub-${subjectGroup(it.subject, it.title)}` : 'sub-rest';
+}
+
 export const GROUP_LABEL: Record<SubjectGroup, string> = {
   math: '수학',
   korean: '국어',

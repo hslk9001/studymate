@@ -52,11 +52,13 @@ import com.studymate.student.Store
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 
 private val DAY_FMT = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
 private val SHORT_FMT = DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN)
 
-private val KINDS = listOf("study" to "📘 공부", "rest" to "☕ 휴식", "meal" to "🍚 식사", "sleep" to "😴 취침", "other" to "📌 기타", "sick" to "🤒 아픔")
+private val KINDS = listOf("study" to "공부", "rest" to "휴식", "meal" to "식사", "sleep" to "취침", "other" to "기타", "sick" to "아픔")
 private val SUBJECTS = listOf("국어", "수학", "영어", "과학", "사회", "한국사", "기타")
 
 /** 내 일정: 하루 보기 · 일주일 보기. 약하게·과외용이면 직접 넣고 고치고 지울 수 있다 */
@@ -101,16 +103,16 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
     ) {
         Column(Modifier.widthIn(max = 860.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📅 내 일정", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("내 일정", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 TextButton({ nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(!week, { week = false }, { Text("하루", fontSize = 16.sp) })
                 FilterChip(week, { week = true }, { Text("일주일", fontSize = 16.sp) })
                 Spacer(Modifier.weight(1f))
-                TextButton({ date = date.minusDays(if (week) 7 else 1) }) { Text("◀", fontSize = 20.sp) }
+                TextButton({ date = date.minusDays(if (week) 7 else 1) }) { LineIcon(Ic.ChevL, tint = C.Text, size = 22) }
                 TextButton({ date = today }) { Text(if (week) "이번 주" else "오늘", fontSize = 16.sp) }
-                TextButton({ date = date.plusDays(if (week) 7 else 1) }) { Text("▶", fontSize = 20.sp) }
+                TextButton({ date = date.plusDays(if (week) 7 else 1) }) { LineIcon(Ic.ChevR, tint = C.Text, size = 22) }
             }
             Text(
                 if (week) "${days.first().format(SHORT_FMT)} ~ ${days.last().format(SHORT_FMT)}" else date.format(DAY_FMT) + dayTag(date, today),
@@ -118,7 +120,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
             )
             if (offline) Alert("인터넷이 안 돼서 갖고 있는 일정만 보여요.")
             if (!editable) Text("강하게 관리 받는 기기라 일정은 ${st.settings.managerName}만 바꿀 수 있어요. 종이 일과표를 찍어 올리면 ${st.settings.managerName}이(가) 확인해요.", fontSize = 14.sp, color = C.Muted)
-            if (message.isNotBlank()) Text("✅ $message", fontSize = 14.sp, color = C.Ok)
+            if (message.isNotBlank()) Text(message, fontSize = 14.sp, color = C.Ok)
 
             if (week) {
                 days.forEach { d ->
@@ -137,9 +139,9 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                         sch?.items?.forEach { item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${item.start}~${item.end}", fontSize = 14.sp, color = C.Muted, modifier = Modifier.width(104.dp))
-                                Text("${kindEmoji(item.kind)} ${item.title}", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                if (item.needsPhoto) Text("📸", fontSize = 13.sp)
-                                if (item.needsQuiz) Text("🧠", fontSize = 13.sp)
+                                Text(item.title, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                if (item.needsPhoto) MiniTag("인증")
+                                if (item.needsQuiz) MiniTag("퀴즈")
                             }
                         }
                     }
@@ -161,27 +163,31 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = editable) { editing = item }
-                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                                .height(IntrinsicSize.Min)
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("${item.start}\n${item.end}", fontSize = 14.sp, color = C.Muted, modifier = Modifier.width(56.dp))
-                            Text(kindEmoji(item.kind), fontSize = 22.sp)
-                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.width(56.dp)) {
+                                Text(item.start, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
+                                Text(item.end, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Muted)
+                            }
+                            SubjectBar(item)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(item.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 val tags = buildList {
                                     if (item.subject.isNotBlank() && item.subject != "기타") add(item.subject)
                                     if (item.detail.isNotBlank()) add(item.detail)
-                                    if (item.needsPhoto) add("📸 인증")
-                                    if (item.needsQuiz) add("🧠 복습 문제")
+                                    if (item.needsPhoto) add("인증")
+                                    if (item.needsQuiz) add("복습 문제")
                                 }
                                 if (tags.isNotEmpty()) Text(tags.joinToString(" · "), fontSize = 13.sp, color = C.Muted)
                             }
-                            if (editable) Text("✏️", fontSize = 18.sp)
+                            if (editable) Text("고치기", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Muted)
                         }
                     }
                     if (sch != null && sch.items.isNotEmpty()) {
-                        Text(if (sch.source == "student") "✏️ 내가 넣은 일정" else "📋 ${st.settings.managerName}이(가) 넣은 일정", fontSize = 13.sp, color = C.Muted)
+                        Text(if (sch.source == "student") "내가 넣은 일정" else "${st.settings.managerName}이(가) 넣은 일정", fontSize = 13.sp, color = C.Muted)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -192,12 +198,12 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                             editing = ScheduleItem(id = "", start = start, end = Plans.normTime(addMin(start, 60)), kind = "study", requirePhoto = true)
                         })
                     }
-                    SoftButton("📝 사진으로 올리기", { nav.screen = Screen.Paper(key, back = Screen.Plan(key)) })
+                    SoftButton("사진으로 올리기", { nav.screen = Screen.Paper(key, back = Screen.Plan(key)) })
                     if (editable && items.isEmpty()) {
                         val prevKey = date.minusDays(1).toString()
                         val prev = data[prevKey]
                         val src = prev?.items.orEmpty()
-                        SoftButton("📋 전날 일정 가져오기", {
+                        SoftButton("전날 일정 가져오기", {
                             saveDay(date, src.map { it.copy(id = Ids.random(12)) }, "전날 일정 ${src.size}개를 가져왔어요")
                         }, enabled = src.isNotEmpty())
                     }
@@ -297,7 +303,7 @@ private fun ItemEditor(item: ScheduleItem, onDismiss: () -> Unit, onSave: (Sched
                 if (kind == "study") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(photo, { photo = it })
-                        Text("끝나고 📸 사진 인증", fontSize = 15.sp)
+                        Text("끝나고 사진 인증", fontSize = 15.sp)
                     }
                     if (photo) {
                         Text(
@@ -317,7 +323,7 @@ private fun ItemEditor(item: ScheduleItem, onDismiss: () -> Unit, onSave: (Sched
                             TextButton(onDelete) { Text("지우기", color = C.Bad, fontWeight = FontWeight.Bold) }
                         }
                     } else {
-                        TextButton({ confirmDelete = true }) { Text("🗑 이 일정 지우기", color = C.Bad) }
+                        TextButton({ confirmDelete = true }) { Text("이 일정 지우기", color = C.Bad) }
                     }
                 }
             }

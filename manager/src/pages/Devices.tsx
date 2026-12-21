@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { useApp, isOnline, deviceIcon, deviceLabel, canMonitor } from '../state';
+import { useApp, isOnline, deviceLabel, canMonitor } from '../state';
+import { DeviceIcon } from '../icons';
 import { type AiAppVerdict, type Command, type DeviceMode, type DeviceStatus, type LockReason, type PcActivity, type Settings, DEFAULT_DISTRACTING_APPS, MODE_LABEL, MODE_HELP } from '../types';
 import { agoLabel, dateKey, timeLabel } from '../util';
 
@@ -76,7 +77,7 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
   return (
     <div class="ai-apps">
       <button class="btn ghost small" onClick={() => setOpen(!open)}>
-        🤖 AI 판단 {list.length}개 (오락 {fun}개) {open ? '숨기기' : '보기'}
+        AI 판단 {list.length}개 (오락 {fun}개) {open ? '숨기기' : '보기'}
       </button>
       {open && (
         <ul class="ai-list">
@@ -87,7 +88,7 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
               <li key={v.type + v.app}>
                 <div class="ai-main">
                   <b>{v.label || v.app}</b> <span class="chip">{CAT_LABEL[v.category] ?? v.category}</span>{' '}
-                  <span class={blocked ? 'bad' : 'good'}>{blocked ? '📵 집중 시간엔 막음' : '✅ 막지 않음'}</span>
+                  <span class={blocked ? 'bad' : 'good'}>{blocked ? '집중 시간엔 막음' : '막지 않음'}</span>
                   {rule && <span class="chip">형이 정함</span>}
                   <div class="muted small">
                     {v.type === 'site' ? '사이트' : v.app} · AI: {v.reason} · {agoLabel(v.at)}
@@ -223,16 +224,16 @@ export function DevicesCard() {
         />
         <div class="row">
           <button class="btn danger" disabled={busy} onClick={() => act(() => db.setManualLock(true, lockMsg.trim()), '모든 기기에 잠금 명령을 보냈어요')}>
-            🔒 모든 기기 잠그기
+            모든 기기 잠그기
           </button>
           <button class="btn primary" disabled={busy} onClick={() => act(() => db.forgiveAll(), '잠금을 모두 풀었어요')}>
-            🔓 잠금 모두 풀기
+            잠금 모두 풀기
           </button>
         </div>
         {pendingAll && <div class="alert small">잠금 명령을 보냈어요. 기기가 받으면(최대 30초) 잠겨요.</div>}
         <p class="muted small">
           「잠금 모두 풀기」는 형이 건 잠금과 자동 잠금(미인증·딴짓)을 모든 기기에서 한 번에 풀어요. 이미 지난 일정의 인증은 면제 처리돼요.
-          잠금은 「🔒 강하게」 기기에만 걸려요.
+          잠금은 「강하게」 기기에만 걸려요.
         </p>
       </div>
       )}
@@ -258,16 +259,18 @@ function DeviceRow({
   const myLock = command.deviceLocks?.[d.id];
   const mode = modeOf(d, command);
   const warnings = deviceWarnings(d, mode);
-  const status = d.locked ? '🔒 잠김' : online ? '🟢 사용 중' : '⚪ 꺼짐/연결 안 됨';
+  const status = d.locked ? '잠김' : online ? '사용 중' : '꺼짐/연결 안 됨';
 
   return (
     <div class={`device ${d.locked ? 'is-locked' : ''} ${online ? '' : 'is-off'}`}>
       <div class="device-head">
         <div class="device-title">
-          <span class="device-icon">{deviceIcon(d)}</span>
+          <span class="device-icon">
+            <DeviceIcon d={d} size={22} />
+          </span>
           <div>
             <div>
-              <b>{label}</b> <span class="device-status">{status}</span>
+              <b>{label}</b> <span class={`chip ${d.locked ? 'bad' : online ? 'ok' : ''}`}>{status}</span>
             </div>
             <div class="muted small">
               마지막 연결 {agoLabel(d.lastSeen)}
@@ -280,11 +283,11 @@ function DeviceRow({
         <div class="row">
           {mode !== 'strong' ? null : myLock?.locked ? (
             <button class="btn small" disabled={busy} onClick={() => act(() => db.setDeviceLock(d.id, false, ''), `${label} 잠금을 풀었어요`)}>
-              🔓 이 기기 풀기
+              이 기기 풀기
             </button>
           ) : (
             <button class="btn danger small" disabled={busy} onClick={() => act(() => db.setDeviceLock(d.id, true, lockMsg.trim()), `${label}에 잠금 명령을 보냈어요`)}>
-              🔒 이 기기만 잠그기
+              이 기기만 잠그기
             </button>
           )}
         </div>
@@ -296,7 +299,7 @@ function DeviceRow({
       </div>
 
       {d.pinOverrideUntil > Date.now() && (
-        <div class="alert warn small">🔑 엄마 PIN으로 {timeLabel(d.pinOverrideUntil)}까지 잠금이 풀려 있어요.</div>
+        <div class="alert warn small">엄마 PIN으로 {timeLabel(d.pinOverrideUntil)}까지 잠금이 풀려 있어요.</div>
       )}
       {myLock?.locked && !d.locked && online && <div class="alert small">잠금 명령을 보냈어요. 곧 잠겨요.</div>}
 
@@ -324,7 +327,7 @@ function DeviceRow({
 
       {warnings.length > 0 && (
         <div class="alert err small">
-          🚨 보호 기능 문제
+          보호 기능 문제
           <ul>
             {warnings.map((w) => (
               <li key={w}>{w}</li>
@@ -347,9 +350,9 @@ function PcActivityView({ a, online, open, setOpen }: { a: PcActivity; online: b
       {online && a.current && (
         <div class="now-app">
           {a.idleSec >= 300 ? (
-            <span class="chip">💤 자리 비움 {Math.round(a.idleSec / 60)}분</span>
+            <span class="chip">자리 비움 {Math.round(a.idleSec / 60)}분</span>
           ) : (
-            <span class="chip ok">⌨️ 사용 중</span>
+            <span class="chip ok">사용 중</span>
           )}{' '}
           지금 맨 앞 창: <b>{a.current.label}</b>
           {a.current.title && <span class="muted"> — {a.current.title}</span>}
@@ -381,7 +384,8 @@ function PcActivityView({ a, online, open, setOpen }: { a: PcActivity; online: b
             <ul class="events">
               {recent.map((r, i) => (
                 <li key={i} class={r.blocked ? 'blocked' : ''}>
-                  <span class="ev-time">{timeLabel(r.at)}</span> {r.blocked ? '⛔ ' : ''}
+                  <span class="ev-time">{timeLabel(r.at)}</span>
+                  {r.blocked && <span class="ev-tag bad">막음</span>}
                   <b>{r.label}</b> {r.title && <span class="muted">{r.title}</span>}
                 </li>
               ))}

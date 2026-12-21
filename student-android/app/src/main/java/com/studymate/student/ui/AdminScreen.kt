@@ -63,7 +63,7 @@ fun AdminScreen(nav: Nav) {
     ) {
         Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("⚙️ 관리자 메뉴", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("관리자 메뉴", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 TextButton({ nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
             Section(title = "연결") {
@@ -79,7 +79,7 @@ fun AdminScreen(nav: Nav) {
                 if (routed.isNotBlank()) Text("기능별 AI: $routed", fontSize = 14.sp, color = C.Muted)
                 Text("관리 강도: ${Modes.label(st.mode)}", fontSize = 15.sp)
                 val skew = Clock.skewSec()
-                if (kotlin.math.abs(skew) > 120) Text("⚠️ 기기 시계가 ${skew / 60}분 틀려요. 앱은 서버 시간으로 동작해요.", fontSize = 14.sp, color = C.Warn)
+                if (kotlin.math.abs(skew) > 120) Text("기기 시계가 ${skew / 60}분 틀려요. 앱은 서버 시간으로 동작해요.", fontSize = 14.sp, color = C.Warn)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton("지금 동기화", {
                         Sync.kick(ctx, force = true)

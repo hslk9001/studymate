@@ -4,12 +4,30 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141a25" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0e0e11" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="스터디메이트" />
+    <script>
+      // 화면 모양 (src/look.ts 와 같은 규칙): 애플 기기면 리퀴드 글래스. ?look=glass | flat | auto
+      (function () {
+        try {
+          var k = 'studymate.look', q = new URLSearchParams(location.search).get('look');
+          if (q === 'glass' || q === 'flat') localStorage.setItem(k, q);
+          else if (q === 'auto') localStorage.removeItem(k);
+          var v = localStorage.getItem(k);
+          if (v === 'glass' || (v !== 'flat' && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent))) {
+            document.documentElement.classList.add('glass');
+            // 위 상태 막대 색도 유리 화면 바탕(회색)에 맞춘다
+            var m = document.querySelectorAll('meta[name="theme-color"]');
+            if (m[0]) m[0].setAttribute('content', '#f2f2f7');
+            if (m[1]) m[1].setAttribute('content', '#050507');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="../icon-192.png" />
     <link rel="apple-touch-icon" href="../apple-touch-icon.png" />

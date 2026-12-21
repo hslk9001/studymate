@@ -462,9 +462,9 @@ export const SUBJECTS = ['국어', '수학', '영어', '과학', '사회', '한�
 /** 기기 관리 강도. strong: 잠금 포함 / weak: 경고·보고만 (잠금 없음) / tutor: 일정·사진·퀴즈·Q&A만 */
 export type DeviceMode = 'strong' | 'weak' | 'tutor';
 export const MODE_LABEL: Record<DeviceMode, string> = {
-  strong: '🔒 강하게 (잠금 포함)',
-  weak: '⚠️ 약하게 (경고·보고만)',
-  tutor: '📚 과외용 (일정·사진·Q&A만)',
+  strong: '강하게 (잠금 포함)',
+  weak: '약하게 (경고·보고만)',
+  tutor: '과외용 (일정·사진·Q&A만)',
 };
 export const MODE_HELP: Record<DeviceMode, string> = {
   strong: '오락 앱을 막고, 인증을 안 하거나 경고를 무시하면 기기를 잠가요.',
@@ -497,12 +497,12 @@ export const DEFAULT_OPENAI_MODEL = 'gpt-5.6-luna';
 /** AI를 쓰는 기능. 기능마다 다른 회사·모델을 고를 수 있다 (안드로이드 Model.kt 의 AiFeatures, PC model.go 와 같은 키) */
 export type AiFeature = 'photo' | 'schedule' | 'quiz' | 'qna' | 'apps' | 'report';
 export const AI_FEATURES: { id: AiFeature; label: string; help: string }[] = [
-  { id: 'photo', label: '📸 인증 사진 판정', help: '공부 인증 사진이 진짜인지 봐요. 정확해야 해서 좋은 모델이 좋아요.' },
-  { id: 'schedule', label: '📝 일과표 사진 읽기', help: '손글씨 일과표를 일정으로 바꿔요.' },
-  { id: 'quiz', label: '🧠 복습 퀴즈 (만들기·채점)', help: '공부한 내용으로 문제를 내고 서술형 답을 채점해요.' },
-  { id: 'qna', label: '❓ 질문 답변', help: '학생 질문에 풀이·설명을 써요.' },
-  { id: 'apps', label: '🎮 앱·사이트 판단', help: '목록에 없는 앱·사이트가 오락인지 판단해요. 쉬운 일이라 가장 싼 모델로 충분해요.' },
-  { id: 'report', label: '📈 주간 리포트 총평', help: '일주일 기록을 보고 잘한 점·아쉬운 점·다음 주 제안을 써요. 형이 누를 때만 써요.' },
+  { id: 'photo', label: '인증 사진 판정', help: '공부 인증 사진이 진짜인지 봐요. 정확해야 해서 좋은 모델이 좋아요.' },
+  { id: 'schedule', label: '일과표 사진 읽기', help: '손글씨 일과표를 일정으로 바꿔요.' },
+  { id: 'quiz', label: '복습 퀴즈 (만들기·채점)', help: '공부한 내용으로 문제를 내고 서술형 답을 채점해요.' },
+  { id: 'qna', label: '질문 답변', help: '학생 질문에 풀이·설명을 써요.' },
+  { id: 'apps', label: '앱·사이트 판단', help: '목록에 없는 앱·사이트가 오락인지 판단해요. 쉬운 일이라 가장 싼 모델로 충분해요.' },
+  { id: 'report', label: '주간 리포트 총평', help: '일주일 기록을 보고 잘한 점·아쉬운 점·다음 주 제안을 써요. 형이 누를 때만 써요.' },
 ];
 /** 기능별 AI. model 이 비면 그 회사의 기본 모델 */
 export interface AiRoute {

@@ -61,14 +61,14 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
     ) {
         Column(Modifier.widthIn(max = 860.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📝 일과표 사진 올리기", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("일과표 사진 올리기", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 if (!busy) TextButton({ goBack() }) { Text("닫기", fontSize = 17.sp) }
             }
             val p = parsed
             val d = done
             when {
                 d != null -> Section(container = C.OkSoft) {
-                    Text(if (d) "✅ 일과표를 넣었어요!" else "📨 ${Store.current.settings.managerName}한테 보냈어요", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (d) "일과표를 넣었어요!" else "${Store.current.settings.managerName}한테 보냈어요", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         if (d) "이제 이 일과표대로 알림이 와요." + if (Plans.canEdit()) " 「내 일정」에서 언제든 고칠 수 있어요." else " ${Store.current.settings.managerName}이(가) 고칠 수도 있어요."
                         else "그날 일과표가 이미 있어서, ${Store.current.settings.managerName}이(가) 확인하고 바꿔 줄 거예요.",
@@ -85,9 +85,9 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
                                 Checkbox(keep.getOrElse(i) { true }, { v -> if (i < keep.size) keep[i] = v })
                                 Text("${it.start}~${it.end}", fontSize = 15.sp, color = C.Muted, modifier = Modifier.width(110.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("${kindEmoji(it.kind)} ${it.title}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(it.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                     val tags = listOf(it.subject, it.detail).filter { s -> s.isNotBlank() && s != "기타" } +
-                                        if (it.requirePhoto) listOf("📸 인증") else emptyList()
+                                        if (it.requirePhoto) listOf("인증") else emptyList()
                                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), fontSize = 13.sp, color = C.Muted)
                                 }
                             }

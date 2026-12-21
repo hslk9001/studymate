@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import type { AiVerdict, Submission, SubmissionStatus } from './types';
 import { addDays, dateKey, dateLabel, jpegSrc } from './util';
+import { Icon } from './icons';
 
 export function Modal({ onClose, children, wide }: { onClose: () => void; children: ComponentChildren; wide?: boolean }) {
   useEffect(() => {
@@ -90,14 +91,14 @@ export function DateNav({ date, onChange }: { date: string; onChange: (d: string
   return (
     <div class="datenav">
       <button class="btn ghost" onClick={() => onChange(addDays(date, -1))}>
-        ◀
+        <Icon name="chevL" size={18} />
       </button>
       <label class="datelabel">
         {dateLabel(date)}
         <input type="date" value={date} onChange={(e) => onChange((e.target as HTMLInputElement).value || dateKey())} />
       </label>
       <button class="btn ghost" onClick={() => onChange(addDays(date, 1))}>
-        ▶
+        <Icon name="chevR" size={18} />
       </button>
       {date !== dateKey() && (
         <button class="btn ghost small" onClick={() => onChange(dateKey())}>
@@ -121,7 +122,9 @@ export function AiDetails({ sub }: { sub: Submission }) {
   if (!ai) return null;
   return (
     <div class="ai-box">
-      <div class="ai-summary">🤖 {ai.summary}</div>
+      <div class="ai-summary">
+        <span class="ai-tag">AI</span> {ai.summary}
+      </div>
       {ai.reasons.length > 0 && (
         <ul class="ai-reasons">
           {ai.reasons.map((r, i) => (
@@ -129,10 +132,10 @@ export function AiDetails({ sub }: { sub: Submission }) {
           ))}
         </ul>
       )}
-      {ai.managerNote && <div class="ai-note">👀 확인 포인트: {ai.managerNote}</div>}
+      {ai.managerNote && <div class="ai-note">확인 포인트: {ai.managerNote}</div>}
       {ai.studentFeedback && <div class="muted small">동생에게 보낸 말: {ai.studentFeedback}</div>}
       {sub.data.duplicate && (
-        <div class="alert warn small">⚠️ 예전에 낸 사진과 거의 같아요 (재사용 의심)</div>
+        <div class="alert warn small">예전에 낸 사진과 거의 같아요 (재사용 의심)</div>
       )}
     </div>
   );

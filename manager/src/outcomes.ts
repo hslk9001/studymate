@@ -69,7 +69,7 @@ export interface StreakMsg {
 /** 학생에게 보여 줄 한 줄 (보여 줄 게 없으면 null) */
 export function streakMessage(past: number, today: TodayStatus): StreakMsg | null {
   if (today === 'complete') return { count: past + 1, text: `🔥 ${past + 1}일 연속 다 했어요!`, tone: 'fire' };
-  if (today === 'broken') return past > 0 ? { count: 0, text: `😢 ${past}일 이어 온 기록이 끊겼어요. 내일 다시 시작해요`, tone: 'sad' } : null;
+  if (today === 'broken') return past > 0 ? { count: 0, text: `${past}일 이어 온 기록이 끊겼어요. 내일 다시 시작해요`, tone: 'sad' } : null;
   if (past > 0) return { count: past, text: `🔥 ${past}일 연속 중 · 오늘도 다 하면 ${past + 1}일!`, tone: 'fire' };
   return today === 'progress' ? { count: 0, text: '오늘 할 일을 다 하면 🔥 1일째!', tone: 'info' } : null;
 }
@@ -92,7 +92,7 @@ export function rewardProgress(goal: RewardGoal | undefined, past: number, today
 }
 
 export function rewardLabel(p: RewardProgress): string {
-  return p.reached ? `🎉 ${p.need}일 연속 달성! 「${p.text}」` : `🎁 ${p.need}일 연속 다 하면 「${p.text}」`;
+  return p.reached ? `🎉 ${p.need}일 연속 달성! 「${p.text}」` : `${p.need}일 연속 다 하면 「${p.text}」`;
 }
 
 export const STREAK_DAYS = 30;

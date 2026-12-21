@@ -39,9 +39,9 @@ fun WarnDialog(st: LocalState, now: Long, nav: Nav) {
     val left = if (warns < 0) -1 else s.distractionLockThreshold - count
 
     val title = when {
-        locks -> "🔒 ${count}번째라 잠겨요"
-        warns < 0 || count <= 0 -> "⚠️ 지금은 집중 시간이에요"
-        else -> "⚠️ 경고 $count/$warns"
+        locks -> "${count}번째라 잠겨요"
+        warns < 0 || count <= 0 -> "지금은 집중 시간이에요"
+        else -> "경고 $count/$warns"
     }
     AlertDialog(
         onDismissRequest = { nav.blocked = "" },
@@ -57,7 +57,7 @@ fun WarnDialog(st: LocalState, now: Long, nav: Nav) {
                 Text("$label 은(는) 쉬는 시간에 써요.", fontSize = 17.sp)
                 if (ai != null) {
                     Spacer(Modifier.height(4.dp))
-                    Text("🤖 AI가 오락 앱으로 판단했어요: ${ai.reason}", fontSize = 14.sp, color = C.Muted)
+                    Text("AI가 오락 앱으로 판단했어요: ${ai.reason}", fontSize = 14.sp, color = C.Muted)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(

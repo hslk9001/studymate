@@ -117,7 +117,7 @@ func setupFallback() int {
 		msgBox("설치 실패: "+err.Error(), mbIconError)
 		return 1
 	}
-	text := "설치했어요! 형 매니저 앱에 💻 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
+	text := "설치했어요! 형 매니저 앱에 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
 		"\n\nWebView2 를 설치하면 잠금 화면에서 엄마 PIN 도 쓸 수 있어요: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 	if msg != "" {
 		text += "\n\n" + msg
@@ -210,7 +210,7 @@ func doInstall(code, name string) (string, error) {
 		return "", fmt.Errorf("폴더를 만들지 못했어요: %v", err)
 	}
 	if err := lockDownDir(dir); err != nil {
-		warn = append(warn, "⚠️ 설정 폴더 권한을 못 바꿨어요: "+err.Error())
+		warn = append(warn, "설정 폴더 권한을 못 바꿨어요: "+err.Error())
 	}
 	_ = stopService(15 * time.Second)
 	killProcesses(func(exe string) bool { return strings.EqualFold(exe, exeName) }, windows.GetCurrentProcessId())
@@ -232,13 +232,13 @@ func doInstall(code, name string) (string, error) {
 		return "", fmt.Errorf("서비스를 등록하지 못했어요: %v", err)
 	}
 	if err := writeUninstallEntry(exe); err != nil {
-		warn = append(warn, "⚠️ 「설정 → 앱」 목록에 못 넣었어요: "+err.Error())
+		warn = append(warn, "「설정 → 앱」 목록에 못 넣었어요: "+err.Error())
 	}
 	if err := startService(20 * time.Second); err != nil {
 		return "", fmt.Errorf("서비스를 켜지 못했어요: %v", err)
 	}
 	if settings.PinHash == "" {
-		warn = append(warn, "💡 엄마 PIN이 아직 없어요. 형 매니저 앱 설정에서 정해 두면 잠겼을 때 엄마가 PC에서 바로 풀 수 있어요.")
+		warn = append(warn, "엄마 PIN이 아직 없어요. 형 매니저 앱 설정에서 정해 두면 잠겼을 때 엄마가 PC에서 바로 풀 수 있어요.")
 	}
 	return strings.Join(warn, "\n"), nil
 }

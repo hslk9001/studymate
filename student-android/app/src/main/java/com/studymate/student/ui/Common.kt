@@ -35,42 +35,69 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import com.studymate.core.Subjects
+import com.studymate.core.ScheduleItem
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.student.Clock
 import kotlinx.coroutines.delay
 
-/** 색: 학생 웹앱(student.css)과 같은 초록 계열. 매니저 웹앱의 글자·선 색과도 맞춘다 */
+/**
+ * 색: 매니저·학생 웹과 같은 디자인. 흰 바탕 + 거의 검은 글자·알약 버튼 + 차분한 보라 한 가지 강조색.
+ * 과목은 웹의 .sub-* 와 같은 색 막대로 구분한다.
+ */
 object C {
-    val Primary = Color(0xFF059669)
-    val PrimaryDeep = Color(0xFF047857)
-    val PrimarySoft = Color(0xFFE6F7F0)
-    val Sky = Color(0xFF0284C7)
-    val SkySoft = Color(0xFFE0F2FE)
-    val Violet = Color(0xFF7C3AED)
-    val VioletSoft = Color(0xFFF1EDFF)
-    val Ok = Color(0xFF15803D)
-    val OkSoft = Color(0xFFE7F6EC)
-    val Warn = Color(0xFFB45309)
-    val WarnSoft = Color(0xFFFFF5E1)
-    val Bad = Color(0xFFDC2626)
-    val BadSoft = Color(0xFFFDECEB)
-    val Fire = Color(0xFFC2410C)
-    val FireSoft = Color(0xFFFFF1E6)
-    val Text = Color(0xFF0F172A)
-    val Text2 = Color(0xFF334155)
-    val Muted = Color(0xFF64748B)
-    val Line = Color(0xFFE5E8EF)
-    val Bg = Color(0xFFF3F5F9)
-    val Surface2 = Color(0xFFF6F7FB)
-    val Surface3 = Color(0xFFEEF1F6)
-    val LockBg = Color(0xFF151A2D)
-    val LockCard = Color(0xFF222A45)
-    val LockLine = Color(0xFF2F3A5E)
-    /** 진행 막대·강조에 쓰는 초록→하늘 그라데이션 (웹의 .progress 와 같음) */
-    val Brand: Brush get() = Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF0EA5E9)))
+    val Primary = Color(0xFF6863B8)
+    val PrimaryDeep = Color(0xFF57529F)
+    val PrimarySoft = Color(0xFFEEEEFB)
+    /** 검은 알약 버튼·선택된 칸 */
+    val Ink = Color(0xFF18181B)
+    /** 어두운 공지 카드 (오늘 메모) */
+    val Notice = Color(0xFF323236)
+    val OnNotice = Color(0xFFF4F4F6)
+    val Sky = Color(0xFF4F7FD0)
+    val SkySoft = Color(0xFFEDF2FB)
+    val Violet = Primary
+    val VioletSoft = PrimarySoft
+    val Ok = Color(0xFF2F8F57)
+    val OkSoft = Color(0xFFEAF6EF)
+    val Warn = Color(0xFFC0701E)
+    val WarnSoft = Color(0xFFFDF3E6)
+    val Bad = Color(0xFFE5484D)
+    val BadInk = Color(0xFFB42318)
+    val BadSoft = Color(0xFFFDEEEE)
+    /** 연속 기록 (예전 주황) → 이제는 차분한 회색 바탕 + 검은 글자 */
+    val Fire = Color(0xFF111114)
+    val FireSoft = Color(0xFFF6F6F9)
+    val Text = Color(0xFF111114)
+    val Text2 = Color(0xFF3A3A42)
+    val Muted = Color(0xFF8B8B95)
+    val Line = Color(0xFFEBEBF0)
+    val LineStrong = Color(0xFFD9D9E0)
+    val Bg = Color.White
+    val Surface2 = Color(0xFFF6F6F9)
+    val Surface3 = Color(0xFFECECF1)
+    val LockBg = Color(0xFF111114)
+    val LockCard = Color(0xFF1F1F24)
+    val LockLine = Color(0xFF2E2E36)
+    val LockMuted = Color(0xFFA1A1AA)
+    val LockOk = Color(0xFF8FD3A8)
+    /** 과목 색 막대 (웹 --sub-*) */
+    val SubKor = Color(0xFFF0C24B)
+    val SubMath = Color(0xFF6CC795)
+    val SubEng = Color(0xFF7BA7E8)
+    val SubSci = Color(0xFF9B8AE6)
+    val SubHis = Color(0xFFF0A06B)
+    val SubEtc = Color(0xFF8B8B95)
+    /** 진행 막대 (그라데이션 없이 보라 한 색) */
+    val Brand: Brush get() = SolidColor(Primary)
 }
 
 private val Type = Typography().let { t ->
@@ -92,8 +119,8 @@ fun StudyTheme(content: @Composable () -> Unit) {
             onPrimaryContainer = C.PrimaryDeep,
             secondary = C.Sky,
             // FilterChip 의 선택 색 (하루·일주일 같은 고르기 칩)
-            secondaryContainer = C.PrimarySoft,
-            onSecondaryContainer = C.PrimaryDeep,
+            secondaryContainer = C.Ink,
+            onSecondaryContainer = Color.White,
             background = C.Bg,
             onBackground = C.Text,
             surface = Color.White,
@@ -104,7 +131,7 @@ fun StudyTheme(content: @Composable () -> Unit) {
             surfaceContainerHigh = Color.White,
             surfaceContainerHighest = C.Surface3,
             // 입력칸 테두리는 조금 진하게 (흰 바탕에서도 칸이 보이게), 구분선은 옅게
-            outline = Color(0xFFCBD2DC),
+            outline = C.LineStrong,
             outlineVariant = C.Line,
             error = C.Bad,
         ),
@@ -121,7 +148,10 @@ fun rememberNow(periodMs: Long = 1000): State<Long> = produceState(Clock.now()) 
     }
 }
 
-/** 카드: 그림자 대신 옅은 테두리 (웹 카드와 같은 모양). brush 를 주면 배경을 그라데이션으로 */
+/**
+ * 카드: 그림자 없이 1dp 옅은 테두리 (웹 .card).
+ * topBar 를 주면 위쪽에 4dp 색 줄 (웹의 「Today」 카드·확인할 것 카드처럼).
+ */
 @Composable
 fun Section(
     modifier: Modifier = Modifier,
@@ -129,20 +159,24 @@ fun Section(
     container: Color = Color.White,
     border: Color = C.Line,
     brush: Brush? = null,
+    topBar: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = C.Text),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, border),
     ) {
         Column(
-            (if (brush != null) Modifier.background(brush) else Modifier).fillMaxWidth().padding(20.dp),
+            (if (brush != null) Modifier.background(brush) else Modifier)
+                .then(if (topBar != null) Modifier.drawBehind { drawRect(topBar, size = Size(size.width, 4.dp.toPx())) } else Modifier)
+                .fillMaxWidth()
+                .padding(start = 22.dp, end = 22.dp, top = if (topBar != null) 24.dp else 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+            if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
             content()
         }
     }
@@ -160,76 +194,113 @@ fun Pill(text: String, fg: Color, bg: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** 일정 상태 → 라벨/색 (types.ts 의 ItemState 와 같은 값) */
-fun stateLabel(state: String): Triple<String, Color, Color> = when (state) {
-    "upcoming" -> Triple("예정", C.Muted, C.Surface3)
-    "active" -> Triple("● 진행 중", Color.White, C.Primary)
-    "awaiting" -> Triple("인증 필요", C.Warn, C.WarnSoft)
-    "quiz" -> Triple("퀴즈 남음", C.Warn, C.WarnSoft)
-    "done" -> Triple("✓ 완료", C.Ok, C.OkSoft)
-    "missed" -> Triple("놓침", C.Bad, C.BadSoft)
-    "rejected" -> Triple("반려됨", C.Bad, C.BadSoft)
-    "escalated" -> Triple("형 확인 중", C.Warn, C.WarnSoft)
-    "exempt" -> Triple("면제", C.Muted, C.Surface3)
-    "free" -> Triple("끝", C.Muted, C.Surface3)
-    else -> Triple(state.ifBlank { "-" }, C.Muted, C.Surface3)
+/** 회색 알약 + 앞에 작은 색 점 (웹 .chip.ok/.warn/.bad) */
+@Composable
+fun DotPill(text: String, dot: Color?, modifier: Modifier = Modifier, fg: Color = C.Text2) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(C.Surface2)
+            .border(1.dp, C.Line, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot != null) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(dot))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
 }
 
+/** 일정 상태 → 라벨 + 점 색 (types.ts 의 ItemState 와 같은 값). null 이면 점 없음 */
+fun stateLabel(state: String): Pair<String, Color?> = when (state) {
+    "upcoming" -> "예정" to null
+    "active" -> "진행 중" to C.Primary
+    "awaiting" -> "인증 필요" to C.Warn
+    "quiz" -> "퀴즈 남음" to C.Warn
+    "done" -> "완료" to C.Ok
+    "missed" -> "놓침" to C.Bad
+    "rejected" -> "반려됨" to C.Bad
+    "escalated" -> "형 확인 중" to C.Warn
+    "exempt" -> "면제" to null
+    "free" -> "끝" to null
+    else -> state.ifBlank { "-" } to null
+}
+
+/** 진행 중은 보라로 채운 알약, 나머지는 회색 알약 + 점 */
 @Composable
 fun StatePill(state: String) {
-    val (t, fg, bg) = stateLabel(state)
-    Pill(t, fg, bg)
+    val (t, dot) = stateLabel(state)
+    if (state == "active") Pill(t, Color.White, C.Primary) else DotPill(t, dot, fg = if (dot == null) C.Muted else C.Text2)
 }
 
-fun kindEmoji(kind: String) = when (kind) {
-    "study" -> "📘"
-    "rest" -> "☕"
-    "meal" -> "🍚"
-    "sleep" -> "😴"
-    "sick" -> "🤒"
-    "quiz" -> "🧠"
-    else -> "📌"
-}
-
-/** 일정 종류마다 아이콘 뒤 동그라미 색 */
-fun kindTint(kind: String): Color = when (kind) {
-    "study" -> C.PrimarySoft
-    "quiz" -> C.VioletSoft
-    "rest" -> C.SkySoft
-    "meal" -> C.WarnSoft
-    "sleep" -> Color(0xFFEEF0FF)
-    "sick" -> C.BadSoft
-    else -> C.Surface3
-}
-
+/** 일정 옆 작은 글자 표시 (「인증」「퀴즈」「사진」, 웹 .mini-tag) */
 @Composable
-fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = C.Primary) {
+fun MiniTag(text: String, fg: Color = C.Text2, bg: Color = C.Surface2) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+    ) { Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+}
+
+/** 과목 색 (웹 subClass): 공부·퀴즈는 과목마다, 쉬는 일정은 옅은 회색 */
+fun subjectColor(item: ScheduleItem): Color =
+    if (item.kind != "study" && item.kind != "quiz") C.LineStrong
+    else when (Subjects.group(item)) {
+        Subjects.Group.MATH -> C.SubMath
+        Subjects.Group.KOREAN -> C.SubKor
+        Subjects.Group.ENGLISH -> C.SubEng
+        Subjects.Group.INQUIRY -> C.SubSci
+        Subjects.Group.HISTORY -> C.SubHis
+        Subjects.Group.OTHER -> C.SubEtc
+    }
+
+/** 일정 줄 왼쪽의 가는 과목 색 막대 */
+@Composable
+fun SubjectBar(item: ScheduleItem, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .width(3.dp)
+            .fillMaxHeight()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(subjectColor(item)),
+    )
+}
+
+/** 큰 알약 버튼: 기본은 검정, 지금 할 일(사진 찍기 등)은 color = C.Primary */
+@Composable
+fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = C.Ink, content: Color = Color.White) {
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(56.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, disabledContainerColor = C.Surface3, disabledContentColor = C.Muted),
-        contentPadding = PaddingValues(horizontal = 24.dp),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = content, disabledContainerColor = C.Surface3, disabledContentColor = C.Muted),
+        contentPadding = PaddingValues(horizontal = 26.dp),
     ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
 
+/** 테두리만 있는 알약 버튼 */
 @Composable
 fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (enabled) Color(0xFFD5DAE3) else C.Line),
+        modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, if (enabled) C.LineStrong else C.Line),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = C.Text, disabledContentColor = C.Muted),
         contentPadding = PaddingValues(horizontal = 20.dp),
-    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
 }
 
-/** 둥근 진행 막대 (0~1). 기본은 초록→하늘 그라데이션 */
+/** 가는 진행 막대 (0~1), 보라 한 색 */
 @Composable
-fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 10.dp, fill: Brush = C.Brand, track: Color = C.Surface3) {
+fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, fill: Brush = C.Brand, track: Color = C.Surface3) {
     val f = fraction.coerceIn(0f, 1f)
     Box(
         modifier
@@ -250,34 +321,35 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 10.
     }
 }
 
-/** 첫 화면의 큰 바로가기 칸 */
+/** 첫 화면의 큰 바로가기 칸 (선 아이콘 + 이름) */
 @Composable
 fun Tile(
-    emoji: String,
+    icon: ImageVector,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     sub: String = "",
     badge: String = "",
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(16.dp)
     val hot = badge.isNotBlank()
     Column(
         modifier
             .clip(shape)
-            .background(if (hot) C.OkSoft else Color.White)
-            .border(1.dp, if (hot) C.Ok.copy(alpha = 0.35f) else C.Line, shape)
+            .background(Color.White)
+            .border(1.dp, if (hot) C.Primary.copy(alpha = 0.45f) else C.Line, shape)
+            .drawBehind { if (hot) drawRect(C.Primary, size = Size(size.width, 4.dp.toPx())) }
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(emoji, fontSize = 28.sp)
+            LineIcon(icon, tint = C.Text, size = 26)
             Spacer(Modifier.weight(1f))
-            if (hot) Pill(badge, Color.White, C.Ok)
+            if (hot) Pill(badge, Color.White, C.Primary)
         }
-        Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.Text, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = C.Text, maxLines = 1)
         if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, color = C.Muted, maxLines = 1)
     }
 }
@@ -306,10 +378,10 @@ fun Alert(text: String, modifier: Modifier = Modifier, fg: Color = C.Warn, bg: C
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) { Text(text, color = fg, fontSize = 15.sp) }
+    ) { Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable

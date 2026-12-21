@@ -385,7 +385,7 @@ object Sync {
                 else -> "⚠️ 경고 $count/$warns"
             }
             val ai = when (why) {
-                Policy.Why.AI -> Store.current.aiApps[pkg]?.let { " · 🤖 AI 판단: ${it.reason}" } ?: " · 🤖 AI 판단"
+                Policy.Why.AI -> Store.current.aiApps[pkg]?.let { " · AI 판단: ${it.reason}" } ?: " · AI 판단"
                 Policy.Why.GAME -> " · 게임"
                 Policy.Why.LIST -> ""
             }

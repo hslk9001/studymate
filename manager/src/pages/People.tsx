@@ -49,7 +49,7 @@ export function People() {
 
   return (
     <div class="page">
-      <h2 class="page-title">👥 사람 관리</h2>
+      <h2 class="page-title">사람 관리</h2>
 
       <section class="card">
         <div class="card-head">
@@ -94,7 +94,7 @@ export function People() {
       </section>
 
       <section class="card">
-        <h3>🔐 구글 계정</h3>
+        <h3>구글 계정</h3>
         {user ? (
           <>
             <p class="small">
@@ -141,7 +141,7 @@ export function People() {
       </section>
 
       <section class="card">
-        <h3>🖥️ 다른 매니저 기기 연결</h3>
+        <h3>다른 매니저 기기 연결</h3>
         <p class="muted small">엄마 아이폰 같은 다른 기기에서 이 사람 목록을 같이 관리하려면, 그 기기에서 매니저 웹앱을 열고 「매니저 코드로 접속」에 이 코드를 넣어요.</p>
         <button class="btn ghost small" onClick={() => setShowHub(!showHub)}>
           {showHub ? '숨기기' : '매니저 코드 보기'}
@@ -157,7 +157,7 @@ export function People() {
             <button class="btn small" onClick={() => navigator.clipboard.writeText(code).then(() => toast('복사했어요'))}>
               매니저 코드 복사
             </button>
-            <p class="alert warn small">⚠️ 이 코드는 모든 학생을 관리할 수 있는 열쇠예요. 학생 기기나 남에게 주지 마세요.</p>
+            <p class="alert warn small">이 코드는 모든 학생을 관리할 수 있는 열쇠예요. 학생 기기나 남에게 주지 마세요.</p>
           </div>
         )}
       </section>
@@ -216,7 +216,7 @@ function PersonRow({
     <li class={`person-row ${current ? 'on' : ''}`}>
       <div class="person-head">
         <div>
-          <span class="person-icon">{p.kind === 'tutee' ? '🎓' : '🏠'}</span> <b>{p.name}</b>{' '}
+          <span class={`person-icon ${p.kind}`}>{p.name.slice(0, 1)}</span> <b>{p.name}</b>{' '}
           <span class="chip">{PERSON_KIND_LABEL[p.kind]}</span> <span class="muted small">{MODE_LABEL[p.defaultMode]}</span>
           <div class="muted small">
             기기 {devCount ?? '…'}대{p.email ? ` · 구글 초대: ${p.email}` : ''}
@@ -280,7 +280,7 @@ function PersonRow({
             저장
           </button>
 
-          <h4>📧 구글 메일로 초대</h4>
+          <h4>구글 메일로 초대</h4>
           <p class="muted small">
             학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. (형이 구글로 로그인해 있어야 해요)
           </p>

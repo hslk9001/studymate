@@ -84,7 +84,7 @@ window.smReady = async () => {
   const kind = new URLSearchParams(location.search).get('kind') || 'start';
   if (mode === 'notice') s.notice = s.notice || (kind === 'warn'
     ? {id: 1, kind, title: '경고 1/2 — 지금은 「영어 단어 50개」 시간 (~' + s.items[2].end + ')', text: '인벤은(는) 쉬는 시간에 해요. 앞으로 2번 더 하면 PC가 잠기고 형한테 알림이 가요.'}
-    : {id: 1, kind, title: '📚 영어 단어 50개 시작', text: '지금부터 ' + s.items[2].end + '까지 영어 단어 50개. 다 하면 태블릿으로 인증해요.'});
+    : {id: 1, kind, title: '영어 단어 50개 시작', text: '지금부터 ' + s.items[2].end + '까지 영어 단어 50개. 다 하면 태블릿으로 인증해요.'});
   window.sm.show(mode); window.sm.render(s);
   if (mode === 'setup') window.sm.setupInfo({computerName: 'DESKTOP-7Q2K', installed: new URLSearchParams(location.search).has('installed'), paired: true, deviceName: '동생 노트북'});
 };

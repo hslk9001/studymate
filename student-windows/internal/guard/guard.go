@@ -679,9 +679,9 @@ func (g *Guard) noticesLocked(out policy.Output) {
 		// 지난 지 2분이 넘은 안내는 띄우지 않는다 (PC를 늦게 켰을 때 한꺼번에 뜨지 않게)
 		switch {
 		case nowMin >= st && nowMin < st+2:
-			show(date+"_"+it.ID+"_s", "start", "▶ "+it.Title+" 시작", fmt.Sprintf("%s까지예요.%s", it.End, studyHint(it, g.st.Settings, g.Mode())))
+			show(date+"_"+it.ID+"_s", "start", it.Title+" 시작", fmt.Sprintf("%s까지예요.%s", it.End, studyHint(it, g.st.Settings, g.Mode())))
 		case g.st.Settings.RemindBeforeEndMin > 0 && soon > st && nowMin >= soon && nowMin < soon+2:
-			show(date+"_"+it.ID+"_r", "soon", "⏳ "+it.Title+" 곧 끝나요", fmt.Sprintf("%d분 남았어요.", en-nowMin))
+			show(date+"_"+it.ID+"_r", "soon", it.Title+" 곧 끝나요", fmt.Sprintf("%d분 남았어요.", en-nowMin))
 		case nowMin >= en && nowMin < en+2:
 			text := "수고했어요!"
 			if it.NeedsProof() {
@@ -690,7 +690,7 @@ func (g *Guard) noticesLocked(out policy.Output) {
 					text += " 안 하면 잠겨요."
 				}
 			}
-			show(date+"_"+it.ID+"_e", "end", "⏰ "+it.Title+" 끝", text)
+			show(date+"_"+it.ID+"_e", "end", it.Title+" 끝", text)
 		}
 	}
 }

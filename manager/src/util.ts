@@ -14,6 +14,14 @@ export function addDays(key: string, days: number): string {
 }
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+const DOW_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+/** 큰 날짜 머리말용: 「2026.12.21」 + 「MON」 */
+export function bigDate(key: string): { ymd: string; dow: string } {
+  const [y, m, d] = key.split('-').map(Number);
+  return { ymd: `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}`, dow: DOW_EN[new Date(y, m - 1, d).getDay()] };
+}
+
 export function dateLabel(key: string): string {
   const [y, m, d] = key.split('-').map(Number);
   const dt = new Date(y, m - 1, d);

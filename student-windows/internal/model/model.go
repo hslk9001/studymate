@@ -171,11 +171,11 @@ func NormMode(m string) string {
 func ModeLabel(m string) string {
 	switch m {
 	case ModeWeak:
-		return "⚠️ 약하게 (경고·보고만)"
+		return "약하게 (경고·보고만)"
 	case ModeTutor:
-		return "📚 과외용 (일정 안내만)"
+		return "과외용 (일정 안내만)"
 	}
-	return "🔒 강하게 (잠금 포함)"
+	return "강하게 (잠금 포함)"
 }
 
 const DefaultGeminiModel = "gemini-3.8-flash"

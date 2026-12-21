@@ -88,12 +88,12 @@ fun QnaScreen(st: LocalState, nav: Nav) {
     ) {
         Column(Modifier.widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("❓ 질문하기", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("질문하기", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 if (!busy) TextButton({ raw?.delete(); nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
 
             if (!writing) {
-                BigButton("✏️ 새 질문 쓰기", { writing = true; sent = false })
+                BigButton("새 질문 쓰기", { writing = true; sent = false })
                 if (sent) Alert("보냈어요! ${s.managerName}이(가) 답하면 알림이 와요." + if (s.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st, AiFeatures.QNA)) " AI가 먼저 답해 줄 수도 있어요." else "", fg = C.Ok, bg = C.OkSoft)
             } else {
                 Section(title = "새 질문") {
@@ -138,7 +138,7 @@ fun QnaScreen(st: LocalState, nav: Nav) {
                                 SoftButton("사진 빼기", { raw?.delete(); raw = null; preview = null }, enabled = !busy)
                             }
                         }
-                        else -> SoftButton("📷 문제 사진 찍기 (선택)", { camera = true }, enabled = !busy)
+                        else -> SoftButton("문제 사진 찍기 (선택)", { camera = true }, enabled = !busy)
                     }
                     if (busy) Busy("보내는 중…")
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -192,7 +192,7 @@ private fun QuestionCard(q: Question, st: LocalState) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(label, fg, bg)
             if (q.subject.isNotBlank()) Pill(q.subject, C.Text2, C.Surface3)
-            if (q.hasPhoto) Text("📷", fontSize = 15.sp)
+            if (q.hasPhoto) MiniTag("사진")
             Text(whenText(q.createdAt), fontSize = 13.sp, color = C.Muted)
         }
         Text(q.text.ifBlank { "(사진으로 질문)" }, fontSize = 17.sp)
@@ -201,7 +201,7 @@ private fun QuestionCard(q: Question, st: LocalState) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (a.by == "ai") C.VioletSoft else C.OkSoft).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text((if (a.by == "ai") "🤖 AI" else "👤 ${st.settings.managerName}") + " · " + whenText(a.at), fontSize = 13.sp, color = C.Muted)
+                Text((if (a.by == "ai") "AI" else "${st.settings.managerName}") + " · " + whenText(a.at), fontSize = 13.sp, color = C.Muted)
                 Text(a.text, fontSize = 16.sp)
             }
         }
@@ -209,7 +209,7 @@ private fun QuestionCard(q: Question, st: LocalState) {
             Text("AI 답은 틀릴 수도 있어요. 모르겠으면 ${st.settings.managerName}에게 다시 물어봐요.", fontSize = 13.sp, color = C.Muted)
         }
         if (q.status != "closed" && q.answers.isNotEmpty()) {
-            SoftButton("👍 이해했어요 (끝내기)", { Qna.close(q) })
+            SoftButton("이해했어요 (끝내기)", { Qna.close(q) })
         }
     }
 }

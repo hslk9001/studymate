@@ -2,9 +2,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import type { AiFeature, Person, UsageDoc } from '../types';
 import { AI_FEATURES, PROVIDER_LABEL } from '../types';
-import { costWon, wonLabel } from '../prices';
+import { costUsd, usdLabel } from '../prices';
 import { modelLabel } from './AiFields';
 import { dateKey } from '../util';
+import { Icon } from '../icons';
 
 const FEATURE_LABEL: Record<string, string> = Object.fromEntries(AI_FEATURES.map((f) => [f.id, f.label]));
 
@@ -18,17 +19,17 @@ interface Agg {
   n: number;
   inTok: number;
   outTok: number;
-  won: number;
+  usd: number; // 달러
   unknown: number; // 가격을 모르는 호출 수
 }
-const empty = (): Agg => ({ n: 0, inTok: 0, outTok: 0, won: 0, unknown: 0 });
+const empty = (): Agg => ({ n: 0, inTok: 0, outTok: 0, usd: 0, unknown: 0 });
 function add(a: Agg, u: UsageDoc) {
   a.n++;
   a.inTok += u.inTok;
   a.outTok += u.outTok;
-  const w = costWon(u.model, u.inTok, u.outTok);
-  if (w === null) a.unknown++;
-  else a.won += w;
+  const d = costUsd(u.model, u.inTok, u.outTok);
+  if (d === null) a.unknown++;
+  else a.usd += d;
 }
 
 const tok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
@@ -66,22 +67,22 @@ export function AiUsageCard() {
     add(m, u);
     byModel.set(k, m);
   }
-  const max = Math.max(1, ...[...byFeature.values()].map((a) => a.won));
+  const max = Math.max(1, ...[...byFeature.values()].map((a) => a.usd));
   const thisMonth = month === dateKey().slice(0, 7);
 
   return (
     <section class="card">
       <div class="card-head">
-        <h3>📊 AI 사용량 · 비용</h3>
+        <h3>AI 사용량 · 비용</h3>
         <div class="seg small">
           <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="지난달">
-            ◀
+            <Icon name="chevL" size={18} />
           </button>
           <button type="button" class="on" onClick={() => setMonth(dateKey().slice(0, 7))}>
             {month.replace('-', '년 ')}월
           </button>
           <button type="button" disabled={thisMonth} onClick={() => setMonth(shiftMonth(month, 1))} aria-label="다음 달">
-            ▶
+            <Icon name="chevR" size={18} />
           </button>
         </div>
       </div>
@@ -92,11 +93,11 @@ export function AiUsageCard() {
           <div class="usage-total">
             <div>
               <div class="muted small">{thisMonth ? '이번 달' : month.replace('-', '년 ') + '월'} 대략</div>
-              <div class="usage-won">{wonLabel(total.won)}</div>
+              <div class="usage-cost">{usdLabel(total.usd)}</div>
             </div>
             <div class="usage-sub muted small">
               {total.n.toLocaleString('ko-KR')}번 · 토큰 {tok(total.inTok)} 입력 / {tok(total.outTok)} 출력
-              {total.unknown > 0 && <div>가격을 모르는 모델(제미나이 등) {total.unknown}번은 빠졌어요. 무료 키면 0원이에요.</div>}
+              {total.unknown > 0 && <div>가격을 모르는 모델(제미나이 등) {total.unknown}번은 빠졌어요. 무료 키면 $0이에요.</div>}
             </div>
           </div>
           {all.length === 0 ? (
@@ -112,12 +113,12 @@ export function AiUsageCard() {
                     const a = byFeature.get(id)!;
                     return (
                       <div key={id} class="bar-row">
-                        <span class="bar-label">{FEATURE_LABEL[id] ?? '🔧 기타 (연결 테스트 등)'}</span>
+                        <span class="bar-label">{FEATURE_LABEL[id] ?? '기타 (연결 테스트 등)'}</span>
                         <span class="bar-track">
-                          <span class="bar-fill" style={{ width: `${Math.max(3, (a.won / max) * 100)}%` }} />
+                          <span class="bar-fill" style={{ width: `${Math.max(3, (a.usd / max) * 100)}%` }} />
                         </span>
                         <span class="bar-val">
-                          {wonLabel(a.won)} <span class="muted">· {a.n}번</span>
+                          {usdLabel(a.usd)} <span class="muted">· {a.n}번</span>
                         </span>
                       </div>
                     );
@@ -135,7 +136,7 @@ export function AiUsageCard() {
                 </thead>
                 <tbody>
                   {[...byModel.values()]
-                    .sort((a, b) => b.won - a.won || b.n - a.n)
+                    .sort((a, b) => b.usd - a.usd || b.n - a.n)
                     .map((m) => (
                       <tr key={m.provider + m.model}>
                         <td>
@@ -145,7 +146,7 @@ export function AiUsageCard() {
                         <td>
                           {tok(m.inTok)} / {tok(m.outTok)}
                         </td>
-                        <td>{m.unknown === m.n ? (m.provider === 'gemini' ? '무료면 0원' : '가격 모름') : wonLabel(m.won)}</td>
+                        <td>{m.unknown === m.n ? (m.provider === 'gemini' ? '무료면 $0' : '가격 모름') : usdLabel(m.usd)}</td>
                       </tr>
                     ))}
                 </tbody>
@@ -161,10 +162,10 @@ export function AiUsageCard() {
                         return { r, a };
                       })
                       .filter(({ a }) => a.n > 0)
-                      .sort((x, y) => y.a.won - x.a.won)
+                      .sort((x, y) => y.a.usd - x.a.usd)
                       .map(({ r, a }) => (
                         <li key={r.person.id}>
-                          <b>{r.person.name}</b> {wonLabel(a.won)} <span class="muted">· {a.n}번</span>
+                          <b>{r.person.name}</b> {usdLabel(a.usd)} <span class="muted">· {a.n}번</span>
                         </li>
                       ))}
                   </ul>
@@ -172,7 +173,7 @@ export function AiUsageCard() {
               )}
             </>
           )}
-          <p class="muted small">실제 청구액은 각 회사 사이트(Anthropic Console · Google AI Studio · OpenAI Billing)에서 확인해요. 1달러 = 1,450원으로 어림한 값이에요.</p>
+          <p class="muted small">각 회사가 공개한 가격(100만 토큰당 달러)으로 어림한 값이에요. 실제 청구액은 각 회사 사이트(Anthropic Console · Google AI Studio · OpenAI Billing)에서 확인해요.</p>
         </>
       )}
     </section>

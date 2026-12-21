@@ -42,10 +42,6 @@ export function isOnline(d: DeviceStatus | null | undefined): boolean {
   return !!d && Date.now() - d.lastSeen < ms;
 }
 
-export function deviceIcon(d: Pick<DeviceStatus, 'kind'>): string {
-  return d.kind === 'windows' ? '💻' : d.kind === 'web' ? '🍎' : '📱';
-}
-
 export function deviceLabel(d: DeviceStatus): string {
   return d.name || (d.kind === 'windows' ? 'PC' : d.kind === 'web' ? '아이폰·아이패드' : '태블릿');
 }

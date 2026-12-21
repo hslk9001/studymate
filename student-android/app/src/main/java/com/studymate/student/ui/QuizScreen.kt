@@ -39,6 +39,8 @@ import com.studymate.core.QuizResult
 import com.studymate.student.Flows
 import com.studymate.student.Nav
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 
 @Composable
 fun QuizScreen(itemId: String, nav: Nav) {
@@ -70,7 +72,7 @@ fun QuizScreen(itemId: String, nav: Nav) {
     ) {
         Column(Modifier.widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🧠 복습 퀴즈", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("복습 퀴즈", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 if (!grading) TextButton({ nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
             item?.let { Text(it.title, fontSize = 18.sp, color = C.Muted) }
@@ -92,15 +94,19 @@ fun QuizScreen(itemId: String, nav: Nav) {
                 res != null -> {
                     Section(container = if (res.score * 2 >= res.total) C.OkSoft else C.WarnSoft) {
                         Text("${res.score} / ${res.total} 맞았어요", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(if (res.score == res.total) "완벽해요! 👏" else "틀린 문제는 해설을 꼭 읽어 봐요.", fontSize = 16.sp)
+                        Text(if (res.score == res.total) "완벽해요!" else "틀린 문제는 해설을 꼭 읽어 봐요.", fontSize = 16.sp)
                     }
                     res.questions.forEachIndexed { i, q ->
                         val ok = res.results.getOrNull(i)?.correct == true
                         Section(container = if (ok) Color.White else C.BadSoft) {
-                            Text("${if (ok) "✅" else "❌"} ${i + 1}. ${q.q}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.Top) {
+                                LineIcon(if (ok) Ic.Check else Ic.Close, tint = if (ok) C.Ok else C.Bad, size = 22, modifier = Modifier.padding(top = 1.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("${i + 1}. ${q.q}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            }
                             Text("내 답: ${res.answers.getOrElse(i) { "" }.ifBlank { "(빈칸)" }}", fontSize = 15.sp)
                             if (!ok) Text("정답: ${q.answer}", fontSize = 15.sp, color = C.Ok)
-                            res.results.getOrNull(i)?.feedback?.takeIf { it.isNotBlank() && !ok }?.let { Text("💬 $it", fontSize = 15.sp) }
+                            res.results.getOrNull(i)?.feedback?.takeIf { it.isNotBlank() && !ok }?.let { Text("AI: $it", fontSize = 15.sp) }
                             if (q.explanation.isNotBlank()) Text("해설: ${q.explanation}", fontSize = 14.sp, color = C.Muted)
                         }
                     }

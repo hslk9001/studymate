@@ -61,7 +61,7 @@ class StreakTest {
         assertNull(Streak.reward(RewardGoal(7, ""), 3, "progress"))
         assertNull(Streak.reward(RewardGoal(1, "x"), 3, "progress"))
         assertEquals(Streak.RewardProgress(4, 7, false, "주말 게임 1시간"), Streak.reward(g, 4, "progress"))
-        assertEquals("🎁 7일 연속 다 하면 「주말 게임 1시간」", Streak.reward(g, 4, "progress")!!.label)
+        assertEquals("7일 연속 다 하면 「주말 게임 1시간」", Streak.reward(g, 4, "progress")!!.label)
         // 오늘 다 해서 7일째: 달성 + 하루 정리 줄
         val hit = Streak.reward(g, 6, "complete")!!
         assertTrue(hit.reached)

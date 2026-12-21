@@ -3,6 +3,7 @@ import type { AiFeature, AiProvider, AiRoute, GlobalSettings, Secrets } from '..
 import { AI_FEATURES, AI_PROVIDERS, DEFAULT_GEMINI_MODEL, PROVIDER_LABEL } from '../types';
 import { cleanApiKey, defaultModelFor, geminiCheckUrl, keyFor, listGeminiModels, listOpenAiModels, routeFor, testKey } from '../ai';
 import { estimateLabel } from '../prices';
+import { Icon } from '../icons';
 
 export const CLAUDE_MODELS: [string, string][] = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
@@ -10,10 +11,17 @@ export const CLAUDE_MODELS: [string, string][] = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (가장 저렴·빠름)'],
 ];
 
+/**
+ * OpenAI 모델 (2026년 12월 공개 자료 기준. 공식 페이지를 직접 확인하지 못해서, 키를 넣고 「모델 목록」을 누르면
+ * 이 키에서 안 보이는 모델에 표시가 붙는다). GPT-6 계열이 더 새것, GPT-5.6 은 기본값으로 계속 쓴다.
+ */
 export const OPENAI_MODELS: [string, string][] = [
-  ['gpt-5.6-luna', 'GPT-5.6 Luna (가장 저렴·빠름)'],
+  ['gpt-6-luna', 'GPT-6 Luna (가장 저렴·빠름)'],
+  ['gpt-6.1-terra', 'GPT-6.1 Terra (중간·그림 읽기 좋음)'],
+  ['gpt-6.1-sol', 'GPT-6.1 Sol (꼼꼼함)'],
+  ['gpt-5.6-luna', 'GPT-5.6 Luna (저렴·빠름, 기본)'],
   ['gpt-5.6-terra', 'GPT-5.6 Terra (중간)'],
-  ['gpt-5.6-sol', 'GPT-5.6 Sol (가장 꼼꼼함)'],
+  ['gpt-5.6-sol', 'GPT-5.6 Sol (꼼꼼함)'],
 ];
 
 const KNOWN: Record<string, string> = Object.fromEntries([...CLAUDE_MODELS, ...OPENAI_MODELS]);
@@ -25,10 +33,9 @@ export function modelLabel(m: string): string {
 type ModelField = 'model' | 'geminiModel' | 'openaiModel';
 const INFO: Record<
   AiProvider,
-  { icon: string; help: string; keyField: keyof Secrets; modelField: ModelField; placeholder: string; where: [string, string]; keyHint: string }
+  { help: string; keyField: keyof Secrets; modelField: ModelField; placeholder: string; where: [string, string]; keyHint: string }
 > = {
   claude: {
-    icon: '🟠',
     help: '사진 판정이 꼼꼼해요. Haiku 5.5는 셋 중 가장 싸요.',
     keyField: 'claudeApiKey',
     modelField: 'model',
@@ -37,7 +44,6 @@ const INFO: Record<
     keyHint: 'API 키 → 키 만들기, sk-ant- 로 시작. Console의 「한도」에서 월 사용 한도를 걸어 두세요.',
   },
   gemini: {
-    icon: '🔵',
     help: '무료 키로 쓸 수 있어요 (느리고 한도가 있어요). 무료 한도에서는 보낸 사진·글을 구글이 개선에 쓸 수 있어요.',
     keyField: 'geminiApiKey',
     modelField: 'geminiModel',
@@ -46,7 +52,6 @@ const INFO: Record<
     keyHint: '「API 키 만들기」, AQ. 또는 AIza 로 시작. 결제 정보 없는 프로젝트의 키가 안전해요.',
   },
   openai: {
-    icon: '🟢',
     help: 'GPT 모델. 미리 충전한 크레딧만큼 써요 (충전 안 하면 안 돼요).',
     keyField: 'openaiApiKey',
     modelField: 'openaiModel',
@@ -116,7 +121,8 @@ export function AiFields({
         {AI_PROVIDERS.map((p) => (
           <button key={p} type="button" class={`choice ${g.provider === p ? 'on' : ''}`} onClick={() => set({ provider: p })}>
             <b>
-              {INFO[p].icon} {PROVIDER_LABEL[p]}
+              <span class={`prov-dot p-${p}`} />
+              {PROVIDER_LABEL[p]}
             </b>
             <span class="muted small">{modelLabel(defaultModelFor(p, g))}</span>
             <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>
@@ -166,7 +172,7 @@ function ProviderKey({
     setBusy(true);
     try {
       const r = await testKey({ provider: p, apiKey: key, model });
-      toast(`✅ ${PROVIDER_LABEL[p]}: ${r}`);
+      toast(`${PROVIDER_LABEL[p]}: ${r}`);
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -191,20 +197,26 @@ function ProviderKey({
     p === 'claude'
       ? CLAUDE_MODELS
       : p === 'openai'
-        ? [...OPENAI_MODELS, ...list.filter((m) => !KNOWN[m]).map((m): [string, string] => [m, m])]
+        ? [
+            // 목록을 불러왔으면, 이 키에서 안 보이는 모델에 표시
+            ...OPENAI_MODELS.map(([m, l]): [string, string] => [m, list.length && !list.includes(m) ? `${l} · 이 키에서 안 보임` : l]),
+            ...list.filter((m) => !KNOWN[m]).map((m): [string, string] => [m, m]),
+          ]
         : list.map((m): [string, string] => [m, m]);
 
   return (
     <div class={`key-card ${open ? 'open' : ''}`}>
       <button type="button" class="key-head" onClick={toggle} aria-expanded={open}>
-        <span class="key-icon">{info.icon}</span>
+        <span class={`prov-dot p-${p}`} />
         <span class="grow">
           <b>{PROVIDER_LABEL[p]}</b>
           <span class="muted small"> · {modelLabel(model)}</span>
         </span>
         {g.provider === p && <span class="pill primary">기본</span>}
         <span class={`pill ${key ? 'ok' : ''}`}>{key ? '✓ 키 있음' : '키 없음'}</span>
-        <span class="chev">{open ? '▴' : '▾'}</span>
+        <span class="chev">
+          <Icon name={open ? 'chevU' : 'chevD'} size={16} />
+        </span>
       </button>
       {open && (
         <div class="key-body">
@@ -246,13 +258,13 @@ function ProviderKey({
             )}
             {p === 'gemini' && key && (
               <a class="btn ghost" href={geminiCheckUrl(key)} target="_blank" rel="noreferrer noopener">
-                🔎 구글 답 직접 보기
+                구글 답 직접 보기
               </a>
             )}
           </div>
           {p === 'gemini' && key && (
             <p class="muted small">
-              「연결 테스트」가 안 되면 「🔎 구글 답 직접 보기」를 눌러요. 새 창에 gemini 모델 이름들이 보이면 키는 정상이고, <b>error</b> 가 보이면 키가 틀린 거예요.
+              「연결 테스트」가 안 되면 「구글 답 직접 보기」를 눌러요. 새 창에 gemini 모델 이름들이 보이면 키는 정상이고, <b>error</b> 가 보이면 키가 틀린 거예요.
             </p>
           )}
         </div>
@@ -393,15 +405,15 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
       </div>
       <div class="row wrap">
         <button type="button" class="btn ghost" onClick={recommend} disabled={!has('claude') && !has('openai')}>
-          💡 가성비 추천으로 채우기
+          가성비 추천으로 채우기
         </button>
         <button type="button" class="btn ghost" onClick={() => set({ aiRoutes: {} })} disabled={!Object.keys(routes).length}>
           모두 기본 AI로
         </button>
       </div>
       <p class="muted small">
-        가성비 추천: 사진 판정만 꼼꼼한 모델(Claude Sonnet 5.5 또는 GPT-5.6 Terra), 나머지는 가장 싼 모델(Claude Haiku 5.5 또는 GPT-5.6 Luna). 값은 1달러 = 1,450원, 공개
-        가격으로 어림한 거예요.
+        가성비 추천: 사진 판정만 꼼꼼한 모델(Claude Sonnet 5.5 또는 GPT-5.6 Terra), 나머지는 가장 싼 모델(Claude Haiku 5.5 또는 GPT-5.6 Luna). 값은 각 회사가 공개한
+        가격(달러)으로 어림한 거예요.
       </p>
     </>
   );

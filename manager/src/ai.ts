@@ -294,7 +294,7 @@ export function geminiCheckUrl(rawKey: string): string {
 }
 
 const GEMINI_NET_HELP =
-  '사파리는 구글이 키를 거절하면(특히 새 AQ. 키) 이유를 숨기고 「Load failed」로만 보여 줘요. ① aistudio.google.com/apikey 에서 키 옆 복사 버튼으로 키 전체를 다시 복사해 넣고 ② 설정의 「🔎 구글 답 직접 보기」를 눌러 구글이 뭐라고 하는지 확인해 보세요. 인터넷이 끊겼을 때도 이렇게 떠요.';
+  '사파리는 구글이 키를 거절하면(특히 새 AQ. 키) 이유를 숨기고 「Load failed」로만 보여 줘요. ① aistudio.google.com/apikey 에서 키 옆 복사 버튼으로 키 전체를 다시 복사해 넣고 ② 설정의 「구글 답 직접 보기」를 눌러 구글이 뭐라고 하는지 확인해 보세요. 인터넷이 끊겼을 때도 이렇게 떠요.';
 
 async function geminiFetch(rawKey: string, path: string, init?: RequestInit): Promise<unknown> {
   const apiKey = cleanApiKey(rawKey);

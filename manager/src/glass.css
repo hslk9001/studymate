@@ -1,0 +1,376 @@
+/* ==========================================================================
+   리퀴드 글래스 (애플 기기 전용 화면 모양)
+   <html class="glass"> 일 때만 적용된다 (look.ts · index.html 첫 스크립트).
+   원칙
+   - 유리는 내용 위에 떠 있는 조작 부분에만: 아래 탭 막대, 위 막대, 사람 메뉴, 창, 알림.
+   - 내용 카드는 불투명한 흰 판 (글씨가 잘 읽히게). 둥근 모서리는 더 크게.
+   - 뒤가 비치는 효과(backdrop-filter)는 무거워서 위 몇 군데에만 쓴다.
+   - 주 버튼은 보라로 칠한 유리, 나머지 버튼·입력칸·분할 버튼은 iOS 처럼 회색 채움.
+   ========================================================================== */
+html.glass {
+  --bg: #f2f2f7;
+  --radius: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  /* iOS 회색 채움 (입력칸·버튼·분할 버튼 바탕) */
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-strong: rgba(118, 118, 128, 0.2);
+  --seg-thumb: #ffffff;
+  /* 유리: 바탕 · 흐림 · 가장자리 · 윗면 빛 · 그림자 */
+  --g-bg: rgba(255, 255, 255, 0.56);
+  --g-bg-strong: rgba(255, 255, 255, 0.78);
+  --g-blur: blur(24px) saturate(190%);
+  --g-edge: 0 0 0 0.5px rgba(17, 17, 20, 0.09);
+  --g-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.45);
+  --g-drop: 0 10px 32px rgba(17, 17, 20, 0.12), 0 2px 6px rgba(17, 17, 20, 0.06);
+  --g-rim: linear-gradient(150deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.25) 32%, rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.75));
+  /* 위 막대가 내용 위에서 흐려지는 색 */
+  --bar-0: rgba(242, 242, 247, 0.9);
+  --bar-1: rgba(242, 242, 247, 0.55);
+  --bar-2: rgba(242, 242, 247, 0);
+  /* 칠한 유리 버튼 (보라) */
+  --prom: #6863b8;
+  --prom-top: #7f7ad2;
+  --prom-glow: rgba(104, 99, 184, 0.26);
+  /* 바탕에 은은하게 번지는 색 (유리가 살아 보이게) */
+  --wash-1: rgba(104, 99, 184, 0.15);
+  --wash-2: rgba(79, 160, 208, 0.12);
+  --wash-3: rgba(240, 160, 107, 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  html.glass {
+    --bg: #050507;
+    --fill: rgba(118, 118, 128, 0.24);
+    --fill-strong: rgba(118, 118, 128, 0.34);
+    --seg-thumb: #5b5b63;
+    --g-bg: rgba(44, 44, 50, 0.5);
+    --g-bg-strong: rgba(32, 32, 38, 0.78);
+    --g-edge: 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+    --g-shine: inset 0 1px 0.5px rgba(255, 255, 255, 0.2), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.06);
+    --g-drop: 0 12px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --g-rim: linear-gradient(150deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.2));
+    --bar-0: rgba(5, 5, 7, 0.88);
+    --bar-1: rgba(5, 5, 7, 0.5);
+    --bar-2: rgba(5, 5, 7, 0);
+    --prom: #6d68d4;
+    --prom-top: #8883e6;
+    --prom-glow: rgba(109, 104, 212, 0.4);
+    --wash-1: rgba(160, 155, 240, 0.16);
+    --wash-2: rgba(79, 160, 208, 0.1);
+    --wash-3: rgba(240, 160, 107, 0.06);
+  }
+}
+
+/* ---------------------------------------------------------------- 바탕 */
+html.glass body {
+  background: var(--bg);
+}
+html.glass body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60vmax 42vmax at 0% 0%, var(--wash-1), transparent 70%),
+    radial-gradient(52vmax 38vmax at 100% 12%, var(--wash-2), transparent 70%),
+    radial-gradient(62vmax 40vmax at 55% 105%, var(--wash-3), transparent 70%);
+}
+
+/* ---------------------------------------------------------------- 유리 공통: 가장자리 빛 */
+html.glass .tabbar::after,
+html.glass .person-menu::after,
+html.glass .modal::after,
+html.glass .toast::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: var(--g-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* ---------------------------------------------------------------- 아래 탭 막대: 떠 있는 유리 알약 */
+html.glass .tabbar {
+  background: var(--g-bg);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  border: 0;
+  padding: 5px;
+  box-shadow: var(--g-edge), var(--g-drop), var(--g-shine);
+}
+html.glass .tab {
+  color: var(--text-2);
+  font-weight: 650;
+}
+/* 고른 탭: 렌즈처럼 살짝 진한 유리 + 보라 글씨 */
+html.glass .tab.active {
+  color: var(--primary);
+  background: rgba(118, 118, 128, 0.15);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  font-weight: 750;
+}
+@media (prefers-color-scheme: dark) {
+  html.glass .tab.active {
+    background: rgba(255, 255, 255, 0.13);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  }
+}
+
+/* ---------------------------------------------------------------- 위 막대: 선 없이, 내용이 밑으로 지나가며 흐려진다 */
+html.glass .topbar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+}
+html.glass .topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -20px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bar-0), var(--bar-1) 72%, var(--bar-2));
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent);
+  mask-image: linear-gradient(to bottom, #000 58%, transparent);
+}
+html.glass .brand .logo {
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.25);
+}
+/* 위 막대 안 알약들 (사람 바꾸기, 기기 상태, 시계): 작은 유리 */
+html.glass .person-switch,
+html.glass .topbar .status-pill:not(.on):not(.locked) {
+  background: var(--g-bg-strong);
+  border-color: transparent;
+  box-shadow: var(--g-edge), var(--g-shine);
+}
+html.glass .person-switch:hover {
+  border-color: transparent;
+  background: var(--surface);
+}
+
+/* ---------------------------------------------------------------- 사람 메뉴 */
+html.glass .person-menu {
+  background: var(--g-bg-strong);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  border: 0;
+  border-radius: 24px;
+  padding: 8px;
+  box-shadow: var(--g-edge), var(--g-drop), var(--g-shine);
+}
+html.glass .person-menu button {
+  border-radius: 16px;
+}
+html.glass .person-menu button.on,
+html.glass .person-menu button:hover {
+  background: var(--fill);
+}
+html.glass .person-menu hr {
+  border-color: var(--fill-strong);
+}
+
+/* ---------------------------------------------------------------- 창 (모달) */
+html.glass .modal-bg {
+  background: rgba(0, 0, 0, 0.22);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.glass .modal {
+  background: var(--g-bg-strong);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  border: 0;
+  border-radius: 32px;
+  padding: 24px;
+  box-shadow: var(--g-edge), var(--g-drop), var(--g-shine);
+}
+html.glass .modal-x {
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- 알림 (토스트): 어두운 유리 알약 */
+html.glass .toast {
+  position: relative;
+  background: rgba(28, 28, 32, 0.74);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  border-radius: 999px;
+  padding: 12px 20px;
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    0 10px 30px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.22);
+}
+html.glass .toast::after {
+  opacity: 0.45;
+}
+html.glass .toast.err {
+  background: rgba(185, 28, 28, 0.84);
+}
+
+/* ---------------------------------------------------------------- 내용 카드: 불투명한 흰 판 (선 없음)
+   그림자는 건드리지 않는다: 몇몇 카드는 위쪽 색 띠를 안쪽 그림자로 그린다.
+   :where() 로 낮춰서 잠김·저장 안 됨처럼 테두리 색으로 알리는 카드는 그대로 둔다 */
+:where(html.glass) .card {
+  border-color: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  :where(html.glass) .card {
+    border-color: rgba(255, 255, 255, 0.05);
+  }
+}
+/* 학생 「지금」 카드: 테두리를 없애 오른쪽 위 「지금」 꼬리표가 둥근 모서리에 딱 붙게 */
+html.glass .now-card {
+  border: 0;
+}
+html.glass .now-tag {
+  border-radius: 0 0 0 14px; /* 오른쪽 위는 카드가 잘라 준다 (둘 다 둥글리면 이음새가 보인다) */
+}
+/* 연속 기록 띠도 흰 판으로 (회색 바탕 위에서 묻히지 않게) */
+html.glass .streak {
+  background: var(--surface);
+}
+html.glass .subcard {
+  border: 0;
+  background: var(--fill);
+}
+
+/* ---------------------------------------------------------------- 버튼 */
+html.glass .btn {
+  border-color: transparent;
+  background: var(--fill);
+  box-shadow: none;
+}
+html.glass .btn:hover:not(:disabled) {
+  background: var(--fill-strong);
+}
+html.glass .btn:focus-visible {
+  box-shadow: 0 0 0 4px var(--primary-ring);
+}
+/* 칠한 유리: 주 버튼과 강조 버튼은 같은 보라 (iOS 의 눈에 띄는 버튼) */
+html.glass .btn.primary,
+html.glass .btn.accent {
+  background: linear-gradient(180deg, var(--prom-top), var(--prom));
+  border-color: transparent;
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.08),
+    0 4px 14px var(--prom-glow);
+}
+html.glass .btn.primary:hover:not(:disabled),
+html.glass .btn.accent:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--prom-top), var(--prom-top));
+}
+html.glass .btn.primary:disabled {
+  background: var(--fill);
+  color: var(--muted);
+  box-shadow: none;
+}
+html.glass .btn.danger {
+  background: linear-gradient(180deg, #ef5f64, #e5484d);
+  border-color: transparent;
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    0 3px 10px rgba(229, 72, 77, 0.2);
+}
+html.glass .btn.ok {
+  background: linear-gradient(180deg, #3aa66a, #2f8f57);
+  border-color: transparent;
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    0 3px 10px rgba(47, 143, 87, 0.2);
+}
+html.glass .btn.danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e5484d, #e5484d);
+}
+html.glass .btn.ok:hover:not(:disabled) {
+  background: linear-gradient(180deg, #3aa66a, #3aa66a);
+}
+html.glass .btn.ghost {
+  background: transparent;
+  border-color: var(--fill-strong);
+}
+html.glass .btn.ghost:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+/* ---------------------------------------------------------------- 분할 버튼: 회색 홈 + 흰 손잡이 */
+html.glass .seg {
+  background: var(--fill);
+  padding: 3px;
+  gap: 0;
+}
+html.glass .seg.wrap {
+  border-radius: 18px;
+}
+html.glass .seg button {
+  color: var(--text-2);
+}
+html.glass .seg button.on {
+  background: var(--seg-thumb);
+  color: var(--text);
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.12),
+    0 1px 1px rgba(0, 0, 0, 0.04),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
+}
+/* 설정 위 메뉴 (기기·규칙·AI…): 작은 유리 알약, 고른 것은 보라 */
+html.glass .subnav button {
+  background: var(--g-bg-strong);
+  border-color: transparent;
+  box-shadow: var(--g-edge), var(--g-shine);
+  color: var(--text-2);
+}
+html.glass .subnav button.on {
+  background: linear-gradient(180deg, var(--prom-top), var(--prom));
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.4),
+    0 3px 10px var(--prom-glow);
+}
+
+/* ---------------------------------------------------------------- 입력칸: 선 없는 회색 채움 */
+html.glass input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+html.glass select,
+html.glass textarea {
+  background-color: var(--fill);
+  border-color: transparent;
+  border-radius: 12px;
+}
+html.glass input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):focus,
+html.glass select:focus,
+html.glass textarea:focus {
+  background-color: var(--surface);
+  border-color: var(--primary);
+}
+
+/* ---------------------------------------------------------------- 유리 효과를 줄여 달라고 한 기기·지원 안 하는 브라우저 */
+@media (prefers-reduced-transparency: reduce) {
+  html.glass {
+    --g-bg: var(--surface);
+    --g-bg-strong: var(--surface);
+  }
+  html.glass body::before {
+    display: none;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.glass {
+    --g-bg: var(--surface);
+    --g-bg-strong: var(--surface);
+  }
+}

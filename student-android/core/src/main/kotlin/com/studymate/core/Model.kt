@@ -189,9 +189,9 @@ object Modes {
     val ALL = setOf(STRONG, WEAK, TUTOR)
     fun norm(m: String?): String? = m?.takeIf { it in ALL }
     fun label(m: String): String = when (m) {
-        WEAK -> "⚠️ 약하게 (경고·보고만)"
-        TUTOR -> "📚 과외용 (일정·사진·질문)"
-        else -> "🔒 강하게 (잠금 포함)"
+        WEAK -> "약하게 (경고·보고만)"
+        TUTOR -> "과외용 (일정·사진·질문)"
+        else -> "강하게 (잠금 포함)"
     }
     fun help(m: String): String = when (m) {
         WEAK -> "딴짓하거나 할 일을 안 하면 경고하고 알려요. 잠그지는 않아요."

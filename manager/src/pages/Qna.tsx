@@ -18,7 +18,7 @@ export function Qna() {
 
   return (
     <div class="page">
-      <h2 class="page-title">❓ {person.name}의 질문</h2>
+      <h2 class="page-title">{person.name}의 질문</h2>
       <div class="row wrap">
         <div class="seg">
           <button class={filter === 'open' ? 'on' : ''} onClick={() => setFilter('open')}>
@@ -41,15 +41,15 @@ export function Qna() {
               }
             }}
           />
-          🤖 질문이 오면 항상 AI가 먼저 바로 답하기
+          질문이 오면 항상 AI가 먼저 바로 답하기
         </label>
         {!settings.qnaAutoAi && settings.qnaAutoNight !== false && (
-          <p class="muted small">🌙 지금은 꺼 둬도 밤 {settings.qnaNightStart ?? 22}시 ~ 아침 {settings.qnaNightEnd ?? 8}시에는 AI가 먼저 답해요. (설정 → 질문 답변에서 바꿔요)</p>
+          <p class="muted small">지금은 꺼 둬도 밤 {settings.qnaNightStart ?? 22}시 ~ 아침 {settings.qnaNightEnd ?? 8}시에는 AI가 먼저 답해요. (설정 → 질문 답변에서 바꿔요)</p>
         )}
       </div>
       {list.length === 0 && (
         <div class="card muted">
-          {filter === 'open' ? '답할 질문이 없어요.' : '아직 질문이 없어요.'} 학생 앱의 「❓ 질문하기」로 글이나 사진으로 물어볼 수 있어요.
+          {filter === 'open' ? '답할 질문이 없어요.' : '아직 질문이 없어요.'} 학생 앱의 「질문하기」로 글이나 사진으로 물어볼 수 있어요.
         </div>
       )}
       {list.map((q) => (
@@ -105,14 +105,14 @@ function QuestionCard({ q }: { q: Question }) {
           {q.answers.map((a, i) => (
             <li key={i} class={a.by}>
               <span class="muted small">
-                {a.by === 'ai' ? '🤖 AI' : `🧑‍🏫 ${global.managerName}`} · {agoLabel(a.at)}
+                {a.by === 'ai' ? <span class="ai-tag">AI</span> : <b>{global.managerName}</b>} · {agoLabel(a.at)}
               </span>
               <div class="a-text">{a.text}</div>
             </li>
           ))}
         </ul>
       )}
-      {q.studentSeenAt > 0 && q.answers.length > 0 && <div class="muted small">👀 {person.name}이(가) {agoLabel(q.studentSeenAt)} 답을 봤어요</div>}
+      {q.studentSeenAt > 0 && q.answers.length > 0 && <div class="muted small">{person.name}이(가) {agoLabel(q.studentSeenAt)} 답을 봤어요</div>}
 
       {q.status !== 'closed' && (
         <div class="form">
@@ -129,7 +129,7 @@ function QuestionCard({ q }: { q: Question }) {
                 })
               }
             >
-              {busy ? '…' : '🤖 AI 초안'}
+              {busy ? '…' : 'AI 초안'}
             </button>
             <button
               class="btn primary"

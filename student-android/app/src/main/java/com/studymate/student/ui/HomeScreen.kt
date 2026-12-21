@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +57,9 @@ import com.studymate.student.Updater
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val DATE_FMT = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
+/** 큰 날짜 제목 (웹 bigDate): 2026.12.21 + MON */
+private val BIG_DATE = DateTimeFormatter.ofPattern("yyyy.MM.dd")
+private val DOW_EN = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 
 /** 이 일정에서 지금 동생이 할 수 있는 행동 */
 private enum class Act { PHOTO, RETAKE, QUIZ, NONE }
@@ -77,12 +78,13 @@ private fun actionFor(item: ScheduleItem, state: String, st: LocalState, dk: Str
 @Composable
 private fun ActionButton(act: Act, item: ScheduleItem, nav: Nav, big: Boolean = false) {
     val (label, go) = when (act) {
-        Act.PHOTO -> "📸 인증 사진 찍기" to { nav.screen = Screen.Capture(item.id) }
-        Act.RETAKE -> "📸 다시 찍기" to { nav.screen = Screen.Capture(item.id) }
-        Act.QUIZ -> "🧠 퀴즈 풀기" to { nav.screen = Screen.Quiz(item.id) }
+        Act.PHOTO -> "인증 사진 찍기" to { nav.screen = Screen.Capture(item.id) }
+        Act.RETAKE -> "다시 찍기" to { nav.screen = Screen.Capture(item.id) }
+        Act.QUIZ -> "퀴즈 풀기" to { nav.screen = Screen.Quiz(item.id) }
         Act.NONE -> return
     }
-    if (big) BigButton(label, go, Modifier.fillMaxWidth()) else SoftButton(label, go)
+    // 지금 할 일은 보라 큰 버튼, 목록 안에서는 검은 작은 알약
+    if (big) BigButton(label, go, Modifier.fillMaxWidth(), color = C.Primary) else InkButton(label, go)
 }
 
 /** 인증·퀴즈가 필요한 일정 중 끝낸 것 (면제 포함) / 전체 */
@@ -149,53 +151,94 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
 
 @Composable
 private fun Header(st: LocalState, now: Long, nav: Nav, showNav: Boolean, onAdmin: () -> Unit) {
+    val today = Clock.today(now)
+    val exam = Exams.upcoming(st.settings.exams, today).firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("안녕, ${st.settings.studentName}! 👋", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)
-            Text("${Clock.today(now).format(DATE_FMT)} · ${Clock.hhmm(now)}", fontSize = 17.sp, color = C.Muted)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinePill(exam?.label ?: "오늘")
+                Spacer(Modifier.width(12.dp))
+                Text(today.format(BIG_DATE), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, color = C.Text)
+                Spacer(Modifier.width(10.dp))
+                Text(today.format(DOW_EN).uppercase(Locale.ENGLISH), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = C.Muted, letterSpacing = 0.6.sp)
+            }
+            Text("${st.settings.studentName} · 지금 ${Clock.hhmm(now)}", fontSize = 16.sp, color = C.Muted)
         }
         if (showNav) {
             // 가로 태블릿: 바로가기를 위에 두어 스크롤 없이 누를 수 있게
             val unread = Qna.unread(st)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                NavPill("❓", "질문하기", { nav.screen = Screen.Qna }, badge = unread)
-                NavPill("📅", "내 일정", { nav.screen = Screen.Plan() })
-                NavPill("📒", "오답 노트", { nav.screen = Screen.Notes })
-                NavPill("📝", "일과표 사진", { nav.screen = Screen.Paper() })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                NavPill(Ic.Help, "질문하기", { nav.screen = Screen.Qna }, badge = unread)
+                NavPill(Ic.Calendar, "내 일정", { nav.screen = Screen.Plan() })
+                NavPill(Ic.Book, "오답 노트", { nav.screen = Screen.Notes })
+                NavPill(Ic.Photo, "일과표 사진", { nav.screen = Screen.Paper() })
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        TextButton(onAdmin) { Text("⚙️", fontSize = 24.sp) }
+        // 관리자 메뉴 (엄마 PIN)
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .border(1.dp, C.LineStrong, CircleShape)
+                .clickable(onClick = onAdmin),
+            contentAlignment = Alignment.Center,
+        ) { LineIcon(Ic.Settings, tint = C.Text2, size = 22) }
     }
 }
 
+/** 테두리만 있는 작은 알약 (웹 .title-pill: 「오늘」「D-12」) */
 @Composable
-private fun NavPill(emoji: String, label: String, onClick: () -> Unit, badge: Int = 0) {
+private fun OutlinePill(text: String) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .border(1.5.dp, C.Ink, RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Ink) }
+}
+
+@Composable
+private fun NavPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, badge: Int = 0) {
     val hot = badge > 0
     val shape = RoundedCornerShape(50)
     Row(
         Modifier
             .height(48.dp)
             .clip(shape)
-            .background(if (hot) C.Ok else Color.White)
-            .border(1.dp, if (hot) C.Ok else C.Line, shape)
+            .background(if (hot) C.Ink else Color.White)
+            .border(1.dp, if (hot) C.Ink else C.LineStrong, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(emoji, fontSize = 18.sp)
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (hot) Color.White else C.Text)
+        LineIcon(icon, tint = if (hot) Color.White else C.Text2, size = 20)
+        Spacer(Modifier.width(7.dp))
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (hot) Color.White else C.Text)
         if (hot) {
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .clip(shape)
-                    .background(Color.White)
+                    .background(C.Primary)
                     .padding(horizontal = 8.dp, vertical = 1.dp),
-            ) { Text("새 답 $badge", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.Ok) }
+            ) { Text("새 답 $badge", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
         }
     }
+}
+
+/** 작은 검은 알약 버튼 (웹 .btn.primary.small) */
+@Composable
+private fun InkButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(C.Ink)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) }
 }
 
 /** 연속 기록·시험·알림·지금 일정·아직 안 한 것 */
@@ -207,7 +250,7 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     val current = items.firstOrNull { it.id == st.currentItemId } ?: items.firstOrNull { minute >= it.startMin && minute < it.endMin }
     val next = items.firstOrNull { it.startMin > minute }
 
-    // ---- 🔥 연속 기록 · 시험 D-day ----
+    // ---- 연속 기록 · 시험 D-day ----
     val todayStatus = Sync.todayStreakStatus(st, dk)
     val streak = if (st.streakDate == dk) Streak.message(st.streakPast, todayStatus) else null
     val reward = if (st.streakDate == dk) Streak.reward(s.reward, st.streakPast, todayStatus) else null
@@ -215,19 +258,24 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     if (streak != null || exams.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (streak != null) {
-                val fire = streak.startsWith("🔥")
-                Chip(streak, fg = if (fire) C.Fire else C.Muted, bg = if (fire) C.FireSoft else C.Surface3)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(C.Surface2)
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                ) { Text(streak, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = C.Text) }
             }
             exams.forEach { e ->
+                // 테두리 알약 + 굵은 D-day (일주일 안이면 빨강)
                 val soon = e.left <= 7
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (soon) C.BadSoft else Color.White)
+                        .border(1.5.dp, if (soon) C.Bad else C.Ink, RoundedCornerShape(50))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("🎯 ${e.label}", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = if (soon) C.Bad else C.Primary)
+                    Text(e.label, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = if (soon) C.Bad else C.Ink)
                     Spacer(Modifier.width(8.dp))
                     Text(e.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = C.Text2)
                 }
@@ -235,34 +283,28 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         }
     }
 
-    // ---- 🎁 보상 목표 ----
+    // ---- 보상 목표 ----
     if (reward != null) {
-        val shape = RoundedCornerShape(18.dp)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (reward.reached) C.FireSoft else Color.White)
-                .border(1.dp, if (reward.reached) C.Fire.copy(alpha = 0.3f) else C.Line, shape)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Section(topBar = if (reward.reached) C.Primary else null, container = if (reward.reached) C.PrimarySoft else Color.White) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(reward.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (reward.reached) C.Fire else C.Text, modifier = Modifier.weight(1f))
-                if (!reward.reached) Text("${reward.have}/${reward.need}", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = C.PrimaryDeep)
+                Column(Modifier.weight(1f)) {
+                    Text("보상 목표", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.Muted)
+                    Text(reward.label, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = if (reward.reached) C.PrimaryDeep else C.Text)
+                }
+                if (!reward.reached) Text("${reward.have}/${reward.need}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
             }
             if (reward.reached) {
                 Text("${s.managerName}에게 말해요!", fontSize = 15.sp, color = C.Text2)
             } else {
-                ProgressBar(reward.have / reward.need.toFloat(), height = 8.dp)
+                ProgressBar(reward.have / reward.need.toFloat())
             }
         }
     }
 
     // ---- 새 버전 ----
     if (st.updateAvailable.isNotBlank()) {
-        Section(container = C.SkySoft, border = C.SkySoft) {
-            Text("📲 새 버전 ${st.updateAvailable} 이 나왔어요.", fontSize = 16.sp, color = C.Sky, fontWeight = FontWeight.Bold)
+        Section(container = C.Surface2, border = C.Line) {
+            Text("새 버전 ${st.updateAvailable} 이 나왔어요.", fontSize = 16.sp, color = C.Text, fontWeight = FontWeight.Bold)
             if (Updater.canInstall(ctx)) {
                 SoftButton("지금 업데이트", { Updater.installPending(ctx) })
             } else {
@@ -276,33 +318,28 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     // ---- 보호 기능 경고 ----
     if (st.mode != com.studymate.core.Modes.TUTOR && !Protect.requiredOk(st.protections, st.mode) && st.protectionsKnown) {
         Section(container = C.WarnSoft, border = C.WarnSoft) {
-            Text("⚠️ 꺼져 있는 보호 기능이 있어요. ${s.managerName} 앱에도 경고가 떠요.", fontSize = 16.sp, color = C.Warn, fontWeight = FontWeight.SemiBold)
+            Text("꺼져 있는 보호 기능이 있어요. ${s.managerName} 앱에도 경고가 떠요.", fontSize = 16.sp, color = C.Warn, fontWeight = FontWeight.Bold)
             SoftButton("다시 켜기", { nav.screen = Screen.Setup })
         }
     }
     if (now < st.pinOverrideUntil) {
-        Alert("🔑 엄마 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
+        Alert("엄마 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
     }
 
-    // ---- 📌 오늘 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것) ----
+    // ---- 오늘 메모 (형이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것): 어두운 공지 카드 ----
     val sch = st.schedules[dk]
     val note = sch?.note.orEmpty().trim()
     if (note.isNotBlank()) {
-        val shape = RoundedCornerShape(18.dp)
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(Color(0xFFFFFBEB))
-                .border(1.dp, Color(0xFFFDE68A), shape)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .clip(RoundedCornerShape(16.dp))
+                .background(C.Notice)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("📌", fontSize = 20.sp)
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(if (sch?.source == "student") "일과표 메모" else "${s.managerName}의 메모", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.Warn)
-                Text(note, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text)
-            }
+            Text(if (sch?.source == "student") "일과표 메모" else "${s.managerName}의 메모", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.OnNotice.copy(alpha = 0.65f))
+            Text(note, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = C.OnNotice)
         }
     }
 
@@ -311,9 +348,9 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         NowCard(st, now, nav, current, dk, minute)
     } else if (next != null) {
         Section {
-            Text("다음 일정", fontSize = 15.sp, color = C.Muted, fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KindIcon(next.kind, 48)
+            Text("다음 일정", fontSize = 14.sp, color = C.Muted, fontWeight = FontWeight.Bold)
+            Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                SubjectBar(next)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(next.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
@@ -323,8 +360,8 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         }
     } else if (items.isNotEmpty()) {
         val (done, req) = requiredDone(items, st)
-        Section(container = C.OkSoft, border = C.OkSoft) {
-            Text("🎉 오늘 일정이 다 끝났어요", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = C.Ok)
+        Section(container = C.Surface2, border = C.Surface2) {
+            Text("🎉 오늘 일정이 다 끝났어요", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
             if (req > 0) Text("인증 $done/$req 했어요." + if (done < req) " 남은 건 아래에서 마저 해요." else " 수고했어요!", fontSize = 16.sp, color = C.Text2)
         }
     }
@@ -332,19 +369,22 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     // ---- 해야 할 일 (끝났는데 인증 안 한 것) ----
     val todo = items.filter { it.id != current?.id && (st.states[it.id] ?: "") in setOf("awaiting", "quiz", "missed", "rejected", "escalated") }
     if (todo.isNotEmpty()) {
-        Section(title = "⚠️ 아직 안 한 것 ${todo.size}개", container = C.WarnSoft, border = Color(0xFFF7E3BC)) {
+        Section(title = "아직 안 한 것 ${todo.size}개", topBar = C.Primary) {
             todo.forEach { item ->
                 val state = st.states[item.id] ?: ""
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(C.Surface2)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${item.start} ${item.title}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    SubjectBar(item)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("${item.start} ${item.title}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         StatePill(state)
                     }
                     ActionButton(actionFor(item, state, st, dk), item, nav)
@@ -357,6 +397,7 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
     }
 }
 
+/** 지금 일정: 위 보라 줄 + 오른쪽 위 「지금」 표 (웹 .now-card) */
 @Composable
 private fun NowCard(st: LocalState, now: Long, nav: Nav, current: ScheduleItem, dk: String, minute: Int) {
     val s = st.settings
@@ -364,104 +405,90 @@ private fun NowCard(st: LocalState, now: Long, nav: Nav, current: ScheduleItem, 
     val total = (current.endMin - current.startMin).coerceAtLeast(1)
     val elapsed = (minute - current.startMin).coerceIn(0, total)
     val p = st.progress[progressKey(dk, current.id)]
-    Section(
-        border = C.Primary.copy(alpha = 0.28f),
-        brush = Brush.verticalGradient(listOf(C.PrimarySoft, Color.White)),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("지금", fontSize = 15.sp, color = C.PrimaryDeep, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            StatePill(state)
-            Spacer(Modifier.weight(1f))
-            Text("⏳ ${minutesLabel(current.endMin - minute)} 남음", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = C.PrimaryDeep)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KindIcon(current.kind, 56, Color.White)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(current.title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)
+    Box {
+        Section(topBar = C.Primary) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("${current.start} – ${current.end}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
+                Spacer(Modifier.width(12.dp))
+                Text("${minutesLabel(current.endMin - minute)} 남음", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = C.Primary, modifier = Modifier.padding(bottom = 3.dp))
+            }
+            Text(current.title, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatePill(state)
                 val sub = listOfNotNull(current.subject.takeIf { it.isNotBlank() && it != "기타" }, current.detail.takeIf { it.isNotBlank() })
-                if (sub.isNotEmpty()) Text(sub.joinToString(" · "), fontSize = 17.sp, color = C.Text2)
+                if (sub.isNotEmpty()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(sub.joinToString(" · "), fontSize = 17.sp, color = C.Muted)
+                }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ProgressBar(elapsed / total.toFloat())
-            Row {
-                Text(current.start, fontSize = 14.sp, color = C.Muted)
-                Spacer(Modifier.weight(1f))
-                Text(current.end, fontSize = 14.sp, color = C.Muted)
+            if (current.needsPhoto) {
+                Hint(
+                    "인증",
+                    "끝나면 사진으로 인증해요. " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(current)) +
+                        if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "",
+                )
             }
+            p?.lastFeedback?.takeIf { it.isNotBlank() }?.let { Hint("AI", it, accent = true) }
+            if (st.monitors && s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
+                val warns = Engine.warningsBeforeLock(s)
+                val used = p?.distractions ?: 0
+                val then = if (st.strong) "잠겨요" else "${s.managerName}에게 알려요"
+                Text(
+                    "집중 시간이라 유튜브·인스타·게임 같은 오락 앱은 막혀요." + when {
+                        warns < 0 -> ""
+                        warns == 0 -> " 열면 바로 $then."
+                        else -> " 경고 ${warns}번 뒤에는 $then" + if (used > 0) " (지금 경고 ${used.coerceAtMost(warns)}/$warns)." else "."
+                    },
+                    fontSize = 14.sp,
+                    color = if (used > 0) C.Bad else C.Muted,
+                )
+            }
+            ActionButton(actionFor(current, state, st, dk), current, nav, big = true)
         }
-        if (current.needsPhoto) {
-            Hint(
-                "📸",
-                "끝나면 사진으로 인증해요. " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(current)) +
-                    if (current.criteria.isNotBlank()) " (기준: ${current.criteria})" else "",
-            )
-        }
-        p?.lastFeedback?.takeIf { it.isNotBlank() }?.let { Hint("💬", it) }
-        if (st.monitors && s.blockDistractions && Policy.activeFocus(st, now)?.id == current.id) {
-            val warns = Engine.warningsBeforeLock(s)
-            val used = p?.distractions ?: 0
-            val then = if (st.strong) "잠겨요" else "${s.managerName}에게 알려요"
-            Text(
-                "📵 집중 시간이라 유튜브·인스타·게임 같은 오락 앱은 막혀요." + when {
-                    warns < 0 -> ""
-                    warns == 0 -> " 열면 바로 $then."
-                    else -> " 경고 ${warns}번 뒤에는 $then" + if (used > 0) " (지금 경고 ${used.coerceAtMost(warns)}/$warns)." else "."
-                },
-                fontSize = 14.sp,
-                color = if (used > 0) C.Bad else C.Muted,
-            )
-        }
-        ActionButton(actionFor(current, state, st, dk), current, nav, big = true)
+        // 오른쪽 위 「지금」 표
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 10.dp))
+                .background(C.Primary)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) { Text("지금", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
     }
 }
 
+/** 작은 글자 표시 + 설명 (예전 이모지 자리) */
 @Composable
-private fun Hint(icon: String, text: String) {
+private fun Hint(tag: String, text: String, accent: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.85f))
+            .clip(RoundedCornerShape(12.dp))
+            .background(C.Surface2)
             .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(icon, fontSize = 16.sp)
-        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .padding(top = 1.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (accent) C.Primary else Color.White)
+                .border(1.dp, if (accent) C.Primary else C.Line, RoundedCornerShape(6.dp))
+                .padding(horizontal = 7.dp, vertical = 1.dp),
+        ) { Text(tag, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = if (accent) Color.White else C.Text2) }
+        Spacer(Modifier.width(10.dp))
         Text(text, fontSize = 15.sp, color = C.Text2)
     }
-}
-
-@Composable
-private fun Chip(text: String, fg: Color, bg: Color) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = fg) }
-}
-
-@Composable
-private fun KindIcon(kind: String, size: Int, bg: Color = kindTint(kind)) {
-    Box(
-        Modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(bg),
-        contentAlignment = Alignment.Center,
-    ) { Text(kindEmoji(kind), fontSize = (size * 0.46f).sp) }
 }
 
 @Composable
 private fun QuickTiles(st: LocalState, nav: Nav, columns: Int) {
     val unread = Qna.unread(st)
     val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-        { m -> Tile("❓", "질문하기", { nav.screen = Screen.Qna }, m, sub = if (unread > 0) "새 답이 왔어요" else "모르는 문제 물어보기", badge = if (unread > 0) "새 답 $unread" else "") },
-        { m -> Tile("📅", "내 일정", { nav.screen = Screen.Plan() }, m, sub = "하루·일주일 보기") },
-        { m -> Tile("📒", "오답 노트", { nav.screen = Screen.Notes }, m, sub = "틀린 문제 다시 풀기") },
-        { m -> Tile("📝", "일과표 사진", { nav.screen = Screen.Paper() }, m, sub = "종이 일과표 올리기") },
+        { m -> Tile(Ic.Help, "질문하기", { nav.screen = Screen.Qna }, m, sub = if (unread > 0) "새 답이 왔어요" else "모르는 문제 물어보기", badge = if (unread > 0) "새 답 $unread" else "") },
+        { m -> Tile(Ic.Calendar, "내 일정", { nav.screen = Screen.Plan() }, m, sub = "하루·일주일 보기") },
+        { m -> Tile(Ic.Book, "오답 노트", { nav.screen = Screen.Notes }, m, sub = "틀린 문제 다시 풀기") },
+        { m -> Tile(Ic.Photo, "일과표 사진", { nav.screen = Screen.Paper() }, m, sub = "종이 일과표 올리기") },
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         tiles.chunked(columns).forEach { row ->
@@ -473,48 +500,51 @@ private fun QuickTiles(st: LocalState, nav: Nav, columns: Int) {
     }
 }
 
+/** 오늘 일과표: 시간 · 과목 색 막대 · 제목 · 상태 (웹 .timeline) */
 @Composable
 private fun Timetable(st: LocalState, items: List<ScheduleItem>, minute: Int, mine: Boolean) {
     val s = st.settings
     val (done, req) = requiredDone(items, st)
     Section {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("📅 오늘 일과표", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (req > 0) Pill("인증 $done/$req", if (done == req) C.Ok else C.PrimaryDeep, if (done == req) C.OkSoft else C.PrimarySoft)
+            Text("오늘 일과표", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            if (req > 0) DotPill("인증 $done/$req", if (done == req) C.Ok else C.Primary)
         }
-        if (req > 0) ProgressBar(done / req.toFloat(), height = 6.dp)
+        if (req > 0) ProgressBar(done / req.toFloat())
         if (items.isEmpty()) {
             Text(
                 if (Plans.canEdit(st)) "오늘 일과표가 아직 없어요. 일과표 사진을 올리거나 「내 일정」에서 직접 넣어요." else "오늘 일과표가 아직 없어요. 종이에 쓴 일과표를 찍어서 올려 주세요.",
                 fontSize = 16.sp, color = C.Muted,
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items.forEach { item ->
+        Column {
+            items.forEachIndexed { i, item ->
                 val state = st.states[item.id] ?: ""
                 val isNow = minute >= item.startMin && minute < item.endMin
                 val past = item.endMin <= minute && state in setOf("", "done", "exempt", "free", "upcoming")
+                if (i > 0 && !isNow) Box(Modifier.padding(start = 70.dp).fillMaxWidth().height(1.dp).background(C.Line))
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(if (isNow) C.PrimarySoft else Color.Transparent)
-                        .padding(vertical = 8.dp, horizontal = 8.dp)
-                        .alpha(if (past) 0.55f else 1f),
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                        .alpha(if (past) 0.5f else 1f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.width(54.dp)) {
-                        Text(item.start, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (isNow) C.PrimaryDeep else C.Text2)
-                        Text(item.end, fontSize = 13.sp, color = C.Muted)
+                        Text(item.start, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
+                        Text(item.end, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Muted)
                     }
-                    KindIcon(item.kind, 38, if (isNow) Color.White else kindTint(item.kind))
+                    SubjectBar(item)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text(item.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         val tags = buildList {
                             if (item.subject.isNotBlank() && item.subject != "기타") add(item.subject)
-                            if (item.needsPhoto) add("📸 인증")
-                            if (item.needsQuiz) add("🧠 퀴즈")
+                            if (item.needsPhoto) add("인증")
+                            if (item.needsQuiz) add("퀴즈")
                         }
                         if (tags.isNotEmpty()) Text(tags.joinToString(" · "), fontSize = 13.sp, color = C.Muted)
                     }
@@ -522,7 +552,7 @@ private fun Timetable(st: LocalState, items: List<ScheduleItem>, minute: Int, mi
                 }
             }
         }
-        if (mine) Text("✏️ 내가 올린 일과표예요 (${s.managerName}도 고칠 수 있어요)", fontSize = 13.sp, color = C.Muted)
+        if (mine) Text("내가 올린 일과표예요 (${s.managerName}도 고칠 수 있어요)", fontSize = 13.sp, color = C.Muted)
     }
 }
 

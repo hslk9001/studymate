@@ -5,6 +5,7 @@ import { useApp } from '../state';
 import { dayResult, type DayResult } from '../outcomes';
 import type { Schedule, Submission } from '../types';
 import { dateKey } from '../util';
+import { Icon } from '../icons';
 
 type Lite = Omit<Submission, 'photo'>;
 export const DOW_MON = ['월', '화', '수', '목', '금', '토', '일'];
@@ -131,13 +132,13 @@ export function MonthView() {
     <div class="month">
       <div class="datenav">
         <button class="btn ghost" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="지난달">
-          ◀
+          <Icon name="chevL" size={18} />
         </button>
         <h2>
-          📆 {y}년 {m}월{month === thisMonth && <span class="muted small"> 이번 달</span>}
+          {y}년 {m}월{month === thisMonth && <span class="muted small"> 이번 달</span>}
         </h2>
         <button class="btn ghost" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth} aria-label="다음 달">
-          ▶
+          <Icon name="chevR" size={18} />
         </button>
         {month !== thisMonth && (
           <button class="btn ghost small" onClick={() => setMonth(thisMonth)}>
@@ -151,7 +152,7 @@ export function MonthView() {
         <>
           <div class="stats">
             <div class={`stat ${st.dueDays > 0 && st.allDays === st.dueDays ? 'ok' : ''}`}>
-              <span class="stat-label">🔥 다 한 날</span>
+              <span class="stat-label">다 한 날</span>
               <span class="stat-val">
                 {st.allDays}
                 <small>/ {st.dueDays}일</small>
@@ -159,7 +160,7 @@ export function MonthView() {
               <span class="stat-sub">{st.best > 0 ? `이 달 가장 긴 연속 ${st.best}일` : '아직 다 한 날이 없어요'}</span>
             </div>
             <div class={`stat ${st.rate !== null && st.rate >= 80 ? 'ok' : st.rate !== null && st.rate < 50 ? 'bad' : ''}`}>
-              <span class="stat-label">📸 인증률</span>
+              <span class="stat-label">인증률</span>
               <span class="stat-val">
                 {st.rate ?? '–'}
                 <small>%</small>
@@ -172,7 +173,7 @@ export function MonthView() {
               </span>
             </div>
             <div class={`stat ${weak ? 'warn' : ''}`}>
-              <span class="stat-label">📉 약한 요일</span>
+              <span class="stat-label">약한 요일</span>
               <span class="stat-now">{weak ? `${DOW_MON[weak.lo.i]}요일` : st.dueDays >= 5 ? '고르게 잘했어요' : '기록이 더 필요해요'}</span>
               <span class="stat-sub">
                 {weak
@@ -197,7 +198,7 @@ export function MonthView() {
               {days.map((d) => {
                 const tone = d.future ? 'future' : toneOf(d.r);
                 const due = d.r.done + d.r.missed;
-                const v = tone === 'all' ? '🔥' : tone === 'later' ? '…' : tone === 'none' || tone === 'future' ? '' : `${d.r.done}/${due}`;
+                const v = tone === 'all' ? '다 함' : tone === 'later' ? '하는 중' : tone === 'none' || tone === 'future' ? '' : `${d.r.done}/${due}`;
                 return (
                   <button
                     key={d.date}
@@ -239,7 +240,7 @@ export function MonthView() {
                   </div>
                 ))}
               </div>
-              <p class="small muted">약한 요일은 일과표를 가볍게 짜거나, 그 요일 아침에 📌 메모로 응원해 보세요.</p>
+              <p class="small muted">약한 요일은 일과표를 가볍게 짜거나, 그 요일 아침에 메모로 응원해 보세요.</p>
             </section>
           )}
         </>

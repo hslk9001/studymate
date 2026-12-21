@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, deviceIcon, deviceLabel, isOnline } from '../state';
+import { useApp, deviceLabel, isOnline } from '../state';
+import { DeviceIcon } from '../icons';
+import { getLook, setLook, type Look } from '../look';
 import { pairingCode } from '../db';
 import {
   type DeviceMode,
@@ -42,11 +44,11 @@ const clean = (xs: string[], lower = false) => [...new Set(xs.map((x) => (lower 
 
 type Section = 'devices' | 'rules' | 'ai' | 'notify' | 'security';
 const SECTIONS: [Section, string][] = [
-  ['devices', '📱 기기'],
-  ['rules', '📏 규칙'],
-  ['ai', '🤖 AI'],
-  ['notify', '🔔 알림'],
-  ['security', '🔑 보안·기타'],
+  ['devices', '기기'],
+  ['rules', '규칙'],
+  ['ai', 'AI'],
+  ['notify', '알림'],
+  ['security', '보안·기타'],
 ];
 
 const QNA_GUIDE_HINT: Record<string, string> = {
@@ -58,6 +60,39 @@ const QNA_GUIDE_HINT: Record<string, string> = {
   기타: '예) 과목이 애매하면 먼저 어떤 과목인지 확인하고 답해 줘.',
 };
 
+const LOOKS: [Look, string][] = [
+  ['auto', '자동'],
+  ['glass', '리퀴드 글래스'],
+  ['flat', '기본'],
+];
+
+/** 이 기기(브라우저)에만 저장되는 화면 모양 */
+function LookCard() {
+  const [look, setL] = useState<Look>(getLook());
+  return (
+    <section class="card">
+      <h3>이 기기 화면 모양</h3>
+      <div class="seg small" role="radiogroup" aria-label="화면 모양">
+        {LOOKS.map(([v, label]) => (
+          <button
+            key={v}
+            class={look === v ? 'on' : ''}
+            role="radio"
+            aria-checked={look === v}
+            onClick={() => {
+              setLook(v);
+              setL(v);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p class="muted small">자동이면 아이폰·아이패드·맥에서는 리퀴드 글래스, 다른 기기에서는 기본 모양이에요. 이 기기에만 저장돼요.</p>
+    </section>
+  );
+}
+
 export function SettingsPage({ initialSection }: { initialSection?: string }) {
   const { person } = useApp();
   const [sec, setSec] = useState<Section>(SECTIONS.some(([s]) => s === initialSection) ? (initialSection as Section) : 'devices');
@@ -67,7 +102,7 @@ export function SettingsPage({ initialSection }: { initialSection?: string }) {
 
   return (
     <div class="page settings">
-      <h2 class="page-title">⚙️ 설정</h2>
+      <h2 class="page-title">설정</h2>
       <nav class="subnav" aria-label="설정 메뉴">
         {SECTIONS.map(([s, label]) => (
           <button key={s} class={sec === s ? 'on' : ''} onClick={() => setSec(s)}>
@@ -76,7 +111,7 @@ export function SettingsPage({ initialSection }: { initialSection?: string }) {
         ))}
       </nav>
       <p class="muted small scope-note">
-        {sec === 'ai' || sec === 'notify' ? '👥 모든 사람 공통 설정이에요.' : `👤 ${person.name}에게만 적용돼요.`}
+        {sec === 'ai' || sec === 'notify' ? '모든 사람 공통 설정이에요.' : `${person.name}에게만 적용돼요.`}
       </p>
       {sec === 'devices' && <DevicesSection />}
       {sec === 'rules' && <RulesSection />}
@@ -110,10 +145,10 @@ function DevicesSection() {
         <div class="seg wrap">
           {(
             [
-              ['android', '📱 안드로이드'],
-              ['windows', '💻 윈도우 PC'],
-              ['ios', '🍎 아이폰·아이패드'],
-              ['google', '📧 구글 로그인'],
+              ['android', '안드로이드'],
+              ['windows', '윈도우 PC'],
+              ['ios', '아이폰·아이패드'],
+              ['google', '구글 로그인'],
             ] as [Platform, string][]
           ).map(([p, l]) => (
             <button key={p} class={platform === p ? 'on' : ''} onClick={() => setPlatform(p)}>
@@ -246,7 +281,7 @@ function DevicesSection() {
           {devices.map((d) => (
             <li key={d.id}>
               <div>
-                {deviceIcon(d)} <b>{deviceLabel(d)}</b> <span class="muted small">{d.model}</span>
+                <DeviceIcon d={d} /> <b>{deviceLabel(d)}</b> <span class="muted small">{d.model}</span>
                 <br />
                 <span class="muted small">
                   {isOnline(d) ? '연결됨' : `마지막 연결 ${agoLabel(d.lastSeen)}`} · 앱 {d.appVersion || '?'}
@@ -299,7 +334,7 @@ function useDraft() {
   };
 }
 
-function SaveBar({ dirty, busy, onSave, label = '💾 저장' }: { dirty: boolean; busy: boolean; onSave: () => void; label?: string }) {
+function SaveBar({ dirty, busy, onSave, label = '저장' }: { dirty: boolean; busy: boolean; onSave: () => void; label?: string }) {
   return (
     <div class={`savebar ${dirty ? 'dirty' : ''}`}>
       <span class="muted small">{dirty ? '저장하지 않은 변경이 있어요' : '저장됨'}</span>
@@ -350,7 +385,7 @@ function RulesSection() {
   return (
     <div class="form">
       <section class="card">
-        <h3>📸 인증 · 퀴즈</h3>
+        <h3>인증 · 퀴즈</h3>
         <p class="muted small">
           과목마다 사진 기준이 달라요: 수학은 문제와 풀이 과정, 국어·영어는 밑줄·필기, 탐구·한국사는 공부한 개념 페이지. 복습 퀴즈는 탐구·한국사만 기본으로 자동 출제돼요
           (일과표에서 항목마다 바꿀 수 있어요).
@@ -394,11 +429,11 @@ function RulesSection() {
         </div>
         <label class="toggle">
           <input type="checkbox" checked={s.qnaAutoAi} onChange={(e) => set({ qnaAutoAi: (e.target as HTMLInputElement).checked })} />
-          ❓ 질문이 오면 항상 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
+          질문이 오면 항상 AI가 먼저 바로 답하기 (형은 나중에 덧붙일 수 있어요)
         </label>
         <label class="toggle">
           <input type="checkbox" checked={s.qnaAutoNight !== false} onChange={(e) => set({ qnaAutoNight: (e.target as HTMLInputElement).checked })} />
-          🌙 밤에는 AI가 먼저 바로 답하기 (형이 자는 시간)
+          밤에는 AI가 먼저 바로 답하기 (형이 자는 시간)
         </label>
         {s.qnaAutoNight !== false && (
           <div class="row wrap">
@@ -416,9 +451,9 @@ function RulesSection() {
       </section>
 
       <section class="card">
-        <h3>🧑‍🏫 질문 답변 가이드</h3>
+        <h3>질문 답변 가이드</h3>
         <p class="muted small">
-          AI가 질문에 답할 때(🤖 AI 초안, 자동 답) 이 지침을 따라요. 공통 지침 + 질문한 과목의 지침이 같이 적용돼요. 비워 두면 기본(친절하게 단계별로 설명)대로 답해요.
+          AI가 질문에 답할 때(AI 초안, 자동 답) 이 지침을 따라요. 공통 지침 + 질문한 과목의 지침이 같이 적용돼요. 비워 두면 기본(친절하게 단계별로 설명)대로 답해요.
         </p>
         <label>
           공통 지침
@@ -447,16 +482,16 @@ function RulesSection() {
 
       {onlyTutor ? (
         <section class="card muted small">
-          {person.name}의 기기가 모두 「{MODE_LABEL.tutor}」라서 딴짓 차단·잠금 규칙은 쓰이지 않아요. 기기 관리 강도는 「📱 기기」에서 바꿀 수 있어요.
+          {person.name}의 기기가 모두 「{MODE_LABEL.tutor}」라서 딴짓 차단·잠금 규칙은 쓰이지 않아요. 기기 관리 강도는 「기기」에서 바꿀 수 있어요.
         </section>
       ) : (
         <>
           <section class="card">
-            <h3>🎮 집중 시간 오락 차단 (태블릿)</h3>
+            <h3>집중 시간 오락 차단 (태블릿)</h3>
             <p class="muted small">
               일과표에서 <b>휴식·식사·취침·아픔·병원</b>이 아닌 모든 일정이 집중 시간이에요. 오락 앱을 열면 기기가 바로 되돌리고 <b>경고</b>를 띄워요.
               <br />
-              🔒 강하게: 경고를 다 쓰고 또 열면 <b>잠기고</b> 알림이 와요. ⚠️ 약하게: 잠그지 않고 그 횟수에 형에게 <b>알림</b>만 와요.
+              강하게: 경고를 다 쓰고 또 열면 <b>잠기고</b> 알림이 와요. 약하게: 잠그지 않고 그 횟수에 형에게 <b>알림</b>만 와요.
             </p>
             <label class="toggle">
               <input type="checkbox" checked={s.blockDistractions} onChange={(e) => set({ blockDistractions: (e.target as HTMLInputElement).checked })} />
@@ -468,7 +503,7 @@ function RulesSection() {
             </label>
             <label class="toggle">
               <input type="checkbox" checked={s.aiAppCheck ?? true} onChange={(e) => set({ aiAppCheck: (e.target as HTMLInputElement).checked })} />
-              🤖 목록에 없는 앱·프로그램·사이트는 AI가 오락인지 판단하기 (앱마다 한 번, 하루 최대 40번)
+              목록에 없는 앱·프로그램·사이트는 AI가 오락인지 판단하기 (앱마다 한 번, 하루 최대 40번)
             </label>
             <label>
               몇 번째에 잠글까요(약하게: 알릴까요)? <span class="muted small">(그 전까지는 경고만 · 0 = 경고만)</span>
@@ -497,7 +532,7 @@ function RulesSection() {
           </section>
 
           <section class="card">
-            <h3>💻 PC</h3>
+            <h3>PC</h3>
             <label class="toggle">
               <input type="checkbox" checked={s.pcBlockDuringStudy} onChange={(e) => set({ pcBlockDuringStudy: (e.target as HTMLInputElement).checked })} />
               집중 시간에 아래 프로그램은 끄고, 아래 말이 제목에 있는 창(사이트)은 내리고 경고하기
@@ -542,7 +577,7 @@ function RulesSection() {
           </section>
         </>
       )}
-      <SaveBar dirty={dirty} busy={busy} onSave={save} label="💾 규칙 저장" />
+      <SaveBar dirty={dirty} busy={busy} onSave={save} label="규칙 저장" />
     </div>
   );
 }
@@ -600,7 +635,7 @@ function AiSection() {
   return (
     <div class="form">
       <section class="card">
-        <h3>🤖 AI 회사 · 모델 · 키</h3>
+        <h3>AI 회사 · 모델 · 키</h3>
         <AiFields g={d.g} set={d.setG} sec={d.sec} setSec={d.setSec} toast={toast} />
         <p class="muted small">
           키는 형 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 크지 않게 각 회사 사이트에서 월 사용 한도를 걸어 두세요.
@@ -608,7 +643,7 @@ function AiSection() {
       </section>
       <AiUsageCard />
       <section class="card">
-        <h3>👤 이름</h3>
+        <h3>이름</h3>
         <label>
           학생들이 나를 부르는 호칭
           <input value={d.g.managerName} onInput={(e) => d.setG({ managerName: (e.target as HTMLInputElement).value })} />
@@ -659,7 +694,7 @@ function NotifySection() {
   return (
     <div class="form">
       <section class="card">
-        <h3>🔔 내 기기로 알림 받기 (ntfy)</h3>
+        <h3>내 기기로 알림 받기 (ntfy)</h3>
         <p class="muted small">인증 사진·질문·잠금·딴짓 보고가 오면 알려 줘요. 모든 학생의 알림이 한 토픽으로 오고, 알림 제목에 학생 이름이 붙어요.</p>
         <ol class="steps">
           <li>App Store에서 <b>ntfy</b> 앱을 설치해요.</li>
@@ -685,7 +720,7 @@ function NotifySection() {
         </div>
         <label class="toggle">
           <input type="checkbox" checked={d.g.dailyDigest !== false} onChange={(e) => d.setG({ dailyDigest: (e.target as HTMLInputElement).checked })} />
-          📊 하루 마무리 알림 받기
+          하루 마무리 알림 받기
         </label>
         <p class="muted small">그날 마지막 일정이 끝나고 30분 뒤(늦어도 밤 11시 55분)에 「인증 5/6 · 못 한 것 · 퀴즈 점수 · 오락 시도」를 한 번 보내요. 내일 일과표가 비어 있으면 넣어 달라고도 알려 줘요. 안드로이드 태블릿이 보내요.</p>
         <details class="small">
@@ -719,7 +754,7 @@ function SecuritySection() {
     <div class="form">
       {strong && (
         <section class="card">
-          <h3>🔑 보호자 긴급 해제 PIN</h3>
+          <h3>보호자 긴급 해제 PIN</h3>
           <p class="muted small">
             잠긴 기기의 「보호자 PIN」에 넣으면 정해진 시간 동안 잠금이 풀리고 알림이 와요. 지금: {settings.pinHash ? '설정됨' : <b class="danger-text">없음</b>}
           </p>
@@ -767,7 +802,7 @@ function SecuritySection() {
 
       {person.kind === 'family' && (
         <section class="card">
-          <h3>📵 아이폰을 잠그고 싶다면</h3>
+          <h3>아이폰을 잠그고 싶다면</h3>
           <p class="small">
             아이폰은 애플 정책상 다른 앱이 잠글 수 없어요. 대신 애플의 <b>스크린 타임</b>(가족 공유)으로 이 아이패드에서 원격으로 다운타임을 걸 수 있어요.
           </p>
@@ -778,19 +813,20 @@ function SecuritySection() {
               잠그고 싶을 때: <b>다운타임 → 「내일까지 다운타임 켜기」</b> (또는 공부 시간마다 일정으로).
             </li>
           </ol>
-          <p class="muted small">일정 알림·사진 인증·질문은 아이폰에서도 학생 웹앱으로 쓸 수 있어요 (「📱 기기 → 🍎 아이폰·아이패드」).</p>
+          <p class="muted small">일정 알림·사진 인증·질문은 아이폰에서도 학생 웹앱으로 쓸 수 있어요 (「기기 → 아이폰·아이패드」).</p>
         </section>
       )}
 
+      <LookCard />
       <section class="card">
-        <h3>ℹ️ 버전</h3>
+        <h3>버전</h3>
         <p class="small">
           매니저 웹앱 <code>{__BUILD_ID__.slice(0, 7)}</code> · 새 버전이 나오면 자동으로 새로고침돼요. 안드로이드 앱과 PC 프로그램도 3시간마다 스스로 업데이트를 확인해요.
         </p>
         <ul class="small">
           {devices.map((d) => (
             <li key={d.id}>
-              {deviceIcon(d)} {deviceLabel(d)}: {d.appVersion || '?'}
+              <DeviceIcon d={d} /> {deviceLabel(d)}: {d.appVersion || '?'}
             </li>
           ))}
         </ul>
@@ -806,5 +842,5 @@ function GlobalPeek() {
   const mine = pickGlobal(settings);
   const differs = (Object.keys(global) as (keyof GlobalSettings)[]).some((k) => JSON.stringify(mine[k] ?? null) !== JSON.stringify(global[k] ?? null));
   if (!differs) return null;
-  return <p class="muted small">공통 설정이 아직 이 사람에게 다 복사되지 않았어요. 「🤖 AI」에서 한 번 저장하면 맞춰져요.</p>;
+  return <p class="muted small">공통 설정이 아직 이 사람에게 다 복사되지 않았어요. 「AI」에서 한 번 저장하면 맞춰져요.</p>;
 }

@@ -184,13 +184,13 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
       />
 
       {remote?.source === 'student' && (
-        <div class="alert">🗓️ 이 일과표는 {settings.studentName}이(가) 종이를 찍어 올린 거예요. 확인하고 고칠 게 있으면 고쳐서 저장하세요.</div>
+        <div class="alert">이 일과표는 {settings.studentName}이(가) 종이를 찍어 올린 거예요. 확인하고 고칠 게 있으면 고쳐서 저장하세요.</div>
       )}
 
       <section class="card">
         <div class="row wrap">
           <button class="btn primary" disabled={!!busy} onClick={() => fileRef.current?.click()}>
-            📷 종이 일과표 사진으로 입력
+            종이 일과표 사진으로 입력
           </button>
           <button class="btn" onClick={() => change([...items, newItem(items[items.length - 1])])}>
             ＋ 항목 추가
@@ -264,7 +264,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                   class={`chip ${isFocusKind(it.kind) ? 'warn' : 'ok'}`}
                   title={isFocusKind(it.kind) ? '쉬는 시간 계열이 아니라서 유튜브·인스타·게임 같은 오락을 열면 경고 → 잠금' : '쉬는 시간이라 오락 앱을 막지 않아요'}
                 >
-                  {isFocusKind(it.kind) ? '📵 오락 차단' : '☕ 자유'}
+                  {isFocusKind(it.kind) ? '오락 차단' : '자유'}
                 </span>
                 {it.kind !== 'quiz' && (
                   <label class="toggle">
@@ -278,7 +278,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                 )}
                 <button class="btn ghost small" onClick={() => setEditing(it)}>
                   자세히{it.criteria ? ' ✎' : ''}
-                  {it.quiz.mode !== 'none' ? ' 🧠' : ''}
+                  {it.quiz.mode !== 'none' ? ' · 퀴즈' : ''}
                 </button>
                 <button class="btn ghost small danger-text" onClick={() => change(items.filter((x) => x.id !== it.id))}>
                   삭제
@@ -289,17 +289,17 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
           </div>
         )}
         <label class="block">
-          메모 <span class="muted small">· 학생 첫 화면 맨 위에 「📌 메모」로 보여요</span>
+          메모 <span class="muted small">· 학생 첫 화면 맨 위에 「메모」로 보여요</span>
           <input value={note} placeholder="예: 오늘은 수학 오답 꼭 다시 보기!"  onInput={(e) => { setNote((e.target as HTMLInputElement).value); setDirty(true); }} />
         </label>
       </section>
 
       <div class="savebar">
         <button class="btn ghost" disabled={!!busy || items.length === 0} onClick={() => setRepeatOpen(true)}>
-          🔁 다른 날에도 넣기
+          다른 날에도 넣기
         </button>
         <button class="btn primary" disabled={!!busy || !dirty} onClick={save}>
-          {dirty ? '💾 저장' : '저장됨'}
+          {dirty ? '저장' : '저장됨'}
         </button>
       </div>
 
@@ -352,7 +352,7 @@ function RepeatModal({
   const md = (k: string) => `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}`;
   return (
     <Modal onClose={onClose}>
-      <h3>🔁 다른 날에도 넣기</h3>
+      <h3>다른 날에도 넣기</h3>
       <p class="muted small">지금 일과표({md(date)} {DOW_LABEL[dowOf(date)]})를 고른 요일마다 넣어요. 학교 가는 날처럼 매주 같은 일정에 좋아요.</p>
       <div class="label">요일</div>
       <div class="dow-pick">
@@ -473,7 +473,7 @@ function ItemModal({
           const g = subjectGroup(it.subject, it.title);
           return (
             <p class="muted small">
-              📌 {GROUP_LABEL[g]} 기본 규칙: {photoHint(g)} {quizByDefault(g) ? '복습 퀴즈가 자동으로 나와요.' : '복습 퀴즈는 기본으로 없어요.'}
+              {GROUP_LABEL[g]} 기본 규칙: {photoHint(g)} {quizByDefault(g) ? '복습 퀴즈가 자동으로 나와요.' : '복습 퀴즈는 기본으로 없어요.'}
             </p>
           );
         })()}
@@ -482,7 +482,7 @@ function ItemModal({
           <textarea rows={3} value={it.criteria} onInput={(e) => set({ criteria: (e.target as HTMLTextAreaElement).value })} />
         </label>
 
-        <h4>🧠 복습 퀴즈</h4>
+        <h4>복습 퀴즈</h4>
         <div class="row wrap">
           <select
             value={it.quiz.mode}
@@ -586,7 +586,7 @@ function ItemModal({
                 ＋ 주관식
               </button>
               <button class="btn primary" disabled={busy} onClick={aiQuiz}>
-                {busy ? <Spinner /> : '🤖'} AI로 {it.quiz.count || 3}문제 만들기
+                {busy && <Spinner />} AI로 {it.quiz.count || 3}문제 만들기
               </button>
             </div>
           </div>

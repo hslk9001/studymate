@@ -85,21 +85,21 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
 
   return (
     <div class="setup">
-      <h1>📘 스터디 매니저</h1>
+      <h1>스터디 매니저</h1>
       {step === 'start' && (
         <>
           <p class="muted">가족이나 과외 학생의 일과표·인증 사진·질문을 한곳에서 관리해요.</p>
           <div class="choice-list">
             <button class="choice big" onClick={() => needFirebase('global')} disabled={busy}>
-              <b>✨ 처음 시작하기</b>
+              <b>처음 시작하기</b>
               <span class="muted small">Firebase 프로젝트를 연결하고 형 공간을 새로 만들어요 (README 「1. Firebase 만들기」 먼저)</span>
             </button>
             <button class="choice big" onClick={() => needFirebase('google')} disabled={busy}>
-              <b>🔐 구글 계정으로 되찾기</b>
+              <b>구글 계정으로 되찾기</b>
               <span class="muted small">다른 기기에서 구글 계정에 저장해 둔 사람 목록을 불러와요</span>
             </button>
             <button class="choice big" onClick={() => setStep('code')} disabled={busy}>
-              <b>🔗 매니저 코드로 접속</b>
+              <b>매니저 코드로 접속</b>
               <span class="muted small">다른 매니저 기기의 「사람 관리 → 다른 매니저 기기 연결」 코드 (SMH1.…)</span>
             </button>
           </div>
@@ -146,7 +146,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
 
       {step === 'google' && fb && (
         <div class="card">
-          <h3>🔐 구글 계정의 사람 목록</h3>
+          <h3>구글 계정의 사람 목록</h3>
           {user && <p class="muted small">로그인: {user.email}</p>}
           {busy && <p class="muted">불러오는 중…</p>}
           {hubs && hubs.length === 0 && (
@@ -227,7 +227,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
         </div>
       )}
 
-      {err && <div class="alert err">⚠️ {err}</div>}
+      {err && <div class="alert err">{err}</div>}
       {rulesHint && <RulesHelp />}
     </div>
   );
@@ -287,7 +287,7 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
         학생들이 나를 부르는 호칭
         <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
-      <h4>🤖 AI</h4>
+      <h4>AI</h4>
       <AiFields compact g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
       {msg && <div class="alert err">{msg}</div>}
       <div class="row">
@@ -363,7 +363,7 @@ export function PersonForm({
               setMode(k === 'tutee' ? 'tutor' : 'strong');
             }}
           >
-            {k === 'tutee' ? '🎓' : '🏠'} {PERSON_KIND_LABEL[k]}
+            {PERSON_KIND_LABEL[k]}
           </button>
         ))}
       </div>

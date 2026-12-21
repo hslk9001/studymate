@@ -50,7 +50,7 @@ object Streak {
     /** 학생 첫 화면 한 줄 (보여 줄 게 없으면 null) */
     fun message(past: Int, today: String): String? = when {
         today == "complete" -> "🔥 ${past + 1}일 연속 다 했어요!"
-        today == "broken" -> if (past > 0) "😢 ${past}일 이어 온 기록이 끊겼어요. 내일 다시 시작해요" else null
+        today == "broken" -> if (past > 0) "${past}일 이어 온 기록이 끊겼어요. 내일 다시 시작해요" else null
         past > 0 -> "🔥 ${past}일 연속 중 · 오늘도 다 하면 ${past + 1}일!"
         today == "progress" -> "오늘 할 일을 다 하면 🔥 1일째!"
         else -> null
@@ -65,7 +65,7 @@ object Streak {
 
     /** 🎁 보상 목표 진행: 연속 기록이 목표 일수의 배수가 되면 달성 (7일 목표면 7·14·21일째). types.ts·outcomes.ts 와 같은 규칙 */
     data class RewardProgress(val have: Int, val need: Int, val reached: Boolean, val text: String) {
-        val label: String get() = if (reached) "🎉 ${need}일 연속 달성! 「$text」" else "🎁 ${need}일 연속 다 하면 「$text」"
+        val label: String get() = if (reached) "🎉 ${need}일 연속 달성! 「$text」" else "${need}일 연속 다 하면 「$text」"
     }
 
     fun reward(goal: RewardGoal, past: Int, today: String): RewardProgress? {

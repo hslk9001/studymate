@@ -108,7 +108,7 @@ fun NotebookScreen(st: LocalState, nav: Nav) {
     ) {
         Column(Modifier.widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📒 오답 노트", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("오답 노트", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 TextButton({ nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
             when {
@@ -132,7 +132,7 @@ fun NotebookScreen(st: LocalState, nav: Nav) {
                         subjects.forEach { sub ->
                             FilterChip(selected = subject == sub, onClick = { subject = if (subject == sub) "" else sub }, label = { Text(sub, fontSize = 15.sp) })
                         }
-                        FilterChip(selected = showKnown, onClick = { showKnown = !showKnown }, label = { Text("✅ 알게 된 문제도 보기", fontSize = 15.sp) })
+                        FilterChip(selected = showKnown, onClick = { showKnown = !showKnown }, label = { Text("알게 된 문제도 보기", fontSize = 15.sp) })
                     }
                     if (shown.isEmpty()) Text("이 조건에 맞는 문제가 없어요.", color = C.Muted)
                     shown.forEach { w -> NoteCard(w, w.key in known, onKnown = { mark(w.key, it) }) }
@@ -153,7 +153,7 @@ internal fun NoteCard(w: Notebook.Wrong, known: Boolean, onKnown: (Boolean) -> U
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(Notebook.subjectOf(w), C.Primary, C.PrimarySoft)
             Text("${mdText(w.date)} · ${w.title}", fontSize = 14.sp, color = C.Muted, modifier = Modifier.weight(1f))
-            if (known) Pill("✅ 알아요", C.Ok, C.OkSoft)
+            if (known) Pill("알아요", C.Ok, C.OkSoft)
         }
         Text(q.q, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         if (mc) {
@@ -177,7 +177,7 @@ internal fun NoteCard(w: Notebook.Wrong, known: Boolean, onKnown: (Boolean) -> U
             if (pick.isNotEmpty()) {
                 val right = Notebook.isRight(q, pick)
                 Text(
-                    if (right) "⭕ 맞았어요!" else "❌ 아쉬워요. 정답은 「${q.answer}」",
+                    if (right) "맞았어요!" else "아쉬워요. 정답은 「${q.answer}」",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (right) C.Ok else C.Bad,
@@ -185,16 +185,16 @@ internal fun NoteCard(w: Notebook.Wrong, known: Boolean, onKnown: (Boolean) -> U
             }
         } else if (!revealed) {
             Text("머릿속으로 답을 떠올려 본 다음 눌러요.", fontSize = 14.sp, color = C.Muted)
-            SoftButton("👀 정답 보기", { revealed = true })
+            SoftButton("정답 보기", { revealed = true })
         } else {
             Text("정답: ${q.answer}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.Ok)
         }
         if (answered) {
             Text("지난번에 쓴 답: ${w.given.ifBlank { "(빈칸)" }}", fontSize = 14.sp, color = C.Muted)
             val why = q.explanation.ifBlank { w.feedback }
-            if (why.isNotBlank()) Text("💡 $why", fontSize = 15.sp)
+            if (why.isNotBlank()) Text("해설: $why", fontSize = 15.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!known) BigButton("✅ 이제 알아요", { onKnown(true) }, color = C.Ok)
+                if (!known) BigButton("이제 알아요", { onKnown(true) }, color = C.Ok)
                 else SoftButton("아직 헷갈려요", { onKnown(false) })
                 if (mc) SoftButton("다시 풀기", { pick = "" })
             }

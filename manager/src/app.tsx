@@ -10,7 +10,8 @@ import {
   migrateLegacy,
   type HubConfig,
 } from './db';
-import { Ctx, type Tab, isOnline, deviceIcon } from './state';
+import { Ctx, type Tab, isOnline } from './state';
+import { DeviceIcon, Icon, type IconName } from './icons';
 import {
   type Command,
   type DeviceStatus,
@@ -309,9 +310,11 @@ function PersonView(p: {
       <div class="shell">
         <header class="topbar">
           <div class="brand">
-            <span class="logo">📘</span>
+            <span class="logo">
+              <Icon name="mark" size={20} />
+            </span>
             <button class="person-switch" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
-              <b>{person.name}</b> <span class="muted small">{PERSON_KIND_LABEL[person.kind]}</span> ▾
+              <b>{person.name}</b> <span class="muted small">{PERSON_KIND_LABEL[person.kind]}</span> <Icon name="chevD" size={14} />
               {othersN > 0 && (
                 <span class="badge" title="다른 사람에게 답할 질문·확인할 인증이 있어요">
                   {othersN}
@@ -325,7 +328,7 @@ function PersonView(p: {
               const on = isOnline(d);
               return (
                 <div key={d.id} class={`status-pill ${on ? (d.locked ? 'locked' : 'on') : 'off'}`} title={d.name}>
-                  {deviceIcon(d)} {on ? (d.locked ? '잠김' : '사용 중') : '꺼짐'}
+                  <DeviceIcon d={d} size={15} /> {on ? (d.locked ? '잠김' : '사용 중') : '꺼짐'}
                 </div>
               );
             })}
@@ -344,14 +347,14 @@ function PersonView(p: {
                 >
                   <span class="pm-name">
                     {glance.get(x.id)?.online && <span class="pm-dot" title="기기 켜져 있음" />}
-                    {x.kind === 'tutee' ? '🎓' : '🏠'} {x.name} <span class="muted small">{PERSON_KIND_LABEL[x.kind]}</span>
+                    {x.name} <span class="muted small">{PERSON_KIND_LABEL[x.kind]}</span>
                   </span>
                   {glance.has(x.id) && <GlanceChips g={glance.get(x.id)!} />}
                 </button>
               ))}
               <hr />
-              <button role="menuitem" onClick={() => go('people')}>
-                👥 사람 관리 · 추가
+              <button role="menuitem" class="pm-manage" onClick={() => go('people')}>
+                <Icon name="users" size={18} /> 사람 관리 · 추가
               </button>
             </div>
           )}
@@ -368,17 +371,17 @@ function PersonView(p: {
         <nav class="tabbar">
           {(
             [
-              ['today', '🏠', '오늘'],
-              ['schedule', '🗓️', '일과표'],
-              ['review', '📸', '제출물'],
-              ['qna', '❓', '질문'],
-              ['report', '📈', '리포트'],
-              ['settings', '⚙️', '설정'],
-            ] as const
+              ['today', 'home', '오늘'],
+              ['schedule', 'calendar', '일과표'],
+              ['review', 'photo', '제출물'],
+              ['qna', 'help', '질문'],
+              ['report', 'chart', '리포트'],
+              ['settings', 'settings', '설정'],
+            ] as const satisfies readonly (readonly [Tab, IconName, string])[]
           ).map(([t, icon, label]) => (
             <button key={t} class={`tab ${tab === t ? 'active' : ''}`} onClick={() => go(t)}>
               <span class="tab-icon">
-                {icon}
+                <Icon name={icon} size={22} />
                 {t === 'qna' && openQs > 0 && <span class="badge">{openQs}</span>}
               </span>
               <span>{label}</span>
@@ -394,10 +397,10 @@ function PersonView(p: {
 function GlanceChips({ g }: { g: Glance }) {
   return (
     <span class="pm-chips">
-      {g.need > 0 && <span class={`chip ${g.done === g.need ? 'ok' : ''}`}>📸 {g.done}/{g.need}</span>}
-      {g.open > 0 && <span class="chip warn">❓ {g.open}</span>}
-      {g.escalated > 0 && <span class="chip bad">👀 {g.escalated}</span>}
-      {g.locked && <span class="chip bad">🔒</span>}
+      {g.need > 0 && <span class={`chip ${g.done === g.need ? 'ok' : ''}`}>인증 {g.done}/{g.need}</span>}
+      {g.open > 0 && <span class="chip warn">질문 {g.open}</span>}
+      {g.escalated > 0 && <span class="chip bad">확인 {g.escalated}</span>}
+      {g.locked && <span class="chip bad">잠김</span>}
     </span>
   );
 }

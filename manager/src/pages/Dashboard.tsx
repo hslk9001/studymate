@@ -1,27 +1,35 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, deviceIcon } from '../state';
+import { useApp } from '../state';
+import { DeviceIcon } from '../icons';
 import type { AppEvent, Exam, ItemProgressSummary, RewardGoal, Schedule, ScheduleItem, Submission } from '../types';
 import { KIND_LABEL } from '../types';
-import { dateKey, dateLabel, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
+import { bigDate, dateKey, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
+import { subClass } from '../subjects';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { DevicesCard } from './Devices';
 import { rewardProgress, todayStatus, usePastStreak, type RewardProgress, type TodayStatus } from '../outcomes';
 
-const EVENT_ICON: Record<string, string> = {
-  lock: '🔒',
-  unlock: '🔓',
-  pin_unlock: '🔑',
-  distraction: '🎮',
-  tamper: '🚨',
-  protection: '🚨',
-  unlock_request: '🙏',
-  schedule_submitted: '🗓️',
-  schedule_edited: '✏️',
-  app_started: '✅',
-  unpaired: '✂️',
-  missed: '⏰',
-  started: '▶️',
+/** 기록 한 줄 앞의 작은 글자 표시 [글자, 색] */
+const EVENT_TAG: Record<string, [string, string]> = {
+  lock: ['잠금', 'bad'],
+  unlock: ['해제', 'ok'],
+  pin_unlock: ['PIN 해제', 'warn'],
+  distraction: ['오락', 'warn'],
+  tamper: ['보호', 'bad'],
+  protection: ['보호', 'bad'],
+  unlock_request: ['해제 요청', 'warn'],
+  schedule_submitted: ['일과표', ''],
+  schedule_edited: ['일정 수정', ''],
+  app_started: ['연결', 'ok'],
+  unpaired: ['연결 끊김', 'bad'],
+  missed: ['놓침', 'warn'],
+  started: ['시작', ''],
 };
+
+/** 기기가 보낸 글 앞의 그림 글자(💻 등)는 빼고 보여 준다 */
+/** 기기가 보낸 기록 글의 꾸밈 이모지를 뺀다 (태그·기기 아이콘이 따로 있어서). 예전 기기 글에도 붙어 있어 화면에서 지운다 */
+export const stripEmoji = (t: string) =>
+  t.replace(/\s*(?:\p{Extended_Pictographic}\uFE0F?)+\s*/gu, (_m, off: number) => (off === 0 ? '' : ' ')).replace(/ {2,}/g, ' ').trim();
 
 export function Dashboard() {
   const { db, devices, command, toast, go, settings } = useApp();
@@ -76,7 +84,11 @@ export function Dashboard() {
 
   return (
     <div class="page">
-      <h2 class="page-title">{dateLabel(today)}</h2>
+      <h2 class="page-title">
+        <span class="title-pill">오늘</span>
+        {bigDate(today).ymd}
+        <small>{bigDate(today).dow}</small>
+      </h2>
 
       {items.length > 0 && (
         <TodaySummary
@@ -103,10 +115,10 @@ export function Dashboard() {
       {/* 확인 필요 */}
       {(needsLook.length > 0 || unlockReqs.length > 0) && (
         <section class="card attention">
-          <h3>👀 확인해 주세요</h3>
+          <h3>확인해 주세요</h3>
           {unlockReqs.map((e) => (
             <div key={e.id} class="attn-row">
-              🙏 {timeLabel(e.at)} 잠금 해제 요청: “{e.text}”
+              <span class="ev-tag warn">해제 요청</span> {timeLabel(e.at)} “{e.text}”
             </div>
           ))}
           {needsLook.map((s) => (
@@ -134,7 +146,7 @@ export function Dashboard() {
             오늘 일과표가 아직 없어요.
             <br />
             <button class="btn primary" onClick={() => go('schedule', { date: today })}>
-              📷 일과표 입력하기
+              일과표 입력하기
             </button>
           </div>
         )}
@@ -161,10 +173,14 @@ export function Dashboard() {
             const dev = e.deviceId && devices.length > 1 ? deviceById.get(e.deviceId) : undefined;
             return (
               <li key={e.id}>
-                <span class="ev-time">{timeLabel(e.at)}</span> {EVENT_ICON[e.type] ?? '•'}{' '}
-                {dev && <span class="chip">{deviceIcon(dev)}</span>}{' '}
-                {/* 기기 표시가 있으면 글 앞의 기기 그림은 뺀다 */}
-                {dev ? e.text.replace(/^(💻|📱)\s*/u, '') : e.text}
+                <span class="ev-time">{timeLabel(e.at)}</span>
+                {EVENT_TAG[e.type] && <span class={`ev-tag ${EVENT_TAG[e.type][1]}`}>{EVENT_TAG[e.type][0]}</span>}
+                {dev && (
+                  <span class="ev-dev" title={dev.name}>
+                    <DeviceIcon d={dev} size={14} />
+                  </span>
+                )}
+                <span class="ev-text">{stripEmoji(e.text)}</span>
               </li>
             );
           })}
@@ -201,7 +217,7 @@ function MemoCard({ schedule, today }: { schedule: Schedule | null; today: strin
   return (
     <section class="card memo-edit">
       <div class="card-head">
-        <h3>📌 오늘 메모</h3>
+        <h3>오늘 메모</h3>
         {cur && <span class="chip ok">학생 화면에 보이는 중</span>}
       </div>
       <div class="row memo-form">
@@ -260,7 +276,7 @@ function ExamsCard() {
   return (
     <section class="card exams-card">
       <div class="card-head">
-        <h3>🎯 다가오는 시험</h3>
+        <h3>다가오는 시험</h3>
         <button class="btn ghost small" onClick={() => setOpen(!open)}>
           {open ? '닫기' : '＋ 시험 넣기'}
         </button>
@@ -330,7 +346,7 @@ function RewardCard({ progress, today }: { progress: RewardProgress | null; toda
   return (
     <section class="card reward-card">
       <div class="card-head">
-        <h3>🎁 보상 목표</h3>
+        <h3>보상 목표</h3>
         <button class="btn ghost small" onClick={() => setOpen(!open)}>
           {open ? '닫기' : on ? '바꾸기' : '＋ 정하기'}
         </button>
@@ -435,7 +451,7 @@ function TodaySummary({
   return (
     <div class="stats">
       <div class={`stat ${need.length > 0 && done === need.length ? 'ok' : ''}`}>
-        <span class="stat-label">📸 오늘 인증</span>
+        <span class="stat-label">오늘 인증</span>
         <span class="stat-val">
           {done}
           <small>/ {need.length}</small>
@@ -447,17 +463,17 @@ function TodaySummary({
         {streakLine && <span class={`stat-sub streak-sub ${streakLine.tone}`}>{streakLine.text}</span>}
       </div>
       <div class="stat">
-        <span class="stat-label">⏱️ 지금</span>
-        <span class="stat-now">{cur ? `${KIND_EMOJI[cur.kind] ?? '📌'} ${cur.title}` : next ? '쉬는 중' : '오늘 일정 끝'}</span>
+        <span class="stat-label">지금</span>
+        <span class="stat-now">{cur ? cur.title : next ? '쉬는 중' : '오늘 일정 끝'}</span>
         <span class="stat-sub">{cur ? `${cur.start} ~ ${cur.end}` : next ? `다음 ${next.start} ${next.title}` : '수고했어요'}</span>
       </div>
       <button class={`stat ${attention > 0 ? 'warn' : ''}`} onClick={onReview}>
-        <span class="stat-label">👀 확인할 것</span>
+        <span class="stat-label">확인할 것</span>
         <span class="stat-val">{attention}</span>
         <span class="stat-sub">{attention > 0 ? '제출물 보러 가기 →' : '지금은 없어요'}</span>
       </button>
       <div class={`stat ${distractions > 0 ? 'bad' : 'ok'}`}>
-        <span class="stat-label">🎮 오락 시도</span>
+        <span class="stat-label">오락 시도</span>
         <span class="stat-val">
           {distractions}
           <small>번</small>
@@ -467,8 +483,6 @@ function TodaySummary({
     </div>
   );
 }
-
-const KIND_EMOJI: Record<string, string> = { study: '📘', quiz: '🧠', meal: '🍚', rest: '☕', sleep: '😴', sick: '🤒', other: '📌' };
 
 function itemState(it: ScheduleItem, deviceState: string | undefined, subs: Submission[], review?: string): string {
   if (review === 'exempt') return 'exempt';
@@ -509,6 +523,7 @@ function TimelineRow({
         <br />
         <span class="muted">{item.end}</span>
       </div>
+      <span class={`sub-bar ${subClass(item)}`} />
       <div class="tl-body">
         <div class="tl-title">
           <b>{item.title}</b> <span class="muted small">{KIND_LABEL[item.kind]}</span>{' '}
@@ -532,7 +547,7 @@ function TimelineRow({
         )}
         {quiz?.data.quiz && (
           <div class="small">
-            🧠 복습 퀴즈 {quiz.data.quiz.score}/{quiz.data.quiz.total}
+            복습 퀴즈 {quiz.data.quiz.score}/{quiz.data.quiz.total}
           </div>
         )}
         {needs && !['done', 'exempt', 'upcoming'].includes(state) && (

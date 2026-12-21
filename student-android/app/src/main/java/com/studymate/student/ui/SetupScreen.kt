@@ -37,6 +37,12 @@ import com.studymate.student.Updater
 import com.studymate.core.Modes
 import com.studymate.student.Protect
 import com.studymate.student.Store
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 
 private fun open(ctx: Context, i: Intent) {
     try {
@@ -127,7 +133,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
                     open(ctx, Protect.dateSettings())
                 }
             }
-            if (strong) Section(title = if (p.deviceOwner) "✅ 강력 잠금 모드 켜짐" else "(선택) 강력 잠금 모드", container = if (p.deviceOwner) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
+            if (strong) Section(title = if (p.deviceOwner) "강력 잠금 모드 켜짐" else "(선택) 강력 잠금 모드", container = if (p.deviceOwner) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
                 Text(
                     if (p.deviceOwner) "잠기면 홈·최근 앱 버튼까지 막히고, 공부 시간엔 딴짓 앱이 아예 실행되지 않아요."
                     else "컴퓨터에 연결해서 한 번 설정하면, 잠겼을 때 홈 버튼까지 막는 더 강한 잠금을 쓸 수 있어요. 방법은 설명서(README)의 「강력 잠금」을 보세요.",
@@ -160,7 +166,14 @@ private fun Step(
 ) {
     Section(container = if (ok) C.OkSoft else androidx.compose.ui.graphics.Color.White) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (ok) "✅" else if (optional) "⚪" else "⬜", fontSize = 26.sp)
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (ok) C.Ok else androidx.compose.ui.graphics.Color.White)
+                    .border(1.5.dp, if (ok) C.Ok else C.LineStrong, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (ok) LineIcon(Ic.Check, tint = androidx.compose.ui.graphics.Color.White, size = 20) }
             Column(Modifier.weight(1f)) {
                 Text(title + if (optional) " (권장)" else "", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(desc, fontSize = 15.sp, color = C.Muted)

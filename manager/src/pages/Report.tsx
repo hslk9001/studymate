@@ -6,6 +6,7 @@ import { addDays, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingEx
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
 import { MonthView } from './Month';
+import { Icon } from '../icons';
 
 type Lite = Omit<Submission, 'photo'>;
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -165,7 +166,7 @@ function ParentShare({ text, tutee, withAi }: { text: string; tutee: boolean; wi
   return (
     <section class="card parent-share">
       <div class="card-head">
-        <h3>📤 {who}께 보내기</h3>
+        <h3>{who}께 보내기</h3>
         {val !== text && (
           <button class="btn ghost small" onClick={() => setVal(text)}>
             ↺ 처음대로
@@ -174,17 +175,17 @@ function ParentShare({ text, tutee, withAi }: { text: string; tutee: boolean; wi
       </div>
       <p class="muted small">
         이번 주 숫자{withAi ? '와 AI 총평' : ''}으로 카톡·문자에 붙일 글을 만들었어요. 보내기 전에 고쳐도 돼요. 사진·질문 내용·앱 이름은 들어가지 않아요.
-        {!withAi && ' 위에서 🤖 AI 총평을 받으면 잘한 점·다음 주 계획도 같이 들어가요.'}
+        {!withAi && ' 위에서 AI 총평을 받으면 잘한 점·다음 주 계획도 같이 들어가요.'}
       </p>
       <textarea class="share-text" rows={Math.min(16, val.split('\n').length + 1)} value={val} aria-label={`${who}께 보낼 글`} onInput={(e) => setVal((e.target as HTMLTextAreaElement).value)} />
       <div class="row wrap">
         {canShare && (
           <button class="btn primary" onClick={share}>
-            📤 공유하기 (카톡·문자)
+            공유하기 (카톡·문자)
           </button>
         )}
         <button class={`btn ${canShare ? 'ghost' : 'primary'}`} onClick={copy}>
-          📋 복사
+          복사
         </button>
       </div>
     </section>
@@ -308,11 +309,11 @@ export function Report() {
       const lines = [
         message.trim(),
         '',
-        `📸 인증 ${r.done}/${due}개${due ? ` (${rate}%)` : ''} · ⏱️ 공부 계획 ${fmtMin(r.studyMin)}${r.quizTotal ? ` · 🧠 퀴즈 ${quizPct}%` : ''}${r.distractions ? ` · 🎮 오락 시도 ${r.distractions}번` : ''}`,
+        `인증 ${r.done}/${due}개${due ? ` (${rate}%)` : ''} · 공부 계획 ${fmtMin(r.studyMin)}${r.quizTotal ? ` · 퀴즈 ${quizPct}%` : ''}${r.distractions ? ` · 오락 시도 ${r.distractions}번` : ''}`,
       ];
       await db.saveQuestion({
         id: randomId(12),
-        text: `📈 ${md(start)}~${md(end)} 주간 리포트`,
+        text: `${md(start)}~${md(end)} 주간 리포트`,
         hasPhoto: false,
         subject: '기타',
         createdAt: now,
@@ -334,10 +335,10 @@ export function Report() {
   const seg = (
     <div class="seg report-seg" role="tablist" aria-label="리포트 보기">
       <button role="tab" aria-selected={view === 'week'} class={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>
-        📈 주간
+        주간
       </button>
       <button role="tab" aria-selected={view === 'month'} class={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>
-        📆 월간 달력
+        월간 달력
       </button>
     </div>
   );
@@ -354,14 +355,14 @@ export function Report() {
       {seg}
       <div class="datenav">
         <button class="btn ghost" onClick={() => setStart(addDays(start, -7))} aria-label="지난주">
-          ◀
+          <Icon name="chevL" size={18} />
         </button>
         <h2>
-          📈 {md(start)} ~ {md(end)}
+          {md(start)} ~ {md(end)}
           {start === thisWeek && <span class="muted small"> 이번 주</span>}
         </h2>
         <button class="btn ghost" onClick={() => setStart(addDays(start, 7))} disabled={start >= thisWeek} aria-label="다음 주">
-          ▶
+          <Icon name="chevR" size={18} />
         </button>
         {start !== thisWeek && (
           <button class="btn ghost small" onClick={() => setStart(thisWeek)}>
@@ -375,7 +376,7 @@ export function Report() {
         <>
           <div class="stats">
             <div class={`stat ${due && rate >= 80 ? 'ok' : due && rate < 50 ? 'bad' : ''}`}>
-              <span class="stat-label">📸 인증률</span>
+              <span class="stat-label">인증률</span>
               <span class="stat-val">
                 {due ? rate : '–'}
                 <small>%</small>
@@ -389,12 +390,12 @@ export function Report() {
               </span>
             </div>
             <div class="stat">
-              <span class="stat-label">⏱️ 공부 계획</span>
+              <span class="stat-label">공부 계획</span>
               <span class="stat-now">{fmtMin(r.studyMin)}</span>
               <span class="stat-sub">인증된 공부 {fmtMin(r.doneStudyMin)}</span>
             </div>
             <div class={`stat ${r.quizTotal && quizPct >= 80 ? 'ok' : ''}`}>
-              <span class="stat-label">🧠 퀴즈 정답률</span>
+              <span class="stat-label">퀴즈 정답률</span>
               <span class="stat-val">
                 {r.quizTotal ? quizPct : '–'}
                 <small>%</small>
@@ -404,7 +405,7 @@ export function Report() {
               </span>
             </div>
             <div class={`stat ${r.distractions > 0 ? 'bad' : 'ok'}`}>
-              <span class="stat-label">🎮 오락 시도</span>
+              <span class="stat-label">오락 시도</span>
               <span class="stat-val">
                 {r.distractions}
                 <small>번</small>
@@ -412,7 +413,7 @@ export function Report() {
               <span class="stat-sub">잠김 {r.locks}번</span>
             </div>
             <div class="stat">
-              <span class="stat-label">❓ 질문</span>
+              <span class="stat-label">질문</span>
               <span class="stat-val">
                 {r.questions}
                 <small>개</small>
@@ -443,7 +444,7 @@ export function Report() {
                     <div class="wc-label">
                       {dowOf(d.date)} <small>{md(d.date)}</small>
                     </div>
-                    {d.distractions > 0 && <div class="wc-dist">🎮 {d.distractions}</div>}
+                    {d.distractions > 0 && <div class="wc-dist">오락 {d.distractions}</div>}
                   </button>
                 );
               })}
@@ -475,13 +476,13 @@ export function Report() {
           )}
 
           <section class="card">
-            <h3>🤖 AI 총평</h3>
+            <h3>AI 총평</h3>
             {review ? (
               <div class="review-out">
                 <p>{review.summary}</p>
                 {review.good.length > 0 && (
                   <>
-                    <h4>👍 잘한 점</h4>
+                    <h4>잘한 점</h4>
                     <ul>
                       {review.good.map((x, i) => (
                         <li key={i}>{x}</li>
@@ -491,7 +492,7 @@ export function Report() {
                 )}
                 {review.improve.length > 0 && (
                   <>
-                    <h4>🤔 아쉬운 점</h4>
+                    <h4>아쉬운 점</h4>
                     <ul>
                       {review.improve.map((x, i) => (
                         <li key={i}>{x}</li>
@@ -501,7 +502,7 @@ export function Report() {
                 )}
                 {review.next_week.length > 0 && (
                   <>
-                    <h4>🗓️ 다음 주에 해 볼 것</h4>
+                    <h4>다음 주에 해 볼 것</h4>
                     <ul>
                       {review.next_week.map((x, i) => (
                         <li key={i}>{x}</li>
@@ -512,10 +513,10 @@ export function Report() {
                 {review.message_to_student && (
                   <div class="note-to-student">
                     <span class="muted small">{person.name}에게 한마디</span>
-                    <p>💬 {review.message_to_student}</p>
+                    <p>{review.message_to_student}</p>
                     <div class="row wrap">
                       <button class="btn primary small" disabled={busy} onClick={() => sendToStudent(review.message_to_student)}>
-                        {sentAt ? '✓ 보냄 · 다시 보내기' : `💬 ${person.name}에게 보내기`}
+                        {sentAt ? '✓ 보냄 · 다시 보내기' : `${person.name}에게 보내기`}
                       </button>
                       <button
                         class="btn ghost small"
@@ -526,10 +527,10 @@ export function Report() {
                           )
                         }
                       >
-                        📋 복사
+                        복사
                       </button>
                     </div>
-                    <p class="small muted">보내면 {person.name}의 ❓ 질문함에 「주간 리포트」로 떠요 (이번 주 숫자도 같이).</p>
+                    <p class="small muted">보내면 {person.name}의 질문함에 「주간 리포트」로 떠요 (이번 주 숫자도 같이).</p>
                   </div>
                 )}
                 <button class="btn ghost small" disabled={busy || !canAi} onClick={makeReview}>
@@ -540,9 +541,9 @@ export function Report() {
               <>
                 <p class="muted small">이번 주 숫자(인증률·공부 시간·퀴즈·오락 시도)를 AI에게 보내 잘한 점·아쉬운 점·다음 주 제안을 받아요. 사진은 보내지 않아요.</p>
                 <button class="btn primary" disabled={busy || !canAi} onClick={makeReview}>
-                  {busy ? '쓰는 중…' : '🤖 AI 총평 받기'}
+                  {busy ? '쓰는 중…' : 'AI 총평 받기'}
                 </button>
-                {!canAi && <p class="small muted">설정 → 🤖 AI 에서 키를 먼저 넣어 주세요.</p>}
+                {!canAi && <p class="small muted">설정 → AI 에서 키를 먼저 넣어 주세요.</p>}
               </>
             )}
           </section>
@@ -552,7 +553,7 @@ export function Report() {
           {r.wrong.length > 0 && (
             <section class="card">
               <h3>
-                📒 틀린 문제 ({r.wrong.length})
+                틀린 문제 ({r.wrong.length})
                 {r.wrong.some((w) => known.has(w.key)) && <span class="small muted"> · 다시 풀어서 알게 된 것 {r.wrong.filter((w) => known.has(w.key)).length}개</span>}
               </h3>
               <ul class="wrong-list">
@@ -560,13 +561,13 @@ export function Report() {
                   <li key={w.key} class={known.has(w.key) ? 'known' : ''}>
                     <div class="small muted">
                       {md(w.date)} ({dowOf(w.date)}) · {w.title}
-                      {known.has(w.key) && <span class="chip ok"> ✅ 알게 됨</span>}
+                      {known.has(w.key) && <span class="chip ok">알게 됨</span>}
                     </div>
                     <div class="wq">{w.q.q}</div>
                     <div class="small">
                       <span class="chip bad">쓴 답</span> {w.answer || '(빈칸)'} <span class="chip ok">정답</span> {w.q.answer}
                     </div>
-                    {(w.q.explanation || w.feedback) && <div class="small muted">💡 {w.q.explanation || w.feedback}</div>}
+                    {(w.q.explanation || w.feedback) && <div class="small muted">{w.q.explanation || w.feedback}</div>}
                   </li>
                 ))}
               </ul>
@@ -575,7 +576,7 @@ export function Report() {
 
           {(r.missed > 0 || r.locks > 0) && (
             <section class="card">
-              <h3>⚠️ 놓친 인증 · 잠금</h3>
+              <h3>놓친 인증 · 잠금</h3>
               <ul class="events">
                 {r.days.flatMap((d) =>
                   d.missedItems.map((it) => (
@@ -583,7 +584,7 @@ export function Report() {
                       <span class="ev-time">
                         {md(d.date)} {dowOf(d.date)}
                       </span>{' '}
-                      ⏰ {it.start} {it.title} <span class="muted small">인증 안 함</span>
+                      {it.start} {it.title} <span class="muted small">인증 안 함</span>
                     </li>
                   )),
                 )}
@@ -594,7 +595,7 @@ export function Report() {
                       <span class="ev-time">
                         {md(e.date)} {dowOf(e.date)}
                       </span>{' '}
-                      🔒 {e.text}
+                      {e.text}
                     </li>
                   ))}
               </ul>

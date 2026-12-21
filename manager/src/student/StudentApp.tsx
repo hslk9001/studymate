@@ -6,11 +6,12 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, judgePhoto, parseSchedulePhoto, setAiUsageListener, type ParsedSchedule } from '../ai';
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
 import { Modal, Spinner } from '../components';
+import { Icon } from '../icons';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { ntfySend } from '../ntfy';
 import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
-import { applySubjectDefaults, photoHint, quizByDefault, subjectGroup } from '../subjects';
+import { applySubjectDefaults, photoHint, quizByDefault, subClass, subjectGroup } from '../subjects';
 import {
   defaultSettings,
   qnaAutoAiNow,
@@ -30,7 +31,7 @@ import {
   type Submission,
   type SubmissionStatus,
 } from '../types';
-import { addDays, dateKey, ddayLabel, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes, upcomingExams } from '../util';
+import { addDays, bigDate, dateKey, ddayLabel, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes, upcomingExams } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -139,12 +140,12 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
   return (
     <div class="center-page">
       <div class="card setup">
-        <h1>📚 스터디메이트</h1>
+        <h1>스터디메이트</h1>
         <p class="muted">선생님(형)의 관리 앱과 연결해요. 연결하면 오늘 일정, 인증 사진, 복습 문제, 질문하기를 쓸 수 있어요.</p>
         {fb && (
           <>
             <button class="btn primary big" disabled={busy} onClick={byGoogle}>
-              🔐 구글로 로그인
+              구글로 로그인
             </button>
             <p class="small muted">선생님이 내 구글 메일을 등록해 뒀다면 로그인만 하면 돼요.</p>
             <hr />
@@ -305,9 +306,12 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     <div class="shell student">
       <header class="topbar">
         <div class="brand">
-          <span class="logo">📚</span> {s.studentName || conn.name || '스터디메이트'}
+          <span class="logo">
+            <Icon name="mark" size={20} />
+          </span>{' '}
+          {s.studentName || conn.name || '스터디메이트'}
         </div>
-        <span class="status-pill on">{timeLabel(now)}</span>
+        <span class="status-pill clock">{timeLabel(now)}</span>
       </header>
       <main class="content">
         {!settingsExist && <div class="alert warn">선생님 앱에서 아직 첫 설정을 안 끝냈어요.</div>}
@@ -321,20 +325,27 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
       </main>
       <nav class="tabbar">
         <button class={`tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>
-          <span class="tab-icon">🏠</span>
+          <span class="tab-icon">
+            <Icon name="home" size={22} />
+          </span>
           <span>오늘</span>
         </button>
         <button class={`tab ${tab === 'plan' ? 'active' : ''}`} onClick={() => setTab('plan')}>
-          <span class="tab-icon">📅</span>
+          <span class="tab-icon">
+            <Icon name="calendar" size={22} />
+          </span>
           <span>일정</span>
         </button>
         <button class={`tab ${tab === 'notes' ? 'active' : ''}`} onClick={() => setTab('notes')}>
-          <span class="tab-icon">📒</span>
+          <span class="tab-icon">
+            <Icon name="book" size={22} />
+          </span>
           <span>오답 노트</span>
         </button>
         <button class={`tab ${tab === 'qna' ? 'active' : ''}`} onClick={() => setTab('qna')}>
           <span class="tab-icon">
-            ❓{unread > 0 && <span class="badge">{unread}</span>}
+            <Icon name="help" size={22} />
+            {unread > 0 && <span class="badge">{unread}</span>}
           </span>
           <span>질문하기</span>
         </button>
@@ -363,7 +374,6 @@ interface Ctx2 {
   toast: (t: string, err?: boolean) => void;
 }
 
-const KIND_EMOJI: Record<string, string> = { study: '📘', rest: '☕', meal: '🍚', sleep: '😴', sick: '🤒', quiz: '🧠' };
 const STATE_CLS: Record<string, string> = { done: 'ok', active: 'info', awaiting: 'warn', quiz: 'warn', rejected: 'bad', escalated: 'warn', exempt: '', upcoming: '', free: '' };
 
 function Today({
@@ -393,13 +403,19 @@ function Today({
   const todo = views.filter((v) => v !== current && v.action && ['awaiting', 'quiz', 'rejected', 'escalated'].includes(v.state));
   const act = (v: ItemView, big = false) =>
     v.action && (
-      <button class={`btn ${big ? 'primary big' : 'small'}`} onClick={() => (v.action === 'quiz' ? onQuiz(v) : onPhoto(v))}>
-        {v.action === 'quiz' ? '🧠 복습 문제 풀기' : v.action === 'retake' ? '📸 다시 찍기' : '📸 인증 사진 찍기'}
+      <button class={`btn ${big ? 'accent big' : 'primary small'}`} onClick={() => (v.action === 'quiz' ? onQuiz(v) : onPhoto(v))}>
+        {v.action === 'quiz' ? '복습 문제 풀기' : v.action === 'retake' ? '다시 찍기' : '인증 사진 찍기'}
       </button>
     );
   const exams = upcomingExams(s.exams, ctx.date).slice(0, 3);
+  const big = bigDate(ctx.date);
   return (
     <>
+      <h2 class="page-title today-title">
+        <span class="title-pill">{exams.length > 0 ? ddayLabel(exams[0].left) : '오늘'}</span>
+        {big.ymd}
+        <small>{big.dow}</small>
+      </h2>
       {exams.length > 0 && (
         <div class="exam-strip">
           {exams.map((e) => (
@@ -411,7 +427,6 @@ function Today({
       )}
       {note.trim() && (
         <div class="memo-card">
-          <span class="memo-icon">📌</span>
           <div>
             <div class="memo-label">{noteMine ? '일과표 메모' : `${s.managerName}의 메모`}</div>
             <div class="memo-text">{note.trim()}</div>
@@ -439,29 +454,34 @@ function Today({
         </div>
       )}
       {current && (
-        <section class="card now-card">
-          <div class="row">
-            <span class="muted">지금</span>
-            <span class={`chip ${STATE_CLS[current.state]}`}>{STATE_LABEL[current.state]}</span>
+        <section class={`card now-card ${subClass(current.item)}`}>
+          <span class="now-tag">지금</span>
+          <div class="now-time">
+            {current.item.start} – {current.item.end}
           </div>
           <h2>
-            {KIND_EMOJI[current.item.kind] ?? '📌'} {current.item.title}
+            {current.item.title}
           </h2>
-          <div class="muted">
-            {current.item.start} ~ {current.item.end}
-            {current.item.subject && current.item.subject !== '기타' ? ` · ${current.item.subject}` : ''}
-            {current.item.detail ? ` · ${current.item.detail}` : ''}
+          <div class="now-meta">
+            <span class={`chip ${STATE_CLS[current.state]}`}>{STATE_LABEL[current.state]}</span>
+            <span class="muted">
+              {[current.item.subject && current.item.subject !== '기타' ? current.item.subject : '', current.item.detail].filter(Boolean).join(' · ')}
+            </span>
           </div>
           {current.item.requirePhoto && !isQuizBlock(current.item) && (
-            <p class="small">📸 끝나면 사진으로 인증해요. {photoHint(subjectGroup(current.item.subject, current.item.title))}</p>
+            <p class="small">끝나면 사진으로 인증해요. {photoHint(subjectGroup(current.item.subject, current.item.title))}</p>
           )}
-          {current.lastFeedback && <p class="small">💬 {current.lastFeedback}</p>}
+          {current.lastFeedback && (
+            <p class="small">
+              <span class="ai-tag">AI</span> {current.lastFeedback}
+            </p>
+          )}
           {act(current, true)}
         </section>
       )}
       {todo.length > 0 && (
         <section class="card attention">
-          <h3>⚠️ 아직 안 한 것</h3>
+          <h3>아직 안 한 것</h3>
           {todo.map((v) => (
             <div class="item-row" key={v.item.id}>
               <div class="grow">
@@ -479,22 +499,21 @@ function Today({
         </section>
       )}
       <section class="card">
-        <h3>📅 오늘 일정</h3>
-        {views.length === 0 && <p class="muted">오늘 일정이 아직 없어요. 아래 📅 일정 탭에서 직접 넣거나 일과표 사진을 올려요.</p>}
+        <h3>오늘 일정</h3>
+        {views.length === 0 && <p class="muted">오늘 일정이 아직 없어요. 아래 일정 탭에서 직접 넣거나 일과표 사진을 올려요.</p>}
         <div class="timeline">
           {views.map((v) => (
             <div class={`tl-row ${v === current ? 'now' : ''}`} key={v.item.id}>
               <div class="tl-time">
                 {v.item.start}
                 <br />
-                {v.item.end}
+                <span class="muted">{v.item.end}</span>
               </div>
+              <span class={`sub-bar ${subClass(v.item)}`} />
               <div class="tl-body">
-                <div class="tl-title">
-                  {KIND_EMOJI[v.item.kind] ?? '📌'} {v.item.title}
-                </div>
+                <div class="tl-title">{v.item.title}</div>
                 <div class="tl-sub">
-                  {[v.item.subject !== '기타' && v.item.subject, v.item.requirePhoto && !isQuizBlock(v.item) && '📸 인증', needsQuiz(v.item) && '🧠 복습 문제'].filter(Boolean).join(' · ')}
+                  {[v.item.subject !== '기타' && v.item.subject, v.item.requirePhoto && !isQuizBlock(v.item) && '인증', needsQuiz(v.item) && '복습 문제'].filter(Boolean).join(' · ')}
                 </div>
               </div>
               {v.state !== 'free' && v.state !== 'upcoming' && <span class={`chip ${STATE_CLS[v.state]}`}>{STATE_LABEL[v.state]}</span>}
@@ -585,22 +604,22 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
   const passed = res && (res.status === 'submitted' || res.status === 'flagged');
   return (
     <Modal onClose={busy ? () => {} : onClose}>
-      <h2>📸 인증 사진</h2>
+      <h2>인증 사진</h2>
       <p>
         <b>{item.title}</b>
         {item.subject && item.subject !== '기타' ? ` · ${item.subject}` : ''}
         {item.detail ? ` · ${item.detail}` : ''}
       </p>
-      <p class="small muted">✔️ {photoHint(subjectGroup(item.subject, item.title))} {item.criteria || '페이지 번호나 날짜가 나오면 더 좋아요.'}</p>
+      <p class="small muted">{photoHint(subjectGroup(item.subject, item.title))} {item.criteria || '페이지 번호나 날짜가 나오면 더 좋아요.'}</p>
       {res ? (
         <div class={`alert ${passed ? '' : 'warn'}`}>
-          <b>{passed ? (res.status === 'flagged' ? `🤔 ${s.managerName}이(가) 한 번 더 볼게요` : '✅ 인증 완료!') : res.status === 'escalated' ? `⚠️ ${s.managerName}이(가) 직접 확인해요` : '📸 다시 찍어 주세요'}</b>
+          <b>{passed ? (res.status === 'flagged' ? `${s.managerName}이(가) 한 번 더 볼게요` : '인증 완료!') : res.status === 'escalated' ? `${s.managerName}이(가) 직접 확인해요` : '다시 찍어 주세요'}</b>
           <p>{res.ai.studentFeedback || res.ai.summary}</p>
           {res.status === 'ai_rejected' && <p class="small">다시 찍을 수 있는 횟수: {Math.max(0, s.maxRetakes - res.attempt + 1)}번</p>}
           <div class="row wrap">
             {passed && needsQuiz(item) && (
               <button class="btn primary" onClick={onQuiz}>
-                🧠 복습 문제 풀기
+                복습 문제 풀기
               </button>
             )}
             {res.status === 'ai_rejected' && (
@@ -617,7 +636,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
         <>
           {photo ? <img class="photo-preview" src={jpegSrc(photo)} alt="찍은 사진" /> : null}
           <label class={`btn ${photo ? '' : 'primary big'} file-btn`}>
-            {photo ? '다시 찍기' : '📷 사진 찍기'}
+            {photo ? '다시 찍기' : '사진 찍기'}
             <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
           </label>
           {photo && (
@@ -740,7 +759,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
   const kindNote = quizByDefault(subjectGroup(item.subject, item.title)) ? '개념 페이지에서 나온 복습 문제예요.' : '';
   return (
     <Modal onClose={busy ? () => {} : onClose} wide>
-      <h2>🧠 {item.title} 복습 문제</h2>
+      <h2>{item.title} 복습 문제</h2>
       {kindNote && <p class="small muted">{kindNote}</p>}
       {result ? (
         <div class="quiz-result">
@@ -750,11 +769,15 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
           {result.questions.map((q, i) => (
             <div class={`q-card ${result.results[i]?.correct ? 'ok' : 'bad'}`} key={q.id}>
               <div class="q-text">
-                {result.results[i]?.correct ? '⭕' : '❌'} {i + 1}. {q.q}
+                <Icon name={result.results[i]?.correct ? 'check' : 'x'} size={18} class={result.results[i]?.correct ? 'ok' : 'bad'} /> {i + 1}. {q.q}
               </div>
               <div class="small">내 답: {result.answers[i] || '(빈칸)'}</div>
               {result.results[i]?.feedback && <div class="small">{result.results[i].feedback}</div>}
-              {q.explanation && <div class="small muted">💡 {q.explanation}</div>}
+              {q.explanation && (
+                <div class="small muted">
+                  <b>해설</b> {q.explanation}
+                </div>
+              )}
             </div>
           ))}
           <button class="btn primary" onClick={onClose}>
@@ -841,7 +864,7 @@ function NotebookTab({ ctx }: { ctx: Ctx2 }) {
     });
     try {
       await ctx.db.markNote(key, on, ctx.conn.deviceId);
-      if (on) ctx.toast('👏 잘했어요! 알게 된 문제로 옮겼어요');
+      if (on) ctx.toast('잘했어요! 알게 된 문제로 옮겼어요');
     } catch (e) {
       ctx.toast('저장하지 못했어요: ' + friendly(e), true);
     }
@@ -880,7 +903,7 @@ function NotebookTab({ ctx }: { ctx: Ctx2 }) {
   return (
     <>
       <section class="card note-head">
-        <h3>📒 오답 노트</h3>
+        <h3>오답 노트</h3>
         <p class={left === 0 ? 'ok-text' : 'muted'}>
           {left === 0 ? `🎉 틀린 문제 ${st.items.length}개를 모두 알게 됐어요!` : `최근 ${weeks}주 퀴즈에서 틀린 문제 ${st.items.length}개 · 아직 ${left}개 남았어요`}
         </p>
@@ -899,7 +922,7 @@ function NotebookTab({ ctx }: { ctx: Ctx2 }) {
         </div>
         <label class="toggle">
           <input type="checkbox" checked={showKnown} onChange={(e) => setShowKnown((e.target as HTMLInputElement).checked)} />
-          ✅ 알게 된 문제도 보기
+          알게 된 문제도 보기
         </label>
       </section>
       {shown.length === 0 && <p class="muted center">이 조건에 맞는 문제가 없어요.</p>}
@@ -924,7 +947,7 @@ function NoteCard({ w, known, onKnown }: { w: WrongNote; known: boolean; onKnown
         <span class="small muted">
           {m}/{d} · {w.title}
         </span>
-        {known && <span class="chip ok">✅ 알아요</span>}
+        {known && <span class="chip ok">알아요</span>}
       </div>
       <div class="note-q">{w.q.q}</div>
       {mc ? (
@@ -939,13 +962,13 @@ function NoteCard({ w, known, onKnown }: { w: WrongNote; known: boolean; onKnown
               );
             })}
           </div>
-          {pick && <div class={`note-verdict ${isRightAnswer(w.q, pick) ? 'ok' : 'bad'}`}>{isRightAnswer(w.q, pick) ? '⭕ 맞았어요!' : `❌ 아쉬워요. 정답은 「${w.q.answer}」`}</div>}
+          {pick && <div class={`note-verdict ${isRightAnswer(w.q, pick) ? 'ok' : 'bad'}`}>{isRightAnswer(w.q, pick) ? '맞았어요!' : `아쉬워요. 정답은 「${w.q.answer}」`}</div>}
         </>
       ) : !revealed ? (
         <div class="row wrap">
           <span class="small muted">머릿속으로 답을 떠올려 본 다음 눌러요.</span>
           <button class="btn" onClick={() => setRevealed(true)}>
-            👀 정답 보기
+            정답 보기
           </button>
         </div>
       ) : (
@@ -954,7 +977,7 @@ function NoteCard({ w, known, onKnown }: { w: WrongNote; known: boolean; onKnown
       {answered && (
         <>
           <div class="small muted">지난번에 쓴 답: {w.given || '(빈칸)'}</div>
-          {why && <div class="note-why">💡 {why}</div>}
+          {why && <div class="note-why">{why}</div>}
           <div class="row wrap">
             {known ? (
               <button class="btn ghost" onClick={() => onKnown(false)}>
@@ -962,7 +985,7 @@ function NoteCard({ w, known, onKnown }: { w: WrongNote; known: boolean; onKnown
               </button>
             ) : (
               <button class="btn ok" onClick={() => onKnown(true)}>
-                ✅ 이제 알아요
+                이제 알아요
               </button>
             )}
             {mc && (
@@ -1015,7 +1038,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
   return (
     <>
       <section class="card">
-        <h3>❓ 새 질문</h3>
+        <h3>새 질문</h3>
         <div class="seg wrap">
           {QNA_SUBJECTS.map((x) => (
             <button key={x} class={subject === x ? 'on' : ''} onClick={() => setSubject(subject === x ? '' : x)}>
@@ -1027,7 +1050,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
         {photo && <img class="photo-preview" src={jpegSrc(photo)} alt="질문 사진" />}
         <div class="row wrap">
           <label class="btn file-btn">
-            {photo ? '사진 다시 찍기' : '📷 문제 사진 (선택)'}
+            {photo ? '사진 다시 찍기' : '문제 사진 (선택)'}
             <input
               type="file"
               accept="image/*"
@@ -1058,7 +1081,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
           <div class="row wrap">
             <span class={`chip ${q.status === 'closed' ? '' : q.answers.length ? 'ok' : 'warn'}`}>{q.status === 'closed' ? '끝남' : q.answers.length ? '답 왔음' : '기다리는 중'}</span>
             {q.subject && <span class="chip info">{q.subject}</span>}
-            {q.hasPhoto && <span>📷</span>}
+            {q.hasPhoto && <span class="mini-tag">사진</span>}
             <span class="small muted">{new Date(q.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
           </div>
           <p class="q-text">{q.text || '(사진으로 질문)'}</p>
@@ -1066,7 +1089,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
             {q.answers.map((a, i) => (
               <div class={`answer ${a.by}`} key={i}>
                 <div class="small muted">
-                  {a.by === 'ai' ? '🤖 AI' : `👤 ${s.managerName}`} · {timeLabel(a.at)}
+                  {a.by === 'ai' ? <span class="ai-tag">AI</span> : <b>{s.managerName}</b>} · {timeLabel(a.at)}
                 </div>
                 <div class="a-text">{a.text}</div>
               </div>
@@ -1075,7 +1098,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
           {q.answers.length > 0 && q.answers.every((a) => a.by === 'ai') && <p class="small muted">AI 답은 틀릴 수도 있어요. 모르겠으면 {s.managerName}에게 다시 물어봐요.</p>}
           {q.status !== 'closed' && q.answers.length > 0 && (
             <button class="btn small" onClick={() => ctx.db.saveQuestion({ ...q, status: 'closed', studentSeenAt: Date.now() }).catch(() => {})}>
-              👍 이해했어요 (끝내기)
+              이해했어요 (끝내기)
             </button>
           )}
         </section>
@@ -1087,12 +1110,12 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
 // ---------------------------------------------------------------- 내 일정 (하루·일주일, 직접 고치기)
 
 const PLAN_KINDS: [Kind, string][] = [
-  ['study', '📘 공부'],
-  ['rest', '☕ 휴식'],
-  ['meal', '🍚 식사'],
-  ['sleep', '😴 취침'],
-  ['other', '📌 기타'],
-  ['sick', '🤒 아픔'],
+  ['study', '공부'],
+  ['rest', '휴식'],
+  ['meal', '식사'],
+  ['sleep', '취침'],
+  ['other', '기타'],
+  ['sick', '아픔'],
 ];
 const PLAN_SUBJECTS = ['국어', '수학', '영어', '과학', '사회', '한국사', '기타'];
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1178,7 +1201,7 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
       return false;
     }
     setData((d) => ({ ...d, [k]: sch }));
-    ctx.toast('✅ 저장했어요');
+    ctx.toast('저장했어요');
     const label = shortDay(k);
     void db.addEvent('schedule_edited', `${label} 일정을 직접 바꿨어요: ${change}`, { date: k, count: String(sch.items.length) }, ctx.conn.deviceId).catch(() => {});
     // 연달아 고칠 때 알림이 쏟아지지 않게 같은 날짜는 10분에 한 번만
@@ -1208,13 +1231,13 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
           </div>
           <span class="grow" />
           <button class="btn ghost small" onClick={() => move(-1)} aria-label="이전">
-            ◀
+            <Icon name="chevL" size={18} />
           </button>
           <button class="btn ghost small" onClick={() => setDay(dateKey())}>
             {week ? '이번 주' : '오늘'}
           </button>
           <button class="btn ghost small" onClick={() => move(1)} aria-label="다음">
-            ▶
+            <Icon name="chevR" size={18} />
           </button>
         </div>
         <h2 class="plan-title">{week ? `${shortDay(days[0])} ~ ${shortDay(days[6])}` : shortDay(day) + dayTag(day)}</h2>
@@ -1238,11 +1261,9 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
                   <span class="muted">
                     {it.start}~{it.end}
                   </span>
-                  <span class="grow">
-                    {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
-                  </span>
-                  {it.requirePhoto && !isQuizBlock(it) && <span>📸</span>}
-                  {needsQuiz(it) && <span>🧠</span>}
+                  <span class="grow">{it.title}</span>
+                  {it.requirePhoto && !isQuizBlock(it) && <span class="mini-tag">인증</span>}
+                  {needsQuiz(it) && <span class="mini-tag">퀴즈</span>}
                 </div>
               ))}
             </section>
@@ -1258,21 +1279,20 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
                 <div class="tl-time">
                   {it.start}
                   <br />
-                  {it.end}
+                  <span class="muted">{it.end}</span>
                 </div>
+                <span class={`sub-bar ${subClass(it)}`} />
                 <div class="tl-body">
-                  <div class="tl-title">
-                    {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
-                  </div>
+                  <div class="tl-title">{it.title}</div>
                   <div class="tl-sub">
-                    {[it.subject !== '기타' && it.subject, it.detail, it.requirePhoto && !isQuizBlock(it) && '📸 인증', needsQuiz(it) && '🧠 복습 문제'].filter(Boolean).join(' · ')}
+                    {[it.subject !== '기타' && it.subject, it.detail, it.requirePhoto && !isQuizBlock(it) && '인증', needsQuiz(it) && '복습 문제'].filter(Boolean).join(' · ')}
                   </div>
                 </div>
-                <span>✏️</span>
+                <span class="row-edit">고치기</span>
               </div>
             ))}
           </div>
-          {items.length > 0 && <p class="small muted">{data[day]?.source === 'student' ? '✏️ 내가 넣은 일정' : `📋 ${s.managerName}이(가) 넣은 일정`} · 눌러서 고치거나 지울 수 있어요</p>}
+          {items.length > 0 && <p class="small muted">{data[day]?.source === 'student' ? '내가 넣은 일정' : `${s.managerName}이(가) 넣은 일정`} · 눌러서 고치거나 지울 수 있어요</p>}
           <div class="row wrap">
             <button
               class="btn primary"
@@ -1285,11 +1305,11 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
               + 일정 추가
             </button>
             <button class="btn" onClick={() => setPaper(true)}>
-              📝 사진으로 올리기
+              사진으로 올리기
             </button>
             {items.length === 0 && prevItems.length > 0 && (
               <button class="btn ghost" onClick={() => void save(day, prevItems.map((it) => ({ ...it, id: randomId(12) })), `전날 일정 ${prevItems.length}개를 가져왔어요`)}>
-                📋 전날 일정 가져오기
+                전날 일정 가져오기
               </button>
             )}
           </div>
@@ -1411,7 +1431,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
         <input value={detail} onInput={(e) => setDetail((e.target as HTMLInputElement).value)} placeholder="범위·교재 (선택)" />
         {study && (
           <label class="toggle">
-            <input type="checkbox" checked={photo} onChange={(e) => setPhoto((e.target as HTMLInputElement).checked)} /> 끝나고 📸 사진 인증
+            <input type="checkbox" checked={photo} onChange={(e) => setPhoto((e.target as HTMLInputElement).checked)} /> 끝나고 사진 인증
           </label>
         )}
         {study && photo && (
@@ -1429,7 +1449,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
               </button>
             ) : (
               <button class="btn ghost" onClick={() => setSure(true)}>
-                🗑 지우기
+                지우기
               </button>
             ))}
           <span class="grow" />
@@ -1495,7 +1515,7 @@ function PaperFlow({
   };
   return (
     <Modal onClose={() => !busy && onClose()}>
-      <h3>📝 일과표 사진 올리기</h3>
+      <h3>일과표 사진 올리기</h3>
       {!hasKey && <div class="alert warn">AI 키가 아직 없어서 사진을 읽을 수 없어요. {s.managerName}에게 말하거나 「+ 일정 추가」로 직접 넣어요.</div>}
       {!parsed && (
         <>
@@ -1510,7 +1530,7 @@ function PaperFlow({
           </div>
           <p class="small muted">종이 전체가 보이게, 글씨가 읽히게 찍어 주세요.</p>
           <label class={`btn primary big file-btn ${busy || !hasKey ? 'disabled' : ''}`}>
-            📷 일과표 찍기
+            일과표 찍기
             <input type="file" accept="image/*" capture="environment" hidden disabled={!!busy || !hasKey} onChange={(e) => read((e.target as HTMLInputElement).files?.[0])} />
           </label>
         </>
@@ -1537,8 +1557,8 @@ function PaperFlow({
                   {it.start}~{it.end}
                 </span>
                 <span class="grow">
-                  {KIND_EMOJI[it.kind] ?? '📌'} {it.title}
-                  {it.requirePhoto && ' · 📸'}
+                  {it.title}
+                  {it.requirePhoto && ' · 인증'}
                 </span>
               </label>
             ))}

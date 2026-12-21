@@ -64,7 +64,7 @@ fun CaptureScreen(itemId: String, nav: Nav) {
     ) {
         Column(Modifier.widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📸 인증 사진", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Text("인증 사진", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 if (!busy) TextButton({ raw?.delete(); nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
             if (item == null) {
@@ -76,7 +76,7 @@ fun CaptureScreen(itemId: String, nav: Nav) {
                 val info = listOf(item.subject, item.detail).filter { it.isNotBlank() && it != "기타" }
                 if (info.isNotEmpty()) Text(info.joinToString(" · "), fontSize = 16.sp)
                 Text(
-                    "✔️ " + com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(item)) +
+                    com.studymate.core.Subjects.photoHint(com.studymate.core.Subjects.group(item)) +
                         (if (item.criteria.isNotBlank()) " ${item.criteria}" else " 페이지 번호나 날짜가 나오면 더 좋아요."),
                     fontSize = 15.sp, color = C.Muted,
                 )
@@ -148,10 +148,10 @@ fun CaptureScreen(itemId: String, nav: Nav) {
 private fun ResultCard(r: Flows.PhotoOutcome, itemHasQuiz: Boolean, onRetake: () -> Unit, onQuiz: () -> Unit, onDone: () -> Unit) {
     val s = Store.current.settings
     val (title, bg, fg) = when (r.status) {
-        "submitted" -> Triple("✅ 통과! (${r.verdict.score}점)", C.OkSoft, C.Ok)
-        "flagged" -> Triple(if (r.aiFailed) "📨 ${s.managerName}한테 보냈어요" else "🤔 ${s.managerName}한테 확인을 맡겼어요", C.WarnSoft, C.Warn)
-        "ai_rejected" -> Triple("🔁 다시 찍어 주세요", C.BadSoft, C.Bad)
-        "escalated" -> Triple("⚠️ ${s.managerName}이(가) 직접 확인해야 해요", C.BadSoft, C.Bad)
+        "submitted" -> Triple("통과! (${r.verdict.score}점)", C.OkSoft, C.Ok)
+        "flagged" -> Triple(if (r.aiFailed) "${s.managerName}한테 보냈어요" else "${s.managerName}한테 확인을 맡겼어요", C.WarnSoft, C.Warn)
+        "ai_rejected" -> Triple("다시 찍어 주세요", C.BadSoft, C.Bad)
+        "escalated" -> Triple("${s.managerName}이(가) 직접 확인해야 해요", C.BadSoft, C.Bad)
         else -> Triple(r.status, C.PrimarySoft, C.Primary)
     }
     Section(container = bg) {
@@ -170,9 +170,9 @@ private fun ResultCard(r: Flows.PhotoOutcome, itemHasQuiz: Boolean, onRetake: ()
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when {
-                r.needsQuiz -> BigButton("🧠 복습 퀴즈 풀기", onQuiz)
+                r.needsQuiz -> BigButton("복습 퀴즈 풀기", onQuiz)
                 r.status == "ai_rejected" || r.status == "escalated" -> {
-                    BigButton("📸 다시 찍기", onRetake)
+                    BigButton("다시 찍기", onRetake)
                     SoftButton("나중에", onDone)
                 }
                 else -> BigButton("확인", onDone)

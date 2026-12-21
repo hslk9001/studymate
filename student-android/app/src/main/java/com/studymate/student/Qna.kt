@@ -168,7 +168,7 @@ object Qna {
         }
         for (q in fresh) {
             val a = q.answers.last()
-            val who = if (a.by == "ai") "🤖 AI" else st.settings.managerName
+            val who = if (a.by == "ai") "AI" else st.settings.managerName
             val title = if (q.deviceId == "manager") "💬 ${st.settings.managerName}: ${q.text.take(40)}" else "💬 $who 답이 왔어요"
             Notifier.simple(ctx, 40 + (q.id.hashCode() and 0xff), title, a.text.take(200))
         }

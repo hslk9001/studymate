@@ -7,72 +7,90 @@
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
-  body { user-select: none; -webkit-user-select: none; overflow: hidden; }
+  body { user-select: none; -webkit-user-select: none; overflow: hidden; color: #111114; }
   .hide { display: none !important; }
-  button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 700; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 999px; padding: 12px 20px; font-weight: 700; }
   input, textarea { font: inherit; }
+  .ic { display: inline-flex; vertical-align: -0.18em; }
+  .ic svg { width: 1em; height: 1em; }
 
-  /* ---------------- 잠금 화면 ---------------- */
-  #lock { position: fixed; inset: 0; background: radial-gradient(1200px 700px at 30% 20%, #26305e, #0d1230 70%); color: #eef1ff;
+  /* ---------------- 잠금 화면 (매니저·태블릿과 같은 차분한 검정 + 보라 포인트) ---------------- */
+  #lock { position: fixed; inset: 0; background: #111114; color: #f4f4f6;
           display: grid; grid-template-rows: auto 1fr auto; padding: 4vh 5vw; gap: 3vh; }
   .lock-top { display: flex; justify-content: space-between; align-items: center; }
-  .brand { font-weight: 800; opacity: .85; }
+  .brand { font-weight: 800; color: #d4d4d8; display: flex; align-items: center; gap: 8px; }
+  .brand .ic svg { width: 22px; height: 22px; }
   .clock { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
   .lock-main { display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(300px, 1fr); gap: 4vw; align-content: center; max-width: 1200px; width: 100%; margin: 0 auto; }
-  .lock-title { font-size: 3rem; font-weight: 900; margin: 0 0 8px; }
-  .lock-sub { color: #b8c0e0; margin: 0 0 22px; font-size: 1.1rem; }
-  .reason { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; font-size: 1.15rem; }
-  .reason small { display: block; color: #b8c0e0; margin-top: 4px; font-size: .9rem; }
+  .lock-icon { color: #fff; margin-bottom: 14px; }
+  .lock-icon svg { width: 52px; height: 52px; }
+  .lock-title { font-size: 3rem; font-weight: 900; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .lock-sub { color: #a1a1aa; margin: 0 0 22px; font-size: 1.1rem; }
+  .reason { background: #1f1f24; border: 1px solid #2e2e36; border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; font-size: 1.15rem; font-weight: 700;
+            display: grid; grid-template-columns: 26px 1fr; column-gap: 12px; align-items: start; }
+  .reason .ic { color: #fff; padding-top: 2px; }
+  .reason .ic svg { width: 22px; height: 22px; }
+  .reason small { grid-column: 2; display: block; color: #a1a1aa; margin-top: 4px; font-size: .9rem; font-weight: 400; }
   .today { margin-top: 18px; }
-  .today h3 { margin: 0 0 8px; font-size: 1rem; color: #b8c0e0; }
-  .row-item { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
-  .row-item.now { color: #ffd76a; font-weight: 700; }
-  .row-item .t { font-variant-numeric: tabular-nums; width: 112px; color: #b8c0e0; }
-  .row-item.now .t { color: #ffd76a; }
-  .panel { background: rgba(255,255,255,.96); color: #1d2340; border-radius: 22px; padding: 22px; display: grid; gap: 14px; align-content: start; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
-  .panel h3 { margin: 0; }
-  .panel p { margin: 0; color: #5b6380; font-size: .95rem; }
-  .panel textarea { width: 100%; border: 1px solid #d6dbea; border-radius: 12px; padding: 10px; resize: none; height: 70px; user-select: text; -webkit-user-select: text; }
-  .btn-primary { background: #3b5bdb; color: #fff; }
-  .btn-soft { background: #eef1fb; color: #2b3a8f; }
-  .btn-danger { background: #e03131; color: #fff; }
+  .today h3 { margin: 0 0 8px; font-size: 1rem; color: #a1a1aa; }
+  .row-item { position: relative; display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid #2e2e36; align-items: center; }
+  .row-item.now { color: #fff; font-weight: 700; }
+  .row-item.now::before { content: ""; position: absolute; left: -12px; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: #8f8ae0; }
+  .row-item .t { font-variant-numeric: tabular-nums; width: 112px; color: #a1a1aa; }
+  .row-item.now .t { color: #c9c6f5; }
+  .tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; border: 1px solid #3f3f48; color: #a1a1aa; font-size: .78rem; font-weight: 700; vertical-align: 1px; }
+  .panel { background: #fff; color: #111114; border-radius: 20px; padding: 22px; display: grid; gap: 14px; align-content: start; box-shadow: 0 30px 80px rgba(0,0,0,.4); }
+  .panel h3 { margin: 0; font-size: 1.1rem; }
+  .panel p { margin: 0; color: #6b6b75; font-size: .95rem; }
+  .panel textarea { width: 100%; border: 1px solid #d9d9e0; background: #f6f6f9; border-radius: 12px; padding: 10px 12px; resize: none; height: 70px; user-select: text; -webkit-user-select: text; outline: none; }
+  .panel textarea:focus { border-color: #6863b8; background: #fff; }
+  .btn-primary { background: #6863b8; color: #fff; }
+  .btn-primary:hover { background: #57529f; }
+  .btn-soft { background: #fff; color: #111114; border: 1px solid #d9d9e0; }
+  .btn-danger { background: #e5484d; color: #fff; }
   .msg { font-size: .95rem; font-weight: 700; min-height: 1.2em; }
-  .msg.ok { color: #2b8a3e; } .msg.err { color: #c92a2a; }
+  .msg.ok { color: #2f8f57; } .msg.err { color: #b42318; }
   .pin-dots { display: flex; gap: 10px; justify-content: center; margin: 4px 0; }
-  .pin-dots span { width: 16px; height: 16px; border-radius: 50%; background: #d6dbea; }
-  .pin-dots span.on { background: #3b5bdb; }
+  .pin-dots span { width: 14px; height: 14px; border-radius: 50%; background: #d9d9e0; }
+  .pin-dots span.on { background: #6863b8; }
   .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .keypad button { background: #f1f3fa; color: #1d2340; font-size: 1.3rem; padding: 12px 0; }
-  .keypad button:active { background: #dfe4f5; }
-  .lock-foot { text-align: center; color: #8b93b8; font-size: .9rem; }
-  .divider { height: 1px; background: #e6e9f3; }
+  .keypad button { background: #f6f6f9; color: #111114; font-size: 1.3rem; padding: 12px 0; border-radius: 14px; }
+  .keypad button:active { background: #ececf1; }
+  .lock-foot { text-align: center; color: #8b8b95; font-size: .9rem; }
+  .divider { height: 1px; background: #ebebf0; }
 
   /* ---------------- 오른쪽 아래 안내 ---------------- */
-  #notice { position: fixed; inset: 0; cursor: pointer; background: #fff; display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 16px 18px;
-            border: 2px solid #3b5bdb; border-radius: 16px; color: #1d2340; }
-  #notice.block { border-color: #e03131; background: #fff5f5; }
-  #notice.warn { border: 4px solid #f08c00; background: #fff9db; grid-template-columns: 1fr; text-align: center; align-content: center; gap: 10px; padding: 22px 26px; cursor: default; }
-  #notice.warn .ico { font-size: 3rem; }
-  #notice.warn b { font-size: 1.45rem; color: #c92a2a; }
-  #notice.warn span { font-size: 1.1rem; color: #1d2340; }
-  #n-ok { display: none; justify-self: center; margin-top: 6px; background: #f08c00; color: #fff; font-size: 1.1rem; padding: 12px 22px; }
+  #notice { position: fixed; inset: 0; cursor: pointer; background: #fff; display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; padding: 18px 18px 16px;
+            border: 1px solid #d9d9e0; border-radius: 16px; color: #111114; box-shadow: inset 0 4px 0 #6863b8; }
+  #notice.block { box-shadow: inset 0 4px 0 #e5484d; }
+  #notice.warn { box-shadow: inset 0 6px 0 #c0701e; grid-template-columns: 1fr; text-align: center; align-content: center; gap: 10px; padding: 26px 26px 22px; cursor: default; }
+  #notice .ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #eeeefb; color: #6863b8; }
+  #notice .ico svg { width: 24px; height: 24px; }
+  #notice.block .ico { background: #fdeeee; color: #e5484d; }
+  #notice.warn .ico { justify-self: center; width: 60px; height: 60px; background: #fdf3e6; color: #c0701e; }
+  #notice.warn .ico svg { width: 34px; height: 34px; }
+  #notice.warn b { font-size: 1.45rem; color: #b42318; }
+  #notice.warn span { font-size: 1.1rem; color: #3a3a42; }
+  #n-ok { display: none; justify-self: center; margin-top: 6px; background: #18181b; color: #fff; font-size: 1.05rem; padding: 12px 24px; }
   #notice.warn #n-ok { display: block; }
-  #notice .ico { font-size: 2.2rem; text-align: center; }
   #notice b { display: block; font-size: 1.1rem; margin-bottom: 4px; }
-  #notice span { color: #4a5272; font-size: .95rem; }
+  #notice span { color: #3a3a42; font-size: .95rem; }
 
   /* ---------------- 설치 ---------------- */
-  #setup { position: fixed; inset: 0; background: #f6f7fb; color: #1d2340; overflow: auto; padding: 28px; user-select: text; -webkit-user-select: text; }
-  #setup h1 { margin: 0 0 6px; font-size: 1.6rem; }
-  #setup .muted { color: #6b7489; }
-  .card { background: #fff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 18px; margin-top: 16px; display: grid; gap: 10px; }
+  #setup { position: fixed; inset: 0; background: #f6f6f9; color: #111114; overflow: auto; padding: 28px; user-select: text; -webkit-user-select: text; }
+  #setup h1 { margin: 0 0 6px; font-size: 1.6rem; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
+  #setup h1 .ic { width: 34px; height: 34px; border-radius: 10px; background: #18181b; color: #fff; display: grid; place-items: center; }
+  #setup h1 .ic svg { width: 20px; height: 20px; }
+  #setup .muted { color: #8b8b95; }
+  .card { background: #fff; border: 1px solid #ebebf0; border-radius: 16px; padding: 18px; margin-top: 16px; display: grid; gap: 10px; }
   .card label { display: grid; gap: 6px; font-weight: 700; }
-  .card textarea, .card input { border: 1px solid #d6dbea; border-radius: 10px; padding: 10px; font-weight: 400; width: 100%; }
+  .card textarea, .card input { border: 1px solid #d9d9e0; border-radius: 12px; padding: 10px 12px; font-weight: 400; width: 100%; background: #fff; outline: none; }
+  .card textarea:focus, .card input:focus { border-color: #6863b8; }
   .card textarea { height: 90px; font-family: Consolas, monospace; font-size: .85rem; }
   .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
-  .ok-box { background: #e6f6ea; color: #2b8a3e; border-radius: 12px; padding: 12px; font-weight: 700; }
-  .warn-box { background: #fff4dc; color: #8a5300; border-radius: 12px; padding: 12px; }
-  .err-box { background: #ffe8e8; color: #c92a2a; border-radius: 12px; padding: 12px; font-weight: 700; }
+  .ok-box { background: #eaf6ef; color: #2f8f57; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
+  .warn-box { background: #fdf3e6; color: #8a5300; border-radius: 12px; padding: 12px 14px; white-space: pre-line; }
+  .err-box { background: #fdeeee; color: #b42318; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
   .rowb { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
@@ -81,12 +99,13 @@
 <!-- 잠금 화면 -->
 <div id="lock" class="hide">
   <div class="lock-top">
-    <div class="brand">📘 스터디메이트 · <span id="l-device">PC</span></div>
+    <div class="brand"><span class="ic" data-i="mark"></span>스터디메이트 · <span id="l-device">PC</span></div>
     <div class="clock" id="l-clock">--:--</div>
   </div>
   <div class="lock-main">
     <div>
-      <h1 class="lock-title">🔒 잠겼어요</h1>
+      <div class="lock-icon ic" data-i="lock"></div>
+      <h1 class="lock-title">잠겼어요</h1>
       <p class="lock-sub" id="l-sub">할 일을 끝내면 풀려요.</p>
       <div id="l-reasons"></div>
       <div class="today" id="l-today-box">
@@ -95,13 +114,13 @@
       </div>
     </div>
     <div class="panel">
-      <h3>🙏 <span id="l-mgr">형</span>에게 부탁하기</h3>
+      <h3><span id="l-mgr">형</span>에게 부탁하기</h3>
       <p>왜 풀어 줘야 하는지 적어 보내면 바로 알림이 가요.</p>
       <textarea id="l-req" maxlength="200" placeholder="예: 수학 인증 사진 태블릿으로 냈어요!"></textarea>
       <button class="btn-primary" id="l-req-btn">보내기</button>
       <div class="msg" id="l-req-msg"></div>
       <div class="divider"></div>
-      <h3>🔑 엄마 PIN</h3>
+      <h3>엄마 PIN</h3>
       <div class="pin-dots" id="l-dots"></div>
       <div class="keypad" id="l-pad"></div>
       <div class="msg" id="l-pin-msg"></div>
@@ -112,18 +131,18 @@
 
 <!-- 안내 -->
 <div id="notice" class="hide">
-  <div class="ico" id="n-ico">📚</div>
+  <div class="ico" id="n-ico"></div>
   <div><b id="n-title"></b><span id="n-text"></span></div>
   <button id="n-ok">알겠어요, 다시 집중할게요</button>
 </div>
 
 <!-- 설치 -->
 <div id="setup" class="hide">
-  <h1>📘 스터디메이트 PC 지킴이</h1>
+  <h1><span class="ic" data-i="mark"></span>스터디메이트 PC 지킴이</h1>
   <div class="muted">동생 PC의 사용 기록을 형 매니저 앱으로 보내고, 공부 시간에 딴짓을 막고, 형이 원격으로 잠글 수 있게 해요.</div>
 
   <div id="s-installed" class="card hide">
-    <div class="ok-box">✅ 이미 설치돼 있어요 · <span id="s-inst-name"></span></div>
+    <div class="ok-box">이미 설치돼 있어요 · <span id="s-inst-name"></span></div>
     <div class="muted small">다시 설치하면 최신 버전으로 바뀌고 연결 정보는 그대로예요. 다른 연결 코드를 넣으면 새로 연결돼요.</div>
     <div class="rowb"><button class="btn-soft" id="s-reinstall">다시 설치 / 다른 코드로 연결</button><button class="btn-danger" id="s-uninstall">제거</button></div>
   </div>
@@ -133,7 +152,7 @@
       <span class="muted" style="font-weight:400">형 아이패드 매니저 → 설정 → 「동생 윈도우 PC 연결」 → 연결 코드 복사. SM1. 으로 시작해요.</span>
       <textarea id="s-code" spellcheck="false" placeholder="SM1.eyJwIjoi..."></textarea>
     </label>
-    <div class="rowb"><button class="btn-soft" id="s-paste">📋 붙여넣기</button></div>
+    <div class="rowb"><button class="btn-soft" id="s-paste">붙여넣기</button></div>
     <label>2. 이 PC 이름 <span class="muted" style="font-weight:400">형 앱에 이 이름으로 보여요</span>
       <input id="s-name" maxlength="30" />
     </label>
@@ -142,7 +161,7 @@
   </div>
 
   <div id="s-done" class="card hide">
-    <div class="ok-box">🎉 설치했어요! 형 매니저 앱 「오늘」 화면에 💻 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
+    <div class="ok-box">🎉 설치했어요! 형 매니저 앱 「오늘」 화면에 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
     <b>꼭 해 주세요</b>
     <ol class="steps">
       <li><b>동생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (동생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
@@ -157,6 +176,18 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+  // 선 아이콘 (manager/src/icons.tsx 와 같은 path)
+  const ICONS = {
+    mark: 'M12 6.6C10.2 5.4 7.8 4.8 4.5 4.8v12.6c3.3 0 5.7.6 7.5 1.8 1.8-1.2 4.2-1.8 7.5-1.8V4.8c-3.3 0-5.7.6-7.5 1.8z M12 6.6v12.6',
+    lock: 'M6.5 10.5h11a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7',
+    camera: 'M4.8 7.8h2.8l1.8-2.6h5.2l1.8 2.6h2.8a.8.8 0 0 1 .8.8v10a.8.8 0 0 1-.8.8H4.8a.8.8 0 0 1-.8-.8v-10a.8.8 0 0 1 .8-.8z M12 16.6a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8z',
+    x: 'M6.5 6.5l11 11 M17.5 6.5l-11 11',
+    clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 7.5V12l3 2',
+    book: 'M6.5 3.5H19v17H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z M9 3.5v17 M12 8h4.5 M12 11.5h4.5',
+    alert: 'M12 4 21 19.5H3z M12 10v4 M12 16.8v.01',
+  };
+  const svg = (name) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+  document.querySelectorAll('[data-i]').forEach((el) => { el.innerHTML = svg(el.dataset.i); });
   const call = async (name, ...args) => {
     if (typeof window[name] === 'function') return window[name](...args); // WebView2 바인딩 (Go)
     if (window.smDev) return window.smDev(name, args); // 개발용 브라우저
@@ -216,7 +247,9 @@
     const rs = $('l-reasons'); rs.innerHTML = '';
     for (const r of s.reasons || []) {
       const d = document.createElement('div'); d.className = 'reason';
-      d.textContent = icon(r.type) + ' ' + r.text;
+      const ic = document.createElement('span'); ic.className = 'ic'; ic.innerHTML = svg(icon(r.type));
+      const tx = document.createElement('span'); tx.textContent = r.text;
+      d.append(ic, tx);
       const sm = document.createElement('small');
       sm.textContent = (r.since ? hm(r.since) + '부터 · ' : '') + hint(r, s);
       d.appendChild(sm); rs.appendChild(d);
@@ -225,15 +258,16 @@
     for (const it of s.items || []) {
       const row = document.createElement('div'); row.className = 'row-item' + (it.now ? ' now' : '');
       const t = document.createElement('span'); t.className = 't'; t.textContent = it.start + '~' + it.end;
-      const n = document.createElement('span'); n.textContent = it.title + (it.proof ? ' 📸' : '');
+      const n = document.createElement('span'); n.textContent = it.title;
+      if (it.proof) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = '인증'; n.appendChild(g); }
       row.append(t, n); tb.appendChild(row);
     }
     $('l-today-box').classList.toggle('hide', !(s.items || []).length);
     $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + (s.managerName || '형') + '이(가) 풀어 주면 자동으로 풀려요.'
-                                       : '⚠️ 인터넷이 끊겨 있어요. 연결되면 형 앱과 다시 맞춰요.';
+                                       : '인터넷이 끊겨 있어요. 연결되면 형 앱과 다시 맞춰요.';
     if (s.pinBlockedUntil > s.now) setMsg('l-pin-msg', '너무 많이 틀려서 ' + hm(s.pinBlockedUntil) + ' 이후에 넣을 수 있어요', false);
   }
-  function icon(t) { return { manual: '✋', missing_photo: '📸', rejected: '↩️', escalated: '👀', quiz: '🧠', distraction: '🎮' }[t] || '🔒'; }
+  function icon(t) { return { manual: 'lock', missing_photo: 'camera', rejected: 'x', escalated: 'clock', quiz: 'book', distraction: 'alert' }[t] || 'lock'; }
   function hint(r, s) {
     const m = s.managerName || '형';
     switch (r.type) {
@@ -252,7 +286,7 @@
   $('n-ok').onclick = (e) => { e.stopPropagation(); call('smHideNotice').catch(() => {}); };
   function renderNotice(n) {
     $('notice').className = n.kind === 'block' || n.kind === 'warn' ? n.kind : '';
-    $('n-ico').textContent = { start: '📚', soon: '⏳', end: '⏰', block: '⛔', warn: '⚠️' }[n.kind] || '📚';
+    $('n-ico').innerHTML = svg({ start: 'book', soon: 'clock', end: 'clock', block: 'x', warn: 'alert' }[n.kind] || 'book');
     $('n-title').textContent = n.title;
     $('n-text').textContent = n.text;
   }
