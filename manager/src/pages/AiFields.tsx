@@ -4,6 +4,10 @@ import { AI_FEATURES, AI_PROVIDERS, DEFAULT_GEMINI_MODEL, PROVIDER_LABEL } from 
 import { cleanApiKey, defaultModelFor, geminiCheckUrl, keyFor, listGeminiModels, listOpenAiModels, routeFor, testKey } from '../ai';
 import { estimateLabel } from '../prices';
 import { Icon } from '../icons';
+import { isService, serviceCapUsd, serviceProviders } from '../service';
+
+/** 고를 수 있는 AI 회사 (서비스 모드에서는 운영자가 제공하는 회사만) */
+const PROVIDERS: AiProvider[] = isService() ? serviceProviders() : AI_PROVIDERS;
 
 export const CLAUDE_MODELS: [string, string][] = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
@@ -81,10 +85,19 @@ export function AiFields({
 }) {
   const [open, setOpen] = useState<AiProvider | null>(() => (keyFor(g.provider, sec) ? null : g.provider));
   const [lists, setLists] = useState<Partial<Record<AiProvider, string[]>>>({});
-  const has = (p: AiProvider) => !!keyFor(p, sec);
+  const has = (p: AiProvider) => (isService() ? PROVIDERS.includes(p) : !!keyFor(p, sec));
+  const svc = isService();
+  const cap = serviceCapUsd();
 
   return (
     <div class="ai-fields">
+      {svc && (
+        <div class="alert small">
+          AI는 서비스가 제공해요. 키를 넣을 필요가 없어요{cap ? ` (선생님 한 분당 한 달 $${cap}까지)` : ''}.
+        </div>
+      )}
+      {!svc && (
+        <>
       <div class="ai-step">
         <span class="step-no">1</span>
         <div>
@@ -109,23 +122,25 @@ export function AiFields({
           />
         ))}
       </div>
+        </>
+      )}
 
       <div class="ai-step">
-        <span class="step-no">2</span>
+        <span class="step-no">{svc ? 1 : 2}</span>
         <div>
           <b>기본 AI 고르기</b>
           <div class="muted small">기능별로 따로 고르지 않은 곳은 모두 이 AI가 해요.</div>
         </div>
       </div>
       <div class="choice-grid three">
-        {AI_PROVIDERS.map((p) => (
+        {PROVIDERS.map((p) => (
           <button key={p} type="button" class={`choice ${g.provider === p ? 'on' : ''}`} onClick={() => set({ provider: p })}>
             <b>
               <span class={`prov-dot p-${p}`} />
               {PROVIDER_LABEL[p]}
             </b>
             <span class="muted small">{modelLabel(defaultModelFor(p, g))}</span>
-            <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>
+            {!svc && <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>}
           </button>
         ))}
       </div>
@@ -379,7 +394,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
                   <option value="">
                     기본 AI ({PROVIDER_LABEL[g.provider]} · {modelLabel(defaultModelFor(g.provider, g))})
                   </option>
-                  {AI_PROVIDERS.map((p) => {
+                  {PROVIDERS.map((p) => {
                     const ms = modelsOf(p);
                     const extra = r && r.provider === p && r.model && !ms.includes(r.model) ? [r.model] : [];
                     return (

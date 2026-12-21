@@ -5,10 +5,11 @@
 //   users/{uid}      — 본인만 읽고 쓴다
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, type Firestore } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { safeJson } from './util';
+import { isService } from './service';
 
 export interface FbConfig {
   projectId: string;
@@ -37,6 +38,14 @@ function handle(c: FbConfig): AuthHandle {
     const app =
       getApps().find((a) => a.name === name) ?? initializeApp({ apiKey: c.apiKey, projectId: c.projectId, authDomain: `${c.projectId}.firebaseapp.com` }, name);
     h = { app, auth: getAuth(app), fs: getFirestore(app) };
+    // 개발/테스트용 에뮬레이터 (db.ts 와 같은 localStorage 값)
+    const fsEmu = localStorage.getItem('studymate.emulator');
+    if (fsEmu) {
+      const [host, port] = fsEmu.split(':');
+      connectFirestoreEmulator(h.fs, host, Number(port));
+    }
+    const authEmu = localStorage.getItem('studymate.authEmulator');
+    if (authEmu) connectAuthEmulator(h.auth, `http://${authEmu}`, { disableWarnings: true });
     handles.set(c.projectId, h);
   }
   return h;
@@ -53,7 +62,10 @@ function explain(e: unknown): never {
   if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found')
     throw new AuthError('Firebase에서 구글 로그인이 꺼져 있어요. README 「구글 로그인 켜기」를 따라 켜 주세요.');
   if (code === 'auth/network-request-failed') throw new AuthError('인터넷 연결을 확인해 주세요.');
-  if (/permission|insufficient/i.test((e as Error)?.message ?? '')) throw new AuthError('Firestore 규칙이 예전 것이에요. README의 새 규칙을 붙여넣어 주세요.');
+  if (/permission|insufficient/i.test((e as Error)?.message ?? ''))
+    throw new AuthError(
+      isService() ? '권한이 없어요. 다른 선생님이 만든 공간이거나 로그인이 풀렸어요.' : 'Firestore 규칙이 예전 것이에요. README의 새 규칙을 붙여넣어 주세요.',
+    );
   throw new AuthError((e as Error)?.message ?? String(e));
 }
 
@@ -62,6 +74,9 @@ export async function googleSignIn(c: FbConfig): Promise<User> {
   try {
     const p = new GoogleAuthProvider();
     p.setCustomParameters({ prompt: 'select_account' });
+    // 테스트용: 인증 에뮬레이터에서는 팝업 없이 가짜 구글 계정으로 로그인
+    const fake = localStorage.getItem('studymate.authEmulator') && localStorage.getItem('studymate.testGoogle');
+    if (fake) return (await signInWithCredential(auth, GoogleAuthProvider.credential(fake))).user;
     return (await signInWithPopup(auth, p)).user;
   } catch (e) {
     explain(e);
@@ -169,5 +184,47 @@ export async function myInvite(c: FbConfig, user: User): Promise<Invite | null> 
     return snap.exists() ? safeJson<Invite | null>(snap.get('data'), null) : null;
   } catch (e) {
     explain(e);
+  }
+}
+
+// ---------------------------------------------------------------- 서비스 모드: 공간의 주인 등록 (config/meta)
+
+/**
+ * 서비스 모드 규칙에서는 공간마다 config/meta {owner} 가 있어야 쓸 수 있다.
+ * 로그인한 선생님이 자기 공간들에 주인을 적는다. 이미 있으면 그대로 둔다.
+ * 다른 선생님 것으로 등록된 공간의 id 를 돌려준다.
+ */
+export async function claimSpaces(c: FbConfig, fids: string[]): Promise<string[]> {
+  const { auth, fs } = handle(c);
+  const u = auth.currentUser ?? (await currentUser(c));
+  if (!u) throw new AuthError('구글로 로그인해야 해요.');
+  const foreign: string[] = [];
+  try {
+    for (const fid of [...new Set(fids)].filter((f) => f.length >= 24)) {
+      const ref = doc(fs, `families/${fid}/config/meta`);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) await setDoc(ref, { owner: u.uid, createdAt: Date.now() });
+      else if (snap.get('owner') !== u.uid) foreign.push(fid);
+    }
+  } catch (e) {
+    explain(e);
+  }
+  return foreign;
+}
+
+/** 이번 달 서비스 AI 사용액과 한도 (서버가 적는다). 없으면 null */
+export async function serviceUsage(c: FbConfig, month: string): Promise<{ usd: number; calls: number; capUsd: number | null } | null> {
+  const { auth, fs } = handle(c);
+  const u = auth.currentUser ?? (await currentUser(c));
+  if (!u) return null;
+  try {
+    const [us, ow] = await Promise.all([
+      getDoc(doc(fs, `usage/${u.uid}_${month}`)).catch(() => null),
+      getDoc(doc(fs, `owners/${u.uid}`)).catch(() => null),
+    ]);
+    const cap = ow?.exists() ? Number(ow.get('capUsd')) : NaN;
+    return { usd: Number(us?.exists() ? us.get('usd') : 0) || 0, calls: Number(us?.exists() ? us.get('calls') : 0) || 0, capUsd: Number.isFinite(cap) ? cap : null };
+  } catch {
+    return null;
   }
 }

@@ -362,4 +362,22 @@ class NetworkTest {
         assertTrue(e is LoginException && e.message!!.contains("꺼져"))
         server.shutdown()
     }
+
+    @Test
+    fun serviceModeGoesThroughRelay() {
+        val server = MockWebServer()
+        server.enqueue(claudeReply("""{"verdict":"pass","score":90,"summary":"ok","reasons":[],"student_feedback":"","manager_note":""}"""))
+        server.start()
+        val base = server.url("/").toString().trimEnd('/')
+        val pass = "smp.abcdefghijklmnopqrstuvwxyz12"
+        val c = Ai.of(Settings(aiBase = "$base/"), Secrets(claudeApiKey = pass))!!
+        val item = ScheduleItem(id = "m", start = "09:00", end = "10:30", title = "수학", subject = "수학", requirePhoto = true)
+        c.judgePhoto(item, "QUJD", Settings(), 1, "", "10:31", null)
+        val req = server.takeRequest()
+        assertEquals("/claude/v1/messages", req.path?.substringBefore('?'))
+        assertEquals(pass, req.getHeader("x-api-key") ?: req.getHeader("authorization")?.removePrefix("Bearer "))
+        assertEquals("", Ai.relayBase(" ", "openai"))
+        assertEquals("https://x/gemini", Ai.relayBase("https://x/", "gemini"))
+        server.shutdown()
+    }
 }

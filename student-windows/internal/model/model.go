@@ -54,6 +54,7 @@ type Settings struct {
 	NtfyServer               string             `json:"ntfyServer"`
 	NtfyTopic                string             `json:"ntfyTopic"`
 	ManagerURL               string             `json:"managerUrl"`
+	AIBase                   string             `json:"aiBase"` // 서비스 모드의 AI 중계 서버 (비면 각 회사에 직접)
 	PcBlockDuringStudy       bool               `json:"pcBlockDuringStudy"`
 	PcBlockedApps            []string           `json:"pcBlockedApps"`
 	PcDistractingKeywords    []string           `json:"pcDistractingKeywords"`

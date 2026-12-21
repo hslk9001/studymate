@@ -300,6 +300,82 @@ PC가 있으면 같이 깔아 두세요. 태블릿만 막으면 PC로 넘어가�
 
 ---
 
+## 여러 선생님이 쓰는 서비스로 운영하기
+
+위의 「설정하기」는 **혼자 쓰는 방법**이에요(내 Firebase, 내 AI 키). 과외 하는 친구들한테도 쓰게 하려면 운영자(나) 한 명이 아래를 한 번 해 두면 돼요. 그러면 다른 선생님은 매니저 주소를 열고 **「구글로 시작하기」만 누르면** 끝이에요. Firebase도 AI 키도 필요 없어요.
+
+어떻게 바뀌나요
+
+- 선생님마다 자기 공간이 생기고, 공간의 주인(구글 계정)이 기록돼요. 주인이 없는 공간에는 아무도 쓸 수 없어요.
+- AI는 운영자의 키로 서버(Cloud Functions)가 대신 불러요. 기기와 웹에는 진짜 키가 없고, 공간마다 다른 「통행 키」(`smp.…`)만 있어요.
+- 선생님 한 명당 **한 달 AI 사용액 한도**(기본 $3)가 있어요. 넘으면 다음 달 1일까지 AI 기능만 멈춰요(일정·잠금·사진 제출은 계속 돼요).
+
+### 준비물
+
+- 혼자 쓰던 Firebase 프로젝트 그대로 써도 돼요. 내 가족 공간은 첫 번째 선생님(나)의 공간이 돼요.
+- Firebase 요금제를 **Blaze(종량제)**로 바꿔야 해요(Cloud Functions 때문). 친구 몇 명 규모면 함수 비용은 거의 0원이에요. Google Cloud 콘솔 → 결제 → 예산 및 알림에서 월 예산 알림(예: $5)을 꼭 걸어 두세요.
+- AI 회사 콘솔에서도 월 사용 한도를 걸어 두세요(Anthropic Console 「Limits」, OpenAI 「Usage limits」).
+
+### 1. 서버 올리기 (컴퓨터에서 한 번)
+
+```bash
+npm install -g firebase-tools
+firebase login
+cd firebase
+firebase use --add            # 내 Firebase 프로젝트 고르기
+(cd functions && npm ci)
+
+# AI 키는 Secret Manager 에만 들어가요. 제공하지 않는 회사는 값으로 none 을 넣으세요
+firebase functions:secrets:set ANTHROPIC_API_KEY
+firebase functions:secrets:set OPENAI_API_KEY
+firebase functions:secrets:set GEMINI_API_KEY
+
+firebase deploy --only functions
+```
+
+- 배포할 때 `MONTHLY_CAP_USD`(선생님 한 명의 월 한도, 달러)를 물어보면 `3`처럼 넣어요. `UPSTREAM_BASE`는 **비워 두세요**(시험용이에요).
+- 끝나면 `Function URL (ai(asia-northeast3)): https://…` 주소가 나와요. 이게 **AI 서버 주소**예요.
+
+### 2. 매니저 웹에 서비스 모드 켜기
+
+GitHub 저장소 → Settings → Secrets and variables → Actions → **Variables** 에 넣어요(이미 「3-1. 구글 로그인 켜기」에서 `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`를 넣었어야 해요).
+
+| 이름 | 값 |
+|---|---|
+| `AI_BASE` | 1번에서 나온 AI 서버 주소 (끝에 `/` 없이) |
+| `AI_PROVIDERS` | 제공하는 회사, 쉼표로 (예: `claude,openai`). 비우면 세 회사 모두 |
+| `AI_CAP_USD` | 화면에 보여 줄 월 한도 (1번의 `MONTHLY_CAP_USD`와 같게) |
+
+그다음 Actions → 「매니저 웹앱 배포」 → Run workflow 로 다시 올려요.
+
+### 3. 내 기존 공간 옮기기 (순서가 중요해요)
+
+1. 동생 태블릿 앱과 PC 지킴이를 **이 버전 이상으로 업데이트**해요(자동 업데이트로 받아도 돼요). 예전 버전은 AI 서버를 몰라요.
+2. 아이패드에서 매니저를 열고 **구글로 로그인**해요. 그러면 내 공간과 학생 공간들의 주인이 나로 등록되고, 공간에 있던 진짜 AI 키는 통행 키로 바뀌어요. (그래서 1번에서 서버에 키를 먼저 넣어 둬야 해요.)
+3. 마지막으로 새 보안 규칙을 올려요.
+
+```bash
+cd firebase
+firebase deploy --only firestore:rules     # firestore.service.rules 가 올라가요
+```
+
+규칙을 올린 뒤에는 주인이 없는 공간에 쓸 수 없어서, 2번을 안 하면 기기들이 멈춰요. 문제가 생기면 Firebase 콘솔 → Firestore → 규칙에 예전 `firestore.rules`를 붙여넣으면 바로 돌아가요.
+
+### 4. 친구 선생님에게 알려 줄 것
+
+- 매니저 주소(예: `https://내아이디.github.io/studymate/`)를 열고 「구글로 시작하기」 → 호칭 넣기 → 학생 추가. 학생 기기 연결은 위의 5번과 같아요.
+- 학생 개인정보(이름, 일과표, 공부 사진)가 운영자의 Firebase에 저장된다는 걸 미리 말해 주세요. 미성년자라면 보호자 동의도 받아 두는 게 좋아요.
+
+### 운영하면서
+
+- **한도 바꾸기**: Firestore 콘솔에서 `owners/{선생님 uid}` 문서를 만들고 숫자 필드 `capUsd`(예: `10`)를 넣으면 그 선생님만 한도가 바뀌어요. uid는 그 선생님 공간의 `families/{id}/config/meta`의 `owner`예요.
+- **사용액 보기**: Firestore 콘솔의 `usage` 모음에 `{uid}_{년월}` 문서로 선생님별 이번 달 사용액(`usd`)과 횟수(`calls`)가 쌓여요.
+- **키 바꾸기**: `firebase functions:secrets:set ANTHROPIC_API_KEY` 다음 `firebase deploy --only functions`.
+- 익명 로그인은 켜지 마세요. 구글 로그인만 쓰면 돼요.
+- 시험해 보기(개발자용): `cd firebase/functions && npm test`
+
+---
+
 ## 개발자용
 
 ```
@@ -311,7 +387,8 @@ student-android/  동생 태블릿 앱 (Kotlin, Jetpack Compose)
 student-windows/  동생 PC 지킴이 (Go, 윈도우 서비스 + 화면 쪽 프로그램 + WebView2 화면)
   internal/       윈도우와 상관없는 로직: 판단(policy), 동기화·잠금·경고 단계·관리 강도·AI 판단 캐시(guard), Claude·제미나이·OpenAI(ai), Firestore REST
   ui/ui.html      잠금 화면·안내·설치 화면
-firebase/         Firestore 보안 규칙
+firebase/         Firestore 보안 규칙 (혼자 쓰기: firestore.rules, 서비스 모드: firestore.service.rules)
+  functions/      서비스 모드의 AI 중계 서버 (선생님별 월 한도, npm test)
 .github/workflows 매니저 → GitHub Pages, 동생 앱·PC 지킴이 → Releases (student-app, pc-app)
 ```
 

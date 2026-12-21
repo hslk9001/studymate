@@ -149,3 +149,9 @@ func TestOpenAIRefusalAndQuotaError(t *testing.T) {
 		t.Fatal("clean")
 	}
 }
+
+func TestRelayBase(t *testing.T) {
+	if RelayBase("", "openai") != "" || RelayBase(" https://x.run.app/ ", "gemini") != "https://x.run.app/gemini" || RelayBase("https://x", "") != "https://x/claude" {
+		t.Fatal("relay base")
+	}
+}

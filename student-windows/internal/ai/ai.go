@@ -81,6 +81,18 @@ func (c *Client) report(in, out int64) {
 }
 
 // NewFor: 형이 고른 AI. provider 가 gemini 면 제미나이 REST, openai 면 OpenAI Responses API 로 묻는다
+// RelayBase: 서비스 모드의 중계 서버에서 그 회사 몫의 주소. aiBase 가 비면 "" (실제 API)
+func RelayBase(aiBase, provider string) string {
+	b := strings.TrimRight(strings.TrimSpace(aiBase), "/")
+	if b == "" {
+		return ""
+	}
+	if provider != "gemini" && provider != "openai" {
+		provider = "claude"
+	}
+	return b + "/" + provider
+}
+
 func NewFor(provider, apiKey, model, baseURL string) *Client {
 	switch provider {
 	case "gemini":

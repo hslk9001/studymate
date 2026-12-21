@@ -8,8 +8,10 @@ import {
   loadSelectedPerson,
   saveSelectedPerson,
   migrateLegacy,
+  setSpaceClaimer,
   type HubConfig,
 } from './db';
+import { isPassKey, isService } from './service';
 import { Ctx, type Tab, isOnline } from './state';
 import { DeviceIcon, Icon, type IconName } from './icons';
 import {
@@ -35,6 +37,13 @@ import { Qna } from './pages/Qna';
 import { dateKey } from './util';
 import { setAiUsageListener } from './ai';
 import { othersAttention, usePeopleGlance, type Glance } from './glance';
+
+// 서비스 모드: 새 공간에 쓰기 전에 로그인한 선생님을 주인으로 등록한다
+if (isService())
+  setSpaceClaimer(async (fids) => {
+    const a = await import('./auth');
+    await a.claimSpaces(a.bakedFirebase()!, fids);
+  });
 
 interface ToastMsg {
   id: number;
@@ -119,19 +128,94 @@ export function App() {
     );
   }
 
+  const onDisconnect = () => {
+    saveHubConfig(null);
+    setCfg(null);
+  };
   return (
     <>
-      <HubShell
-        key={cfg.hubId}
-        cfg={cfg}
-        toast={toast}
-        onDisconnect={() => {
-          saveHubConfig(null);
-          setCfg(null);
-        }}
-      />
+      {isService() ? (
+        <ServiceGate key={cfg.hubId} cfg={cfg} onDisconnect={onDisconnect}>
+          <HubShell key={cfg.hubId} cfg={cfg} toast={toast} onDisconnect={onDisconnect} />
+        </ServiceGate>
+      ) : (
+        <HubShell key={cfg.hubId} cfg={cfg} toast={toast} onDisconnect={onDisconnect} />
+      )}
       {toastView}
     </>
+  );
+}
+
+/**
+ * 서비스 모드: 구글 로그인을 확인하고, 이 형 공간과 학생 공간들에 주인(config/meta)을 적는다.
+ * 예전부터 쓰던 공간(진짜 키가 들어 있음)은 서버 주소·통행 키로 바꾼다.
+ */
+function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDisconnect: () => void; children: preact.ComponentChildren }) {
+  const [state, setState] = useState<'check' | 'login' | 'ready'>('check');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const prepare = useCallback(async () => {
+    const a = await import('./auth');
+    const c = a.bakedFirebase()!;
+    const u = await a.currentUser(c);
+    if (!u) return setState('login');
+    const hub = new Hub(cfg);
+    try {
+      const people = await hub.readPeople();
+      await a.claimSpaces(c, [cfg.hubId, ...people.map((p) => p.id)]);
+      const sec = await hub.readSecrets();
+      const g = await hub.readGlobal();
+      if (!isPassKey(sec.claudeApiKey) || !g.aiBase) await hub.saveGlobal(g);
+      const links = await a.readLinks(c, u.uid);
+      if (!links.hubs.some((h) => h.hubId === cfg.hubId)) await a.linkHub(c, u.uid, cfg.hubId, `${g.managerName}의 학생들`);
+    } finally {
+      await hub.close();
+    }
+    setState('ready');
+  }, [cfg]);
+
+  useEffect(() => {
+    prepare().catch((e) => {
+      setErr((e as Error).message || String(e));
+      setState('login');
+    });
+  }, [prepare]);
+
+  if (state === 'ready') return <>{children}</>;
+  if (state === 'check') return <div class="center-page muted">확인 중…</div>;
+  return (
+    <div class="center-page">
+      <div class="card">
+        <h2>구글로 로그인해 주세요</h2>
+        <p class="muted">선생님 계정으로 로그인해야 학생 공간을 쓸 수 있어요.</p>
+        {err && <div class="alert err">{err}</div>}
+        <div class="row">
+          <button
+            class="btn primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setErr('');
+              try {
+                const a = await import('./auth');
+                await a.googleSignIn(a.bakedFirebase()!);
+                await prepare();
+              } catch (e) {
+                setErr((e as Error).message || String(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? '로그인하는 중…' : '구글로 로그인'}
+          </button>
+          <button class="btn ghost" onClick={onDisconnect}>
+            처음으로
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

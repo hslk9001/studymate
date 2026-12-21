@@ -109,6 +109,8 @@ data class Settings(
     val ntfyTopic: String = "",
     val ntfyPhotos: Boolean = true,
     val managerUrl: String = "",
+    /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
+    val aiBase: String = "",
     /** 학생이 질문하면 AI가 먼저 바로 답하기 */
     val qnaAutoAi: Boolean = false,
     /** 밤에는 qnaAutoAi 를 꺼 둬도 AI가 먼저 바로 답한다 (기본 22시~8시, 한국 시간) */

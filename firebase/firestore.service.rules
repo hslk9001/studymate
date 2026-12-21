@@ -1,0 +1,51 @@
+rules_version = '2';
+// 서비스 모드 규칙: 여러 선생님이 한 Firebase 를 같이 쓸 때 (README 「여러 선생님이 쓰는 서비스로 운영하기」)
+// 혼자 쓰는 「내 Firebase」 라면 firestore.rules 를 그대로 쓰세요.
+//
+// 바뀐 점
+//   - 새 공간은 구글로 로그인한 선생님만 만든다: 공간마다 config/meta {owner: 선생님 uid} 가 먼저 있어야 쓸 수 있다.
+//   - meta 는 처음 한 번만 만들고 고칠 수 없다 (주인 바꾸기는 관리자만 콘솔에서).
+//   - AI 키는 공간에 두지 않는다 (서버 함수가 들고 있음). usage 는 서버만 쓴다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function hasMeta(fid) {
+      return exists(/databases/$(database)/documents/families/$(fid)/config/meta);
+    }
+
+    match /families/{fid}/config/meta {
+      allow get: if fid.size() >= 24;
+      allow create: if request.auth != null && fid.size() >= 24
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt']);
+    }
+
+    // 공간 안의 문서: id 를 아는 기기는 읽고 쓸 수 있다 (예전과 같음). 단 주인이 등록된 공간만 쓸 수 있다.
+    match /families/{fid}/{col}/{docId} {
+      allow read: if fid.size() >= 24 && !(col == 'config' && docId == 'meta');
+      allow write: if fid.size() >= 24 && !(col == 'config' && docId == 'meta') && hasMeta(fid);
+    }
+
+    // 이번 달 AI 사용액: 서버만 쓰고, 본인 것만 읽는다
+    match /usage/{id} {
+      allow get: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+    // 선생님별 한도 (관리자가 콘솔에서 capUsd 를 넣음)
+    match /owners/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /invites/{email} {
+      allow get: if request.auth != null
+        && ((request.auth.token.email_verified == true && request.auth.token.email.lower() == email)
+          || resource.data.owner == request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+  }
+}

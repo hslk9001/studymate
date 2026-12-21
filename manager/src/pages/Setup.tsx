@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { User } from 'firebase/auth';
-import { Db, Hub, migrateLegacy, parseFirebaseSnippet, parseHubCode, parsePairingCode, type HubConfig } from '../db';
+import { claimSpaces, Db, Hub, migrateLegacy, parseFirebaseSnippet, parseHubCode, parsePairingCode, type HubConfig } from '../db';
 import {
   type DeviceMode,
   type GlobalSettings,
@@ -16,6 +16,7 @@ import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
 import { cleanSecrets, keyFor } from '../ai';
 import type { FbConfig } from '../auth';
+import { isService } from '../service';
 
 type Toast = (m: string, k?: 'ok' | 'err') => void;
 type Step = 'start' | 'firebase' | 'global' | 'code' | 'google';
@@ -28,6 +29,8 @@ async function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T
 
 /** Firebase 프로젝트에 쓰기·읽기가 되는지 확인 */
 async function checkFirebase(fb: FbConfig) {
+  // 서비스 모드 규칙은 주인 없는 공간에 쓰지 못하게 한다. 운영자가 이미 확인한 Firebase 이므로 건너뛴다
+  if (isService()) return;
   const db = new Db({ projectId: fb.projectId, apiKey: fb.apiKey, fid: randomId(28) });
   try {
     await withTimeout(db.selfTest(), 15000, '시간 초과 (Firestore 데이터베이스를 만들었는지 확인)');
@@ -57,7 +60,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
     } catch (e) {
       const msg = (e as Error).message || String(e);
       setErr(msg);
-      if (/permission|insufficient|규칙/i.test(msg)) setRulesHint(true);
+      if (!isService() && /permission|insufficient|규칙/i.test(msg)) setRulesHint(true);
     } finally {
       setBusy(false);
     }
@@ -86,7 +89,33 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
   return (
     <div class="setup">
       <h1>스터디 매니저</h1>
-      {step === 'start' && (
+      {step === 'start' && isService() && (
+        <>
+          <p class="muted">학생의 일과표·인증 사진·질문을 한곳에서 관리해요. 구글 계정으로 바로 시작하세요.</p>
+          <div class="choice-list">
+            <button
+              class="choice big"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const c = (await loadAuth()).bakedFirebase()!;
+                  setFb(c);
+                  await googleFlow(c);
+                  setStep('google');
+                })
+              }
+            >
+              <b>{busy ? '로그인하는 중…' : '구글로 시작하기'}</b>
+              <span class="muted small">처음이면 내 공간을 새로 만들고, 쓰던 계정이면 그대로 불러와요. AI 키는 필요 없어요.</span>
+            </button>
+            <button class="choice big" onClick={() => setStep('code')} disabled={busy}>
+              <b>매니저 코드로 접속</b>
+              <span class="muted small">다른 매니저 기기의 「사람 관리 → 다른 매니저 기기 연결」 코드 (SMH1.…)</span>
+            </button>
+          </div>
+        </>
+      )}
+      {step === 'start' && !isService() && (
         <>
           <p class="muted">가족이나 과외 학생의 일과표·인증 사진·질문을 한곳에서 관리해요.</p>
           <div class="choice-list">
@@ -142,14 +171,15 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
         </div>
       )}
 
-      {step === 'global' && fb && <GlobalSetup fb={fb} toast={toast} onDone={onReady} onBack={() => setStep('start')} />}
+      {step === 'global' && fb && <GlobalSetup fb={fb} user={user} toast={toast} onDone={onReady} onBack={() => setStep('start')} />}
 
       {step === 'google' && fb && (
         <div class="card">
           <h3>구글 계정의 사람 목록</h3>
           {user && <p class="muted small">로그인: {user.email}</p>}
           {busy && <p class="muted">불러오는 중…</p>}
-          {hubs && hubs.length === 0 && (
+          {hubs && hubs.length === 0 && isService() && <p>아직 만든 공간이 없어요. 아래 「새로 만들기」로 시작하세요.</p>}
+          {hubs && hubs.length === 0 && !isService() && (
             <div class="alert">이 계정에 저장된 사람 목록이 없어요. 원래 쓰던 기기에서 「사람 관리 → 구글 계정에 저장」을 눌러 주세요.</div>
           )}
           <div class="choice-list">
@@ -180,6 +210,11 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
             {!user && (
               <button class="btn primary" disabled={busy} onClick={() => run(() => googleFlow(fb))}>
                 구글로 로그인
+              </button>
+            )}
+            {user && isService() && (
+              <button class={`btn ${hubs && hubs.length === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => setStep('global')}>
+                새로 만들기
               </button>
             )}
             <button class="btn ghost" onClick={() => setStep('start')}>
@@ -247,9 +282,22 @@ export function RulesHelp() {
 }
 
 /** 처음 시작: 형 이름, AI 고르기 → 형 공간 만들기 */
-function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast; onDone: (h: HubConfig) => void; onBack: () => void }) {
+function GlobalSetup({
+  fb,
+  user,
+  toast,
+  onDone,
+  onBack,
+}: {
+  fb: FbConfig;
+  user: User | null;
+  toast: Toast;
+  onDone: (h: HubConfig) => void;
+  onBack: () => void;
+}) {
   const [g, setG] = useState<GlobalSettings>(() => ({
     ...defaultGlobal(),
+    ...(isService() ? { managerName: '선생님' } : {}),
     ntfyTopic: `studymate-${randomId(18).toLowerCase()}`,
     managerUrl: location.origin + location.pathname,
   }));
@@ -258,17 +306,26 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
   const [msg, setMsg] = useState('');
 
   async function create() {
-    const key = keyFor(g.provider, sec);
+    const key = isService() || keyFor(g.provider, sec);
     if (!key && !confirm('AI 키 없이 시작할까요? 사진 판정·일과표 읽기·퀴즈가 안 돼요. (나중에 설정에서 넣을 수 있어요)')) return;
     setBusy(true);
     setMsg('');
     try {
       const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28) };
       const hub = new Hub(h);
+      const name = g.managerName.trim() || '형';
       try {
-        await hub.db.writeJson('config/global', { ...g, managerName: g.managerName.trim() || '형' });
-        await hub.db.writeJson('config/secrets', cleanSecrets(sec));
-        await hub.savePeople([]);
+        if (isService()) {
+          // 주인 등록 → 공통 설정(서버 주소·통행 키는 saveGlobal 이 채운다) → 내 구글 계정에 묶기
+          await claimSpaces([h.hubId]);
+          await hub.saveGlobal({ ...g, managerName: name });
+          await hub.savePeople([]);
+          if (user) await (await loadAuth()).linkHub(fb, user.uid, h.hubId, `${name}의 학생들`);
+        } else {
+          await hub.db.writeJson('config/global', { ...g, managerName: name });
+          await hub.db.writeJson('config/secrets', cleanSecrets(sec));
+          await hub.savePeople([]);
+        }
       } finally {
         await hub.close();
       }
@@ -283,8 +340,9 @@ function GlobalSetup({ fb, toast, onDone, onBack }: { fb: FbConfig; toast: Toast
   return (
     <div class="card form">
       <h3>기본 설정</h3>
+      {isService() && user && <p class="muted small">{user.email} 계정으로 만들어요.</p>}
       <label>
-        학생들이 나를 부르는 호칭
+        학생들이 나를 부르는 호칭 {isService() && <span class="muted small">(예: 선생님, 민수쌤)</span>}
         <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
       <h4>AI</h4>

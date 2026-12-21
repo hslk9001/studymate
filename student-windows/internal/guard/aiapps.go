@@ -139,8 +139,12 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 		if r.Provider == "" {
 			r = s.RouteFor(model.FeatureApps)
 		}
-		if ck := r.Provider + "|" + r.Model + "|" + g.apiKey; g.aiClient == nil || g.aiClientKey != ck {
-			g.aiClient = ai.NewFor(r.Provider, g.apiKey, r.Model, g.AIBaseURL)
+		base := g.AIBaseURL
+		if base == "" {
+			base = ai.RelayBase(s.AIBase, r.Provider)
+		}
+		if ck := r.Provider + "|" + r.Model + "|" + g.apiKey + "|" + base; g.aiClient == nil || g.aiClientKey != ck {
+			g.aiClient = ai.NewFor(r.Provider, g.apiKey, r.Model, base)
 			g.aiClient.OnUsage = func(u ai.Usage) {
 				g.mu.Lock()
 				g.usageLocked(u)

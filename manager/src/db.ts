@@ -41,6 +41,7 @@ import {
   emptyQuiz,
   emptyCommand,
 } from './types';
+import { AI_BASE, isService, passSecrets } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
 
 export interface LocalConfig {
@@ -136,6 +137,20 @@ export function parseHubCode(code: string): HubConfig | null {
   return null;
 }
 
+// 서비스 모드: 새 공간에 쓰기 전에 주인(config/meta)을 등록한다 (app.tsx 가 로그인한 선생님으로 채운다)
+let spaceClaimer: ((fids: string[]) => Promise<void>) | null = null;
+export function setSpaceClaimer(fn: ((fids: string[]) => Promise<void>) | null) {
+  spaceClaimer = fn;
+}
+export async function claimSpaces(fids: string[]) {
+  if (spaceClaimer) await spaceClaimer(fids);
+}
+
+/** 서비스 모드에서는 공간에 진짜 키를 두지 않고 그 공간의 통행 키와 서버 주소를 둔다 */
+function serviceGlobal<T extends { aiBase?: string }>(g: T): T {
+  return isService() ? { ...g, aiBase: AI_BASE } : g;
+}
+
 export class Hub {
   readonly db: Db;
   private dbs = new Map<string, Db>();
@@ -185,6 +200,8 @@ export class Hub {
 
   /** 공통 설정·키를 저장하고 모든 사람 공간에 복사한다 (기기는 자기 공간만 읽으므로) */
   async saveGlobal(g: GlobalSettings, secrets?: Secrets) {
+    g = serviceGlobal(g);
+    if (isService()) secrets = passSecrets(this.cfg.hubId);
     await this.db.writeJson('config/global', g);
     if (secrets) await this.db.writeJson('config/secrets', secrets);
     const people = await this.readPeople();
@@ -194,17 +211,18 @@ export class Hub {
 
   async pushGlobal(personId: string, g?: GlobalSettings, sec?: Secrets) {
     const d = this.person(personId);
-    const glob = g ?? (await this.readGlobal());
+    const glob = serviceGlobal(g ?? (await this.readGlobal()));
     const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
     for (const k of GLOBAL_KEYS) (s as unknown as Record<string, unknown>)[k] = glob[k];
     await d.writeJson('config/settings', s);
-    await d.writeJson('config/secrets', sec ?? (await this.readSecrets()));
+    await d.writeJson('config/secrets', isService() ? passSecrets(personId) : (sec ?? (await this.readSecrets())));
     await d.bump((c) => c);
   }
 
   /** 새 사람: 비밀 공간을 만들고 기본 규칙 + 공통 설정을 넣는다 */
   async addPerson(name: string, kind: Person['kind'], defaultMode: DeviceMode, base?: Partial<Settings>): Promise<Person> {
     const p: Person = { id: randomId(28), name: name.trim() || '학생', kind, defaultMode, createdAt: Date.now() };
+    await claimSpaces([p.id]);
     const d = this.person(p.id);
     const s: Settings = { ...defaultSettings(), ...(base ?? {}), studentName: p.name };
     // 과외 학생은 기본으로 잠금 없이, PIN 없이 시작
@@ -243,13 +261,14 @@ export async function migrateLegacy(old: LocalConfig): Promise<HubConfig> {
   const hub: HubConfig = { projectId: old.projectId, apiKey: old.apiKey, hubId: randomId(28) };
   const h = new Hub(hub);
   try {
+    await claimSpaces([hub.hubId, old.fid]);
     const d = h.person(old.fid);
     const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
     const sec = await d.readSecrets();
     const g = { ...defaultGlobal() } as Record<string, unknown>;
     for (const k of GLOBAL_KEYS) g[k] = s[k];
     await h.db.writeJson('config/global', g);
-    await h.db.writeJson('config/secrets', sec);
+    await h.db.writeJson('config/secrets', isService() ? passSecrets(hub.hubId) : sec);
     await h.savePeople([{ id: old.fid, name: s.studentName || '동생', kind: 'family', defaultMode: 'strong', createdAt: Date.now() }]);
   } finally {
     await h.close();

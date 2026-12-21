@@ -157,8 +157,12 @@ class Ai(
         fun of(settings: Settings, secrets: Secrets, feature: String? = null, http: OkHttpClient = FirestoreRest.defaultHttp): Ai? {
             val r = resolve(settings, secrets, feature)
             val key = cleanKey(secrets.keyFor(r.provider)).takeIf { it.isNotBlank() } ?: return null
-            return Ai(key, r.model, provider = r.provider, http = http, feature = feature.orEmpty())
+            return Ai(key, r.model, baseUrl = relayBase(settings.aiBase, r.provider), provider = r.provider, http = http, feature = feature.orEmpty())
         }
+
+        /** 서비스 모드: 중계 서버의 회사별 주소 (비면 실제 API) */
+        fun relayBase(aiBase: String, provider: String): String =
+            aiBase.trim().trimEnd('/').takeIf { it.isNotBlank() }?.let { "$it/$provider" } ?: ""
 
         fun hasKey(settings: Settings, secrets: Secrets, feature: String? = null): Boolean =
             cleanKey(secrets.keyFor(resolve(settings, secrets, feature).provider)).isNotBlank()

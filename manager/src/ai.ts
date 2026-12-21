@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AiFeature, AiProvider, AiRoute, AiVerdict, QuizQuestion, ScheduleItem, Kind, Secrets, Settings } from './types';
 import { AI_PROVIDERS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, emptyQuiz, QNA_GUIDE_MAX } from './types';
 import { normalizeTime, randomId, sortItems } from './util';
+import { AI_BASE } from './service';
 import { applySubjectDefaults, GROUP_LABEL, judgeRubric, quizByDefault, subjectGroup } from './subjects';
 
 // 안드로이드 앱의 Prompts.kt 와 같은 내용을 유지한다.
@@ -213,7 +214,7 @@ export class AiError extends Error {}
 
 function client(apiKey: string) {
   if (!apiKey) throw new AiError('Claude API 키가 없어요. 설정에서 넣어 주세요.');
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, ...(AI_BASE ? { baseURL: `${AI_BASE}/claude` } : {}) });
 }
 
 function fallbackParams(model: string) {
@@ -254,7 +255,7 @@ async function claudeStructured<T>(cfg: AiConfig, system: string, parts: Part[],
   }
 }
 
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_BASE = AI_BASE ? `${AI_BASE}/gemini/v1beta` : 'https://generativelanguage.googleapis.com/v1beta';
 const GEMINI_BLOCKED = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'RECITATION']);
 
 /** zod 스키마 → 제미나이가 받는 JSON Schema */
@@ -354,7 +355,7 @@ async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[],
 
 // ---------------------------------------------------------------- OpenAI (Responses API)
 
-const OPENAI_BASE = 'https://api.openai.com/v1';
+const OPENAI_BASE = AI_BASE ? `${AI_BASE}/openai/v1` : 'https://api.openai.com/v1';
 
 type OpenAiError = { error?: { message?: string; type?: string; code?: string | null; param?: string | null } } | null;
 
