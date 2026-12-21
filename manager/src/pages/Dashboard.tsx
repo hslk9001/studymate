@@ -219,18 +219,25 @@ function MemoCard({ schedule, today }: { schedule: Schedule | null; today: strin
         <h3>오늘 메모</h3>
         {cur && <span class="chip ok">학생 화면에 보이는 중</span>}
       </div>
-      <div class="row memo-form">
-        <input
-          value={text}
-          maxLength={200}
-          placeholder="예) 오늘은 수학 오답 꼭 다시 보기!"
-          aria-label="오늘 메모"
-          onInput={(e) => {
-            setText((e.target as HTMLInputElement).value);
-            setDirty(true);
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && changed && save(text)}
-        />
+      <textarea
+        class="memo-text"
+        rows={3}
+        value={text}
+        maxLength={200}
+        placeholder="예) 오늘은 수학 오답 꼭 다시 보기!"
+        aria-label="오늘 메모"
+        onInput={(e) => {
+          setText((e.target as HTMLTextAreaElement).value);
+          setDirty(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            if (changed) save(text);
+          }
+        }}
+      />
+      <div class="row memo-actions">
         <button class="btn primary" disabled={!changed} onClick={() => save(text)}>
           {cur ? '고치기' : '보내기'}
         </button>

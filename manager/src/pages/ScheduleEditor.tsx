@@ -260,6 +260,7 @@ export function ScheduleEditor({ initialDate }: { initialDate: string }) {
                     </option>
                   ))}
                 </select>
+                <span class="row-break" aria-hidden="true" />
                 <span
                   class={`chip ${isFocusKind(it.kind) ? 'warn' : 'ok'}`}
                   title={isFocusKind(it.kind) ? '쉬는 시간 계열이 아니라서 유튜브·인스타·게임 같은 오락을 열면 경고 → 잠금' : '쉬는 시간이라 오락 앱을 막지 않아요'}

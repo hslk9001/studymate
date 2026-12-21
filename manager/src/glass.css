@@ -231,9 +231,9 @@ html.glass .btn.primary:disabled {
 }
 html.glass .btn.danger,
 html.glass .btn.danger:hover:not(:disabled) {
-  background: var(--bad);
+  background: var(--bad-soft);
   border-color: transparent;
-  color: #fff;
+  color: var(--bad-ink);
   box-shadow: none;
 }
 html.glass .btn.ok,

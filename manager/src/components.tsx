@@ -120,14 +120,16 @@ export function QrImage({ text, size = 240 }: { text: string; size?: number }) {
 export function AiDetails({ sub }: { sub: Submission }) {
   const ai = sub.data.ai;
   if (!ai) return null;
+  // AI가 요약과 같은 말을 이유로 또 적으면 두 번 보이지 않게 뺀다
+  const reasons = ai.reasons.filter((r) => r.trim() && r.trim() !== ai.summary.trim());
   return (
     <div class="ai-box">
       <div class="ai-summary">
         <span class="ai-tag">AI</span> {ai.summary}
       </div>
-      {ai.reasons.length > 0 && (
+      {reasons.length > 0 && (
         <ul class="ai-reasons">
-          {ai.reasons.map((r, i) => (
+          {reasons.map((r, i) => (
             <li key={i}>{r}</li>
           ))}
         </ul>

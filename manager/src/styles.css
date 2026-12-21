@@ -117,6 +117,9 @@ body {
   line-height: 1.55;
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  /* 한국어는 낱말 단위로 줄바꿈 (「기출」이 「기/출」로 갈리지 않게), 아주 긴 낱말만 넘칠 때 끊는다 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 a {
   color: var(--primary);
@@ -480,16 +483,17 @@ ul.plain {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
 }
+/* 위험 버튼은 옅은 빨강 바탕: 바로 옆 주요 버튼보다 튀지 않게 */
 .btn.danger {
-  background: var(--bad);
-  border-color: var(--bad);
-  color: #fff;
+  background: var(--bad-soft);
+  border-color: transparent;
+  color: var(--bad-ink);
 }
 /* 색 버튼은 눌러도(아이패드는 누른 뒤에도 hover 가 남음) 제 색을 지킨다 */
 .btn.danger:hover:not(:disabled) {
-  background: var(--bad);
-  border-color: var(--bad);
-  filter: brightness(0.94);
+  background: var(--bad-soft);
+  border-color: transparent;
+  filter: brightness(0.96);
 }
 .btn.ok {
   background: var(--ok);
@@ -855,7 +859,9 @@ pre.code.wrap {
 }
 .tl-sub {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   margin: 8px 0;
 }
 .tl-row > .chip,
@@ -1183,7 +1189,15 @@ button.stat:active {
   gap: 4px;
 }
 .times input {
-  width: 132px;
+  width: 150px;
+}
+/* 첫 줄: 시간·할 일·종류, 둘째 줄: 꼬리표·사진 인증·버튼 (항목마다 줄바꿈 위치가 같게) */
+.item-row .row-break {
+  flex-basis: 100%;
+  height: 0;
+}
+.item-row .row-break ~ .btn:first-of-type {
+  margin-left: auto;
 }
 .title-in {
   flex: 1;
@@ -2380,7 +2394,22 @@ button.stat:active {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0 14px;
-  align-items: start;
+  align-items: stretch;
+}
+/* 옆 칸(시험+보상)과 아래 끝을 맞춘다: 메모 칸이 늘어나 빈 구멍이 안 생긴다 */
+.memo-edit {
+  display: flex;
+  flex-direction: column;
+}
+.memo-text {
+  flex: 1;
+  min-height: 84px;
+  resize: none;
+  margin: 4px 0 10px;
+}
+.memo-actions {
+  gap: 8px;
+  justify-content: flex-end;
 }
 @media (min-width: 900px) {
   .duo {

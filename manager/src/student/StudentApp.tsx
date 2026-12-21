@@ -514,9 +514,10 @@ function Today({
                 <div class="tl-title">{v.item.title}</div>
                 <div class="tl-sub">
                   {[v.item.subject !== '기타' && v.item.subject, v.item.requirePhoto && !isQuizBlock(v.item) && '인증', needsQuiz(v.item) && '복습 문제'].filter(Boolean).join(' · ')}
+                  {/* 상태는 제목 아래에: 오른쪽에 두면 좁은 폰에서 제목이 두 줄로 밀린다 */}
+                  {v.state !== 'free' && v.state !== 'upcoming' && <span class={`chip ${STATE_CLS[v.state]}`}>{STATE_LABEL[v.state]}</span>}
                 </div>
               </div>
-              {v.state !== 'free' && v.state !== 'upcoming' && <span class={`chip ${STATE_CLS[v.state]}`}>{STATE_LABEL[v.state]}</span>}
               {v !== current && v.action && v.state === 'active' && act(v)}
             </div>
           ))}
@@ -1077,7 +1078,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
         {busy && <Spinner />}
         {err && <div class="alert err">{err}</div>}
       </section>
-      {questions.length > 0 && <h3 class="page-title">내 질문</h3>}
+      {questions.length > 0 && <h3 class="list-title">내 질문</h3>}
       {questions.map((q) => (
         <section class="card question" key={q.id}>
           <div class="row wrap">
@@ -1232,15 +1233,18 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
             </button>
           </div>
           <span class="grow" />
-          <button class="btn ghost small" onClick={() => move(-1)} aria-label="이전">
-            <Icon name="chevL" size={18} />
-          </button>
-          <button class="btn ghost small" onClick={() => setDay(dateKey())}>
-            {week ? '이번 주' : '오늘'}
-          </button>
-          <button class="btn ghost small" onClick={() => move(1)} aria-label="다음">
-            <Icon name="chevR" size={18} />
-          </button>
+          {/* 세 버튼은 한 묶음: 좁은 폰에서 「>」만 다음 줄로 떨어지지 않게 */}
+          <div class="row plan-nav">
+            <button class="btn ghost small" onClick={() => move(-1)} aria-label="이전">
+              <Icon name="chevL" size={18} />
+            </button>
+            <button class="btn ghost small" onClick={() => setDay(dateKey())}>
+              {week ? '이번 주' : '오늘'}
+            </button>
+            <button class="btn ghost small" onClick={() => move(1)} aria-label="다음">
+              <Icon name="chevR" size={18} />
+            </button>
+          </div>
         </div>
         <h2 class="plan-title">{week ? `${shortDay(days[0])} ~ ${shortDay(days[6])}` : shortDay(day) + dayTag(day)}</h2>
         {err && <div class="alert err">{err}</div>}

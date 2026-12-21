@@ -51,6 +51,15 @@
   background: var(--primary-soft);
   border-radius: 12px;
 }
+/* 카드 사이에 오는 목록 제목 (페이지 제목만큼 크지 않게) */
+.list-title {
+  margin: 24px 4px 10px;
+  font-size: 1.15rem;
+}
+.plan-nav {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
 .today-title {
   margin-top: 4px;
 }

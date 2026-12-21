@@ -398,7 +398,7 @@ export function Report() {
               <span class="stat-label">퀴즈 정답률</span>
               <span class="stat-val">
                 {r.quizTotal ? quizPct : '–'}
-                <small>%</small>
+                {r.quizTotal > 0 && <small>%</small>}
               </span>
               <span class="stat-sub">
                 {r.quizCount}번 · 틀린 문제 {r.wrong.length}개
