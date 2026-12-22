@@ -72,14 +72,10 @@ export interface Settings {
   pinSalt: string;
   pinHash: string; // sha256(salt + pin) hex, 엄마용 긴급 해제
   pinUnlockMinutes: number;
-  ntfyServer: string;
-  ntfyTopic: string;
-  ntfyPhotos: boolean;
   /** 선생님이 자체 푸시를 켰는지: 켜져 있을 때만 기기가 notify 문서를 쓴다 (서버 함수가 없는 곳에 쌓이지 않게) */
   pushOn: boolean;
   /** 그날 마지막 일정이 끝나고 30분 뒤 「오늘 정리」 알림 (태블릿이 보냄) */
   dailyDigest: boolean;
-  managerUrl: string;
   /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
   aiBase: string;
   // ---- 학생 윈도우 PC ----
@@ -403,19 +399,15 @@ export function defaultSettings(): Settings {
     aiAppCheck: true,
     defaultQuizCount: 3,
     provider: 'claude',
-    model: 'claude-opus-5-5',
+    model: 'claude-opus-5-6',
     geminiModel: DEFAULT_GEMINI_MODEL,
     openaiModel: DEFAULT_OPENAI_MODEL,
     aiRoutes: {},
     pinSalt: '',
     pinHash: '',
     pinUnlockMinutes: 60,
-    ntfyServer: 'https://ntfy.sh',
-    ntfyTopic: '',
-    ntfyPhotos: true,
     pushOn: false,
     dailyDigest: true,
-    managerUrl: '',
     aiBase: '',
     pcBlockDuringStudy: true,
     pcBlockedApps: [...DEFAULT_PC_BLOCKED_APPS],
@@ -498,9 +490,9 @@ export interface Person {
 export type AiProvider = 'claude' | 'gemini' | 'openai';
 export const AI_PROVIDERS: AiProvider[] = ['claude', 'gemini', 'openai'];
 export const PROVIDER_LABEL: Record<AiProvider, string> = { claude: 'Claude', gemini: '제미나이', openai: 'OpenAI' };
-export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-export const DEFAULT_OPENAI_MODEL = 'gpt-5.6-luna';
+export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-6';
+export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
 
 /** AI를 쓰는 기능. 기능마다 다른 회사·모델을 고를 수 있다 (안드로이드 Model.kt 의 AiFeatures, PC model.go 와 같은 키) */
 export type AiFeature = 'photo' | 'schedule' | 'quiz' | 'qna' | 'apps' | 'report';
@@ -526,16 +518,12 @@ export interface GlobalSettings {
   geminiModel: string;
   openaiModel: string;
   aiRoutes: Partial<Record<AiFeature, AiRoute>>;
-  ntfyServer: string;
-  ntfyTopic: string;
-  ntfyPhotos: boolean;
   pushOn: boolean;
   dailyDigest: boolean;
-  managerUrl: string;
   /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
   aiBase: string;
 }
-export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'ntfyServer', 'ntfyTopic', 'ntfyPhotos', 'pushOn', 'dailyDigest', 'managerUrl', 'aiBase'];
+export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'pushOn', 'dailyDigest', 'aiBase'];
 
 export function pickGlobal(s: Settings): GlobalSettings {
   const out = {} as Record<string, unknown>;

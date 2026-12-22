@@ -93,7 +93,6 @@ object Qna {
             "❓ $name 질문" + if (q.subject.isNotBlank()) " (${q.subject})" else "",
             q.text.ifBlank { "사진으로 질문했어요" }.take(300),
             priority = 3,
-            tags = listOf("question"),
         )
         Store.current.pairing?.let { p -> scope.launch { runCatching { Outbox.flush(p) } } }
         if (st.settings.qnaAutoNow(Clock.minuteOfDay() / 60) && Remote.hasAi(st, AiFeatures.QNA)) scope.launch { autoAnswer(q, b64) }
@@ -116,7 +115,7 @@ object Qna {
         write(nq, now)
         upsertLocal(nq)
         Store.current.pairing?.let { runCatching { Outbox.flush(it) } }
-        Remote.push("🤖 ${Store.current.settings.studentName} 질문에 AI가 답했어요", text.take(300), priority = 2, tags = listOf("robot"))
+        Remote.push("🤖 ${Store.current.settings.studentName} 질문에 AI가 답했어요", text.take(300), priority = 2)
     }
 
     /** 질문 닫기 (이해했어요) */

@@ -85,8 +85,3 @@ func sealFields(k []byte, m map[string]string) map[string]string {
 	}
 	return out
 }
-
-// GenericNtfy: 암호화를 켠 공간은 ntfy 서버가 내용을 못 보게 일반 문구만 보낸다
-func GenericNtfy(m NtfyMsg) NtfyMsg {
-	return NtfyMsg{Title: "스터디메이트", Message: "새 알림이 있어요. 앱에서 확인해 주세요.", Priority: m.Priority}
-}

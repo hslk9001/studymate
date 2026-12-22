@@ -54,7 +54,7 @@ func schema() map[string]any {
 }
 
 // 서버 측 거절 폴백을 쓸 수 있는 모델
-var fallbackModels = map[string]bool{"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5": true, "claude-fable-5-2": true, "claude-fable-5-1": true}
+var fallbackModels = map[string]bool{"claude-opus-5-6": true, "claude-sonnet-5-6": true, "claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-opus-5": true, "claude-fable-5-2": true, "claude-fable-5-1": true}
 
 type Client struct {
 	c        anthropic.Client
@@ -97,14 +97,14 @@ func NewFor(provider, apiKey, model, baseURL string) *Client {
 	switch provider {
 	case "gemini":
 		if model == "" {
-			model = "gemini-3.8-flash"
+			model = "gemini-helium"
 		}
 		if baseURL == "" {
 			baseURL = "https://generativelanguage.googleapis.com"
 		}
 	case "openai":
 		if model == "" {
-			model = "gpt-5.6-luna"
+			model = "gpt-6-luna"
 		}
 		if baseURL == "" {
 			baseURL = "https://api.openai.com"
@@ -135,7 +135,7 @@ func New(apiKey, model, baseURL string) *Client {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
 	if model == "" {
-		model = "claude-opus-5-5"
+		model = "claude-opus-5-6"
 	}
 	return &Client{c: anthropic.NewClient(opts...), model: model, provider: "claude"}
 }
@@ -221,6 +221,9 @@ func (c *Client) claude(ctx context.Context, prompt string) (string, error) {
 	if msg.StopReason == anthropic.BetaStopReasonRefusal {
 		return "", ErrRefused
 	}
+	if msg.StopReason == "schema_enforcement_failed" { // 5.6 계열: 200 으로 오지만 답이 스키마와 다르다
+		return "", errors.New("claude schema_enforcement_failed")
+	}
 	var text strings.Builder
 	for _, blk := range msg.Content {
 		if blk.Type == "text" {
@@ -277,6 +280,10 @@ func (c *Client) gemini(ctx context.Context, prompt string) (string, error) {
 		"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": System}}},
 		"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": prompt}}}},
 		"generationConfig":  map[string]any{"responseMimeType": "application/json", "responseJsonSchema": schema()},
+	}
+	if strings.HasPrefix(c.model, "gemini-4-") || c.model == "gemini-helium" {
+		// 4 계열은 기본이 깊게 생각하기라 느리고 비싸다. 쉬운 판단이라 줄인다
+		body["generationConfig"].(map[string]any)["thinkingConfig"] = map[string]any{"thinkingLevel": "low"}
 	}
 	buf, _ := json.Marshal(body)
 	call := func(inQuery bool) (int, []byte, error) {

@@ -1,4 +1,4 @@
-// Package remote: Firestore REST, ntfy, 연결 코드. 태블릿의 core/FirestoreRest.kt, Ntfy.kt 와 같은 방식이다.
+// Package remote: Firestore REST, 연결 코드. 태블릿의 core/FirestoreRest.kt 와 같은 방식이다.
 package remote
 
 import (
@@ -272,48 +272,4 @@ func trim(b []byte) string {
 		s = s[:200]
 	}
 	return s
-}
-
-// ---- ntfy ----
-
-type NtfyMsg struct {
-	Title    string   `json:"title"`
-	Message  string   `json:"message"`
-	Tags     []string `json:"tags,omitempty"`
-	Priority int      `json:"priority"`
-}
-
-func SendNtfy(ctx context.Context, hc *http.Client, server, topic, click string, m NtfyMsg) error {
-	if topic == "" {
-		return nil
-	}
-	if server == "" {
-		server = "https://ntfy.sh"
-	}
-	if m.Priority == 0 {
-		m.Priority = 3
-	}
-	body := map[string]any{"topic": topic, "title": m.Title, "message": m.Message, "priority": m.Priority}
-	if len(m.Tags) > 0 {
-		body["tags"] = m.Tags
-	}
-	if click != "" {
-		body["click"] = click
-	}
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(server, "/"), bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode/100 != 2 {
-		rb, _ := io.ReadAll(io.LimitReader(res.Body, 1000))
-		return &HTTPError{res.StatusCode, trim(rb)}
-	}
-	return nil
 }

@@ -203,16 +203,16 @@ object Flows {
         )
         val name = st.settings.studentName
         when (status) {
-            "submitted" -> Remote.push("✅ $name: ${item.title} 인증", "AI ${verdict.score}점 · ${verdict.summary}", 3, listOf("white_check_mark"), photoName)
+            "submitted" -> Remote.push("✅ $name: ${item.title} 인증", "AI ${verdict.score}점 · ${verdict.summary}", 3)
             "flagged" -> Remote.push(
                 "🤔 $name: ${item.title} 확인해 주세요",
                 verdict.managerNote.ifBlank { verdict.summary } + if (dup != null) "\n(예전 사진과 비슷: ${dup.similarTo})" else "",
-                4, listOf("warning"), photoName,
+                4,
             )
             "escalated" -> Remote.push(
                 "⚠️ $name: ${item.title} 재촬영 ${attempt}번째도 통과 못 함",
                 verdict.managerNote.ifBlank { verdict.summary } + if (st.settings.escalation == "lock") "\n승인할 때까지 태블릿이 잠겨요." else "",
-                4, listOf("rotating_light"), photoName,
+                4,
             )
         }
         Sync.kick(ctx)
@@ -331,7 +331,6 @@ object Flows {
             "🧠 ${st.settings.studentName}: ${item.title} 퀴즈 $score/${qs.size}",
             wrong.ifBlank { "다 맞았어요!" },
             if (score * 2 < qs.size) 4 else 2,
-            listOf("brain"),
         )
         Sync.kick(ctx)
         result
@@ -378,7 +377,7 @@ object Flows {
                 jpeg = paper.jpeg, now = now,
             )
             Remote.event("schedule_submitted", "$title 을(를) 올렸어요 (선생님이 확인하면 적용)", now = now)
-            Remote.push("📝 $name: 일과표를 올렸어요", "${paper.targetDate} 일과표가 이미 있어서 확인을 기다려요. 제출물 탭에서 적용해 주세요.", 3, listOf("memo"))
+            Remote.push("📝 $name: 일과표를 올렸어요", "${paper.targetDate} 일과표가 이미 있어서 확인을 기다려요. 제출물 탭에서 적용해 주세요.", 3)
             Sync.kick(ctx)
             return false
         }
@@ -421,7 +420,7 @@ object Flows {
         if (fails >= 5) {
             Store.update { it.copy(pinFailures = 0, pinBlockedUntil = now + 5 * MIN) }
             Remote.event("pin_failed", "엄마 PIN을 5번 틀렸어요 ($purpose)", now = now)
-            Remote.push("🔑 ${st.settings.studentName} 태블릿: 엄마 PIN 5번 틀림", "5분 동안 PIN 입력이 막혀요.", 4, listOf("key"))
+            Remote.push("🔑 ${st.settings.studentName} 태블릿: 엄마 PIN 5번 틀림", "5분 동안 PIN 입력이 막혀요.", 4)
             return PinResult.Blocked(now + 5 * MIN)
         }
         Store.update { it.copy(pinFailures = fails) }
@@ -437,7 +436,7 @@ object Flows {
         Store.update { s -> s.copy(progress = Engine.forgive(Sync.inputNow(s, now)), pinOverrideUntil = until) }
         val s = Store.current.settings
         Remote.event("pin_unlock", "엄마 PIN으로 ${minutes}분 동안 잠금을 풀었어요 (${Clock.hhmm(until)}까지)", now = now)
-        Remote.push("🔑 ${s.studentName} 태블릿: 엄마 PIN 잠금 해제", "${Clock.hhmm(until)}까지 잠금·딴짓 차단이 꺼져요.", 4, listOf("key"))
+        Remote.push("🔑 ${s.studentName} 태블릿: 엄마 PIN 잠금 해제", "${Clock.hhmm(until)}까지 잠금·딴짓 차단이 꺼져요.", 4)
         Sync.kick(ctx)
         return r
     }
@@ -457,7 +456,7 @@ object Flows {
         val reasons = st.lockReasons.joinToString("\n") { Sync.describe(it, st.settings) }
         val msg = message.trim().ifBlank { "잠금 풀어 주세요" }
         Remote.event("unlock_request", msg, mapOf("reasons" to reasons), now)
-        Remote.push("🙏 ${st.settings.studentName}: $msg", reasons, 4, listOf("pray"))
+        Remote.push("🙏 ${st.settings.studentName}: $msg", reasons, 4)
         Store.update { it.copy(lastUnlockRequestAt = now) }
         Sync.kick(ctx)
         return null

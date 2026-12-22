@@ -163,7 +163,7 @@ object Sync {
                     null
                 }
                 val msg = Digest.build(dk, st.settings.studentName, sch, st.states, st.progress, watchApps = st.mode != Modes.TUTOR, exams = exams, extra = listOfNotNull(streak, reward, tomorrowLine))
-                if (msg != null) Remote.push(msg.title, msg.body, msg.priority, listOf("bar_chart"))
+                if (msg != null) Remote.push(msg.title, msg.body, msg.priority)
             }
             Store.update { it.copy(digestSentDate = dk) }
         } catch (e: IOException) {
@@ -303,7 +303,6 @@ object Sync {
                 if (onlyManual) "🔒 ${s.studentName} 태블릿을 잠갔어요" else "🔒 ${s.studentName} 태블릿이 잠겼어요",
                 text,
                 priority = if (onlyManual) 2 else 4,
-                tags = listOf("lock"),
             )
             if (before.lockReasons.isEmpty()) Notifier.simple(ctx, 2, "🔒 태블릿이 잠겼어요", text, urgent = true)
             bringToFront(ctx, "")
@@ -312,7 +311,7 @@ object Sync {
             val byPin = now < after.pinOverrideUntil
             val why = if (byPin) "엄마 PIN" else "할 일을 끝냈거나 ${s.managerName}이(가) 풀어줌"
             Remote.event("unlock", "잠금이 풀렸어요 ($why)", now = now)
-            if (!byPin) Remote.push("🔓 ${s.studentName} 태블릿 잠금 풀림", why, priority = 2, tags = listOf("unlock"))
+            if (!byPin) Remote.push("🔓 ${s.studentName} 태블릿 잠금 풀림", why, priority = 2)
         }
     }
 
@@ -324,7 +323,7 @@ object Sync {
         if (added.isEmpty()) return
         val text = added.joinToString("\n") { describe(it, s) }
         Remote.event("report", text, mapOf("reasons" to AppJson.encodeToString(added), "mode" to after.mode), now)
-        Remote.push("📣 ${s.studentName} 알림 (${Modes.label(after.mode)})", text, priority = 3, tags = listOf("bell"))
+        Remote.push("📣 ${s.studentName} 알림 (${Modes.label(after.mode)})", text, priority = 3)
         Notifier.simple(ctx, 2, "📣 ${s.managerName}에게 알렸어요", text)
     }
 
@@ -408,7 +407,7 @@ object Sync {
     fun reportTamper(ctx: Context, text: String) {
         val s = Store.current.settings
         Remote.event("tamper", text)
-        Remote.push("⚠️ ${s.studentName} 태블릿 보호 기능 꺼짐", text, priority = 5, tags = listOf("warning"))
+        Remote.push("⚠️ ${s.studentName} 태블릿 보호 기능 꺼짐", text, priority = 5)
         kick(ctx)
     }
 

@@ -97,7 +97,7 @@ data class Settings(
     val defaultQuizCount: Int = 3,
     /** 기본 AI 회사: claude | gemini | openai */
     val provider: String = "claude",
-    val model: String = "claude-opus-5-5",
+    val model: String = "claude-opus-5-6",
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val openaiModel: String = DEFAULT_OPENAI_MODEL,
     /** 기능별로 따로 고른 AI (키: AiFeatures). 없는 기능은 기본 AI */
@@ -105,12 +105,8 @@ data class Settings(
     val pinSalt: String = "",
     val pinHash: String = "",
     val pinUnlockMinutes: Int = 60,
-    val ntfyServer: String = "https://ntfy.sh",
-    val ntfyTopic: String = "",
-    val ntfyPhotos: Boolean = true,
-    /** 선생님이 자체 푸시를 켰으면 알림을 notify 문서로도 쓴다 (서버 함수가 선생님 기기로 보냄) */
+    /** 선생님이 알림을 켰으면 notify 문서로 쓴다 (서버 함수가 선생님 기기로 보냄) */
     val pushOn: Boolean = false,
-    val managerUrl: String = "",
     /** 서비스 모드의 AI 중계 서버 주소. 비면 각 AI 회사에 직접 */
     val aiBase: String = "",
     /** 학생이 질문하면 AI가 먼저 바로 답하기 */
@@ -130,9 +126,9 @@ data class Settings(
     val reward: RewardGoal = RewardGoal(),
 )
 
-const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-const val DEFAULT_OPENAI_MODEL = "gpt-5.6-luna"
-const val DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+const val DEFAULT_GEMINI_MODEL = "gemini-helium"
+const val DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+const val DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 
 /** families/{id}/aiUsage/{id} 의 data: AI를 한 번 부를 때 쓴 토큰 (매니저 types.ts 의 UsageDoc) */
 @Serializable

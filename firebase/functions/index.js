@@ -130,7 +130,7 @@ export const notifyPush = onDocumentCreated(
     if (!snap) return;
     try {
       const r = await sendAll(db, event.params.fid, snap.data());
-      if (r.gone) logger.info('push subs removed', { fid: event.params.fid, gone: r.gone });
+      logger[r.failed.length ? 'warn' : 'info']('push', r);
     } catch (e) {
       logger.warn('push failed', { err: String(e) });
     } finally {

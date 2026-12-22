@@ -9,7 +9,7 @@ import { Modal, Spinner } from '../components';
 import { Icon } from '../icons';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
-import { ntfySend, setNtfyGeneric, setPushSink } from '../ntfy';
+import { pushSend, setPushSink } from '../notify';
 import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subClass, subjectGroup } from '../subjects';
 import {
@@ -173,7 +173,6 @@ type Toast = { id: number; text: string; err?: boolean };
 function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const db = useMemo(() => new Db(conn.cfg), [conn.cfg.fid]);
   useEffect(() => () => void db.close(), [db]);
-  setNtfyGeneric(db.encrypted);
   setPushSink((t, m, p) => db.notify(t, m, p));
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -597,9 +596,9 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
       return;
     }
     const name = s.studentName;
-    if (status === 'submitted') void ntfySend(s, `✅ ${name}: ${item.title} 인증`, `AI ${ai.score}점 · ${ai.summary}`, 3, ['white_check_mark']);
-    if (status === 'flagged') void ntfySend(s, `🤔 ${name}: ${item.title} 확인해 주세요`, ai.managerNote || ai.summary, 4, ['warning']);
-    if (status === 'escalated') void ntfySend(s, `⚠️ ${name}: ${item.title} 재촬영 ${attempt}번째도 통과 못 함`, ai.managerNote || ai.summary, 4, ['rotating_light']);
+    if (status === 'submitted') pushSend(s, `✅ ${name}: ${item.title} 인증`, `AI ${ai.score}점 · ${ai.summary}`, 3);
+    if (status === 'flagged') pushSend(s, `🤔 ${name}: ${item.title} 확인해 주세요`, ai.managerNote || ai.summary, 4);
+    if (status === 'escalated') pushSend(s, `⚠️ ${name}: ${item.title} 재촬영 ${attempt}번째도 통과 못 함`, ai.managerNote || ai.summary, 4);
     setRes({ status, ai, attempt });
     setBusy('');
   };
@@ -752,7 +751,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
       return;
     }
     const wrong = qs.filter((_, i) => !results[i].correct).map((q) => `✗ ${q.q}`).join('\n');
-    void ntfySend(s, `🧠 ${s.studentName}: ${item.title} 퀴즈 ${score}/${qs.length}`, wrong || '다 맞았어요!', score * 2 < qs.length ? 4 : 2, ['brain']);
+    pushSend(s, `🧠 ${s.studentName}: ${item.title} 퀴즈 ${score}/${qs.length}`, wrong || '다 맞았어요!', score * 2 < qs.length ? 4 : 2);
     localStorage.removeItem(cacheKey);
     setResult(quiz);
     setBusy('');
@@ -1025,7 +1024,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
       setBusy(false);
       return setErr('보내지 못했어요: ' + friendly(e));
     }
-    void ntfySend(s, `❓ ${s.studentName} 질문${subject ? ` (${subject})` : ''}`, (q.text || '사진으로 질문했어요').slice(0, 300), 3, ['question']);
+    pushSend(s, `❓ ${s.studentName} 질문${subject ? ` (${subject})` : ''}`, (q.text || '사진으로 질문했어요').slice(0, 300), 3);
     setText('');
     setPhoto('');
     setBusy(false);
@@ -1212,7 +1211,7 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
     const pk = `${LS}.planPush.${k}`;
     if (Date.now() - Number(localStorage.getItem(pk) || 0) > 10 * 60_000) {
       localStorage.setItem(pk, String(Date.now()));
-      void ntfySend(s, `✏️ ${s.studentName}: ${label} 일정을 바꿨어요`, `${change} · 지금 ${sch.items.length}개. 관리 앱 일과표에서 볼 수 있어요.`, 2, ['pencil2']);
+      pushSend(s, `✏️ ${s.studentName}: ${label} 일정을 바꿨어요`, `${change} · 지금 ${sch.items.length}개. 관리 앱 일과표에서 볼 수 있어요.`, 2);
     }
     return true;
   };

@@ -208,7 +208,7 @@ function reportUsage(cfg: AiConfig, inTok: number, outTok: number) {
 type Part = { image: string } | { text: string };
 
 // 서버 측 거절 대비 폴백을 지원하는 Claude 모델들
-const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-fable-5-1']);
+const FALLBACK_MODELS = new Set(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-fable-5-1']);
 
 export class AiError extends Error {}
 
@@ -228,6 +228,7 @@ function explainClaude(e: unknown): never {
   if (e instanceof Anthropic.RateLimitError) throw new AiError('잠깐 요청이 너무 많아요. 조금 뒤에 다시 해 주세요.');
   if (e instanceof Anthropic.BadRequestError) throw new AiError(`요청 오류: ${e.message}`);
   if (e instanceof Anthropic.APIError) throw new AiError(`Claude 오류 (${e.status ?? '?'}): ${e.message}`);
+  if (e instanceof Anthropic.AnthropicError) throw new AiError('AI 답을 읽지 못했어요. 다시 시도해 주세요.'); // SDK 가 JSON 을 못 읽음
   throw new AiError(`Claude에 연결하지 못했어요: ${(e as Error)?.message ?? e}`);
 }
 
@@ -248,7 +249,8 @@ async function claudeStructured<T>(cfg: AiConfig, system: string, parts: Part[],
     });
     reportUsage(cfg, (res.usage?.input_tokens ?? 0) + (res.usage?.cache_read_input_tokens ?? 0) + (res.usage?.cache_creation_input_tokens ?? 0), res.usage?.output_tokens ?? 0);
     if (res.stop_reason === 'refusal') throw new AiError('AI가 이 요청을 처리하지 않았어요. 다른 사진이나 내용으로 해 주세요.');
-    if (!res.parsed_output) throw new AiError('AI 답을 읽지 못했어요. 다시 시도해 주세요.');
+    // schema_enforcement_failed (5.6 계열): 200 으로 오지만 답이 스키마와 다르다
+    if (!res.parsed_output || (res.stop_reason as string) === 'schema_enforcement_failed') throw new AiError('AI 답을 읽지 못했어요. 다시 시도해 주세요.');
     return res.parsed_output as T;
   } catch (e) {
     explainClaude(e);
@@ -329,11 +331,16 @@ interface GeminiResponse {
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 }
 
-async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>): Promise<T> {
+async function geminiStructured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>, effort: 'low' | 'medium'): Promise<T> {
   const body = {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts: parts.map((p) => ('image' in p ? { inlineData: { mimeType: 'image/jpeg', data: p.image } } : { text: p.text })) }],
-    generationConfig: { responseMimeType: 'application/json', responseJsonSchema: jsonSchema(schema) },
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: jsonSchema(schema),
+      // 4 계열은 기본이 깊게 생각하기라 느리고 비싸다. 다른 회사와 같은 정도로 맞춘다
+      ...(/^gemini-(4-|helium$)/.test(cfg.model) ? { thinkingConfig: { thinkingLevel: effort } } : {}),
+    },
   };
   const j = (await geminiFetch(cfg.apiKey, `models/${encodeURIComponent(cfg.model)}:generateContent`, {
     method: 'POST',
@@ -476,7 +483,7 @@ export async function listOpenAiModels(apiKey: string): Promise<string[]> {
 }
 
 async function structured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>, effort: 'low' | 'medium' = 'medium'): Promise<T> {
-  if (cfg.provider === 'gemini') return geminiStructured(cfg, system, parts, schema);
+  if (cfg.provider === 'gemini') return geminiStructured(cfg, system, parts, schema, effort);
   if (cfg.provider === 'openai') return openaiStructured(cfg, system, parts, schema, effort);
   return claudeStructured(cfg, system, parts, schema, effort);
 }
@@ -645,7 +652,7 @@ export async function testKey(ai: AiConfig): Promise<string> {
     return out.answer.trim() || '연결 성공';
   }
   if (ai.provider === 'gemini') {
-    const out = await geminiStructured(ai, 'Reply in JSON.', [{ text: '연결 테스트예요. answer 에 "연결 성공"이라고만 넣어 주세요.' }], AnswerOut);
+    const out = await geminiStructured(ai, 'Reply in JSON.', [{ text: '연결 테스트예요. answer 에 "연결 성공"이라고만 넣어 주세요.' }], AnswerOut, 'low');
     return out.answer.trim() || '연결 성공';
   }
   try {

@@ -4,7 +4,7 @@
   "description": "스터디 매니저 - 형용 관리 웹앱 (아이패드)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p . && vite build",
+    "build": "node --check public/sw.js && tsc -p . && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

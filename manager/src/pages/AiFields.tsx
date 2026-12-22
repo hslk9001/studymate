@@ -9,26 +9,46 @@ import { isService, serviceCapUsd, serviceProviders } from '../service';
 /** 고를 수 있는 AI 회사 (서비스 모드에서는 운영자가 제공하는 회사만) */
 const PROVIDERS: AiProvider[] = isService() ? serviceProviders() : AI_PROVIDERS;
 
+/** 회사별 현행 모델 (2026-12-22 공식 문서 기준). 값은 prices.ts 에 있어야 한다 */
 export const CLAUDE_MODELS: [string, string][] = [
-  ['claude-opus-5-5', 'Claude Opus 5.5 (가장 꼼꼼함)'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (빠르고 꼼꼼함)'],
+  ['claude-fable-5-2', 'Claude Fable 5.2 (가장 똑똑함·비쌈)'],
+  ['claude-opus-5-6', 'Claude Opus 5.6 (아주 꼼꼼함, 기본)'],
+  ['claude-sonnet-5-6', 'Claude Sonnet 5.6 (빠르고 꼼꼼함)'],
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (가장 저렴·빠름)'],
 ];
-
-/**
- * OpenAI 모델 (2026년 12월 공개 자료 기준. 공식 페이지를 직접 확인하지 못해서, 키를 넣고 「모델 목록」을 누르면
- * 이 키에서 안 보이는 모델에 표시가 붙는다). GPT-6 계열이 더 새것, GPT-5.6 은 기본값으로 계속 쓴다.
- */
 export const OPENAI_MODELS: [string, string][] = [
-  ['gpt-6-luna', 'GPT-6 Luna (가장 저렴·빠름)'],
+  ['gpt-6.3-astra', 'GPT-6.3 Astra (가장 똑똑함·비쌈)'],
+  ['gpt-6.2-sol', 'GPT-6.2 Sol (꼼꼼함)'],
   ['gpt-6.1-terra', 'GPT-6.1 Terra (중간·그림 읽기 좋음)'],
-  ['gpt-6.1-sol', 'GPT-6.1 Sol (꼼꼼함)'],
-  ['gpt-5.6-luna', 'GPT-5.6 Luna (저렴·빠름, 기본)'],
-  ['gpt-5.6-terra', 'GPT-5.6 Terra (중간)'],
-  ['gpt-5.6-sol', 'GPT-5.6 Sol (꼼꼼함)'],
+  ['gpt-6-luna', 'GPT-6 Luna (가장 저렴·빠름, 기본)'],
 ];
+export const GEMINI_MODELS: [string, string][] = [
+  ['gemini-4-carbon', 'Gemini 4 Carbon (가장 똑똑함·유료 키만)'],
+  ['gemini-4-neon', 'Gemini 4 Neon (꼼꼼함·유료 키만)'],
+  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen (빠르고 꼼꼼함)'],
+  ['gemini-helium', 'Gemini Helium (가장 새것·빠름, 기본)'],
+  ['gemini-3.8-flash', 'Gemini 3.8 Flash (빠름)'],
+  ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite (가장 저렴)'],
+];
+const MODELS: Record<AiProvider, [string, string][]> = { claude: CLAUDE_MODELS, openai: OPENAI_MODELS, gemini: GEMINI_MODELS };
 
-const KNOWN: Record<string, string> = Object.fromEntries([...CLAUDE_MODELS, ...OPENAI_MODELS]);
+/** 가성비 추천: [사진 판정, 나머지] */
+const RECOMMENDED: Record<AiProvider, [string, string]> = {
+  claude: ['claude-sonnet-5-6', 'claude-haiku-5-5'],
+  openai: ['gpt-6.1-terra', 'gpt-6-luna'],
+  gemini: ['gemini-helium', 'gemini-3.5-flash-lite'],
+};
+
+const KNOWN: Record<string, string> = {
+  ...Object.fromEntries(Object.values(MODELS).flat()),
+  // 예전에 고른 모델: 목록에서는 뺐지만 이름은 보여 준다
+  'claude-opus-5-5': 'Claude Opus 5.5 (예전 모델)',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5 (예전 모델)',
+  'gpt-6.1-sol': 'GPT-6.1 Sol (예전 모델)',
+  'gpt-5.6-luna': 'GPT-5.6 Luna (예전 모델)',
+  'gpt-5.6-terra': 'GPT-5.6 Terra (예전 모델)',
+  'gpt-5.6-sol': 'GPT-5.6 Sol (예전 모델)',
+};
 /** 모델 id → 보기 좋은 이름 */
 export function modelLabel(m: string): string {
   return (KNOWN[m] ?? m).replace(/ \(.*\)$/, '');
@@ -40,7 +60,7 @@ const INFO: Record<
   { help: string; keyField: keyof Secrets; modelField: ModelField; placeholder: string; where: [string, string]; keyHint: string }
 > = {
   claude: {
-    help: '사진 판정이 꼼꼼해요. Haiku 5.5는 셋 중 가장 싸요.',
+    help: '사진 판정이 꼼꼼해요. Haiku 5.5가 가장 싸요.',
     keyField: 'claudeApiKey',
     modelField: 'model',
     placeholder: 'sk-ant-…',
@@ -208,16 +228,12 @@ function ProviderKey({
     }
   }
 
-  const options: [string, string][] =
-    p === 'claude'
-      ? CLAUDE_MODELS
-      : p === 'openai'
-        ? [
-            // 목록을 불러왔으면, 이 키에서 안 보이는 모델에 표시
-            ...OPENAI_MODELS.map(([m, l]): [string, string] => [m, list.length && !list.includes(m) ? `${l} · 이 키에서 안 보임` : l]),
-            ...list.filter((m) => !KNOWN[m]).map((m): [string, string] => [m, m]),
-          ]
-        : list.map((m): [string, string] => [m, m]);
+  // 목록을 불러왔으면, 이 키에서 안 보이는 모델에 표시
+  const known = MODELS[p].map(([m]) => m);
+  const options: [string, string][] = [
+    ...MODELS[p].map(([m, l]): [string, string] => [m, list.length && !list.includes(m) ? `${l} · 이 키에서 안 보임` : l]),
+    ...list.filter((m) => !known.includes(m)).map((m): [string, string] => [m, KNOWN[m] ?? m]),
+  ];
 
   return (
     <div class={`key-card ${open ? 'open' : ''}`}>
@@ -260,7 +276,7 @@ function ProviderKey({
               placeholder={p === 'gemini' ? DEFAULT_GEMINI_MODEL : ''}
               onChange={(v) => set({ [info.modelField]: v } as Partial<GlobalSettings>)}
             />
-            {p === 'gemini' && <span class="muted small">이름에 flash·lite 가 들어간 모델이 빠르고 무료 한도가 넉넉해요.</span>}
+            {p === 'gemini' && <span class="muted small">Carbon·Neon은 결제한 키에서만 돼요. 나머지는 무료 키로도 돼요.</span>}
           </label>
           <div class="row wrap">
             <button type="button" class="btn" disabled={busy || !key} onClick={test}>
@@ -311,7 +327,7 @@ function ModelInput({ value, options, placeholder, onChange }: { value: string; 
         else onChange(v);
       }}
     >
-      {!options.some(([v]) => v === value) && <option value={value}>{value}</option>}
+      {!options.some(([v]) => v === value) && <option value={value}>{KNOWN[value] ?? value}</option>}
       {options.map(([v, l]) => (
         <option key={v} value={v}>
           {l}
@@ -329,8 +345,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
   const routes = g.aiRoutes ?? {};
   const has = (p: AiProvider) => !!keyFor(p, sec);
   const modelsOf = (p: AiProvider): string[] => {
-    const base = p === 'claude' ? CLAUDE_MODELS.map(([m]) => m) : p === 'openai' ? OPENAI_MODELS.map(([m]) => m) : [];
-    return [...new Set([...base, ...(lists[p] ?? [])])];
+    return [...new Set([...MODELS[p].map(([m]) => m), ...(lists[p] ?? [])])];
   };
   const setRoute = (f: AiFeature, v: string) => {
     const next = { ...routes };
@@ -343,30 +358,10 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
   };
 
   /** 가성비 추천: 사진 판정만 꼼꼼한 모델, 나머지는 가장 싼 모델 */
-  function recommend() {
-    if (has('claude'))
-      set({
-        aiRoutes: {
-          photo: { provider: 'claude', model: 'claude-sonnet-5-5' },
-          schedule: { provider: 'claude', model: 'claude-haiku-5-5' },
-          quiz: { provider: 'claude', model: 'claude-haiku-5-5' },
-          qna: { provider: 'claude', model: 'claude-haiku-5-5' },
-          apps: { provider: 'claude', model: 'claude-haiku-5-5' },
-          report: { provider: 'claude', model: 'claude-haiku-5-5' },
-        },
-      });
-    else if (has('openai'))
-      set({
-        aiRoutes: {
-          photo: { provider: 'openai', model: 'gpt-5.6-terra' },
-          schedule: { provider: 'openai', model: 'gpt-5.6-luna' },
-          quiz: { provider: 'openai', model: 'gpt-5.6-luna' },
-          qna: { provider: 'openai', model: 'gpt-5.6-luna' },
-          apps: { provider: 'openai', model: 'gpt-5.6-luna' },
-          report: { provider: 'openai', model: 'gpt-5.6-luna' },
-        },
-      });
-    else set({ aiRoutes: {} });
+  const best = [g.provider, ...PROVIDERS].find(has);
+  function recommend(p: AiProvider) {
+    const [photo, rest] = RECOMMENDED[p];
+    set({ aiRoutes: Object.fromEntries(AI_FEATURES.map((f) => [f.id, { provider: p, model: f.id === 'photo' ? photo : rest }])) });
   }
 
   return (
@@ -419,7 +414,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
         })}
       </div>
       <div class="row wrap">
-        <button type="button" class="btn ghost" onClick={recommend} disabled={!has('claude') && !has('openai')}>
+        <button type="button" class="btn ghost" onClick={() => best && recommend(best)} disabled={!best}>
           가성비 추천으로 채우기
         </button>
         <button type="button" class="btn ghost" onClick={() => set({ aiRoutes: {} })} disabled={!Object.keys(routes).length}>
@@ -427,7 +422,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
         </button>
       </div>
       <p class="muted small">
-        가성비 추천: 사진 판정만 꼼꼼한 모델(Claude Sonnet 5.5 또는 GPT-5.6 Terra), 나머지는 가장 싼 모델(Claude Haiku 5.5 또는 GPT-5.6 Luna). 값은 각 회사가 공개한
+        가성비 추천: 사진 판정만 꼼꼼한 모델({modelLabel(RECOMMENDED[best ?? 'claude'][0])}), 나머지는 가장 싼 모델({modelLabel(RECOMMENDED[best ?? 'claude'][1])}). 값은 각 회사가 공개한
         가격(달러)으로 어림한 거예요.
       </p>
     </>

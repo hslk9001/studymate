@@ -1,4 +1,4 @@
-// 스터디메이트 자체 푸시 알림 (ntfy 없이 선생님 아이패드·폰으로)
+// 스터디메이트 자체 푸시 알림 (선생님 아이패드·폰으로)
 //
 // 흐름
 //   1. 매니저 앱이 「이 기기로 알림 받기」를 누르면 브라우저 구독 정보를
@@ -46,14 +46,15 @@ export async function vapidKeys(db) {
   return vapidCache;
 }
 
-/** 한 공간의 구독 기기들로 보내고, 없어진 구독(404·410)은 지운다 */
+/** 한 공간의 구독 기기들로 보내고, 없어진 구독(404·410)은 지운다. failed: 보내지 못한 까닭 (내용·구독 주소는 넣지 않는다) */
 export async function sendAll(db, fid, data, send = webpush.sendNotification.bind(webpush)) {
   const subs = await db.collection(`families/${fid}/pushSubs`).get();
-  if (subs.empty) return { sent: 0, gone: 0 };
+  if (subs.empty) return { sent: 0, gone: 0, failed: [] };
   const keys = await vapidKeys(db);
   const body = payloadOf(fid, data);
   let sent = 0;
   let gone = 0;
+  const failed = [];
   await Promise.all(
     subs.docs.map(async (s) => {
       const sub = subOf(s.data());
@@ -70,9 +71,9 @@ export async function sendAll(db, fid, data, send = webpush.sendNotification.bin
         if (e?.statusCode === 404 || e?.statusCode === 410) {
           gone++;
           await s.ref.delete().catch(() => {});
-        }
+        } else failed.push(`${new URL(sub.endpoint).host} ${e?.statusCode ?? e?.code ?? 'error'}`);
       }
     }),
   );
-  return { sent, gone };
+  return { sent, gone, failed };
 }

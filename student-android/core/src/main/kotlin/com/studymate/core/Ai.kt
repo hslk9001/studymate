@@ -87,7 +87,7 @@ class Ai(
 
     companion object {
         /** 서버 측 거절 폴백을 지원하는 모델 */
-        private val FALLBACK_MODELS = setOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1")
+        private val FALLBACK_MODELS = setOf("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1")
         private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
         private val GEMINI_BLOCKED = setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "RECITATION")
 
@@ -327,9 +327,10 @@ class Ai(
         effort: BetaOutputConfig.Effort = BetaOutputConfig.Effort.MEDIUM,
     ): T {
         if (apiKey.isBlank()) throw AiException("$who API 키가 설정되지 않았어요")
+        val level = if (effort == BetaOutputConfig.Effort.LOW) "low" else "medium"
         val text = when {
-            isGemini -> geminiText(system, parts, schema)
-            isOpenAi -> openaiText(system, parts, schema, if (effort == BetaOutputConfig.Effort.LOW) "low" else "medium")
+            isGemini -> geminiText(system, parts, schema, level)
+            isOpenAi -> openaiText(system, parts, schema, level)
             else -> claudeText(system, parts, schema, effort)
         }
         return try {
@@ -358,11 +359,13 @@ class Ai(
         }
         runCatching { msg.usage().let { u -> report(u.inputTokens() + u.cacheReadInputTokens().orElse(0L) + u.cacheCreationInputTokens().orElse(0L), u.outputTokens()) } }
         if (msg.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw AiException("Claude가 이 요청을 처리하지 않았어요")
+        // 5.6 계열: 200 으로 오지만 답이 스키마와 다르다
+        if (msg.stopReason().orElse(null)?.toString() == "schema_enforcement_failed") throw AiException("Claude 응답을 읽지 못했어요")
         return msg.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
     }
 
     /** 제미나이 REST: models/{model}:generateContent, 출력은 JSON 스키마로 고정 */
-    private fun geminiText(system: String, parts: List<Part>, schema: Map<String, Any>): String {
+    private fun geminiText(system: String, parts: List<Part>, schema: Map<String, Any>, level: String): String {
         val body = buildJsonObject {
             putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", system) } } }
             putJsonArray("contents") {
@@ -381,6 +384,8 @@ class Ai(
             putJsonObject("generationConfig") {
                 put("responseMimeType", "application/json")
                 put("responseJsonSchema", toJson(schema))
+                // 4 계열은 기본이 깊게 생각하기라 느리고 비싸다. 다른 회사와 같은 정도로 맞춘다
+                if (model.startsWith("gemini-4-") || model == "gemini-helium") putJsonObject("thinkingConfig") { put("thinkingLevel", level) }
             }
         }.toString()
         val base = baseUrl.ifBlank { "https://generativelanguage.googleapis.com" }.trimEnd('/')

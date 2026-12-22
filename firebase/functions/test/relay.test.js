@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { costUsd, familyFromRequest, monthKey, priceOf, route, upstreamHeaders, usageOf } from '../relay.js';
+import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
+import { PRICES, costUsd, familyFromRequest, monthKey, priceOf, route, upstreamHeaders, usageOf } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -38,9 +39,12 @@ test('usage parsing per provider', () => {
 });
 
 test('prices: known, gemini fallbacks, unknown is expensive', () => {
-  assert.equal(costUsd('claude-opus-5-5', 1e6, 0), 4);
-  assert.deepEqual(priceOf('models/gemini-3.8-flash'), [0.3, 2.5]);
-  assert.deepEqual(priceOf('some-new-model'), [5, 25]);
+  assert.equal(costUsd('claude-opus-5-6', 1e6, 0), 4);
+  assert.deepEqual(priceOf('models/gemini-3.8-flash'), [1.5, 7.5]);
+  assert.deepEqual(priceOf('gpt-6-luna-2026-11-05'), [0.1, 0.5]);
+  assert.deepEqual(priceOf('gemini-9-flash'), [1.5, 7.5]);
+  assert.deepEqual(priceOf('some-new-model'), [10, 50]);
+  assert.deepEqual(PRICES, WEB_PRICES); // 웹 화면의 가격과 한도 계산이 어긋나지 않게
 });
 
 test('month key uses Korea time', () => {

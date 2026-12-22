@@ -53,6 +53,7 @@ func newTestGuard(t *testing.T, now *time.Time) (*Guard, *fakePlat) {
 	g.now = func() time.Time { return *now }
 	g.cfg = Config{Pairing: remote.Pairing{ProjectID: "demo", APIKey: "k", FID: strings.Repeat("f", 28)}, DeviceID: "pc1", DeviceName: "학생 PC"}
 	g.st.Settings = model.DefaultSettings()
+	g.st.Settings.PushOn = true
 	g.st.Settings.PinSalt = "saltX"
 	g.st.Settings.PinHash = "a8a712ff69ad7bc596ed3becaed415046ad62265113b08194852d2606aa81ca4"
 	g.st.Schedule = &model.Schedule{Date: "2026-03-02", Items: []model.ScheduleItem{
@@ -92,7 +93,7 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 		t.Fatalf("두 번째도 경고만: %+v", g.notice)
 	}
 	for _, op := range g.st.Outbox {
-		if op.Kind == "ntfy" {
+		if strings.HasPrefix(op.Path, "notify/") {
 			t.Fatal("경고 단계에서는 선생님한테 알리지 않는다")
 		}
 	}
@@ -114,13 +115,9 @@ func TestReportMinimizesDistractingWindowsDuringStudy(t *testing.T) {
 	}
 	var kinds []string
 	for _, op := range g.st.Outbox {
-		if op.Kind == "fs" {
-			kinds = append(kinds, op.Strings["type"])
-		} else {
-			kinds = append(kinds, "ntfy")
-		}
+		kinds = append(kinds, op.Strings["type"], strings.Split(op.Path, "/")[0])
 	}
-	if !strings.Contains(strings.Join(kinds, ","), "distraction") || !strings.Contains(strings.Join(kinds, ","), "ntfy") {
+	if !strings.Contains(strings.Join(kinds, ","), "distraction") || !strings.Contains(strings.Join(kinds, ","), "notify") {
 		t.Fatalf("딴짓 기록과 선생님 알림: %v", kinds)
 	}
 }
@@ -382,7 +379,6 @@ func TestWithFirestoreEmulator(t *testing.T) {
 	date := policy.DateKey(nowReal)
 	s := model.DefaultSettings()
 	s.StudentName = "민수"
-	s.NtfyTopic = "" // 테스트에서 알림은 안 보냄
 	must(t, fs.SetJSON(ctx, "config/settings", s, 1))
 	must(t, fs.SetJSON(ctx, "config/command", model.Command{Rev: 1}, 1))
 	hm := func(d time.Duration) string { return nowReal.Add(d).In(policy.KST).Format("15:04") }
@@ -483,31 +479,27 @@ func TestUninstallNotifiesOnceAndStopIsQuiet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	g.NotifyUninstall(ctx, "엄마")
-	count := func(kind, contains string) int {
+	count := func(col, contains string) int {
 		n := 0
 		for _, op := range g.st.Outbox {
-			txt := op.Strings["text"]
-			if op.Ntfy != nil {
-				txt = op.Ntfy.Title + " " + op.Ntfy.Message
-			}
-			if op.Kind == kind && strings.Contains(txt, contains) {
+			if strings.HasPrefix(op.Path, col+"/") && strings.Contains(op.Strings["text"]+op.Strings["t"], contains) {
 				n++
 			}
 		}
 		return n
 	}
-	if count("fs", "지웠어요 (엄마 계정)") != 1 || count("ntfy", "지킴이 제거") != 1 {
+	if count("events", "지웠어요 (엄마 계정)") != 1 || count("notify", "지킴이 제거") != 1 {
 		t.Fatalf("제거 기록과 알림이 하나씩 있어야 함: %+v", g.st.Outbox)
 	}
 	// 제거 중에 서비스가 멈추면 「멈췄어요」 알림을 또 보내지 않는다
 	g.OnServiceStopping(ctx, false)
-	if count("fs", "멈췄어요") != 0 || count("ntfy", "멈춤") != 0 {
+	if count("events", "멈췄어요") != 0 || count("notify", "멈춤") != 0 {
 		t.Fatal("제거 중에는 멈춤 알림을 보내면 안 됨")
 	}
 	// 다시 설치하면 표시를 지우고, 그다음 멈추면 알린다
 	ClearUninstallMarker(g.dir)
 	g.OnServiceStopping(ctx, false)
-	if count("fs", "멈췄어요") != 1 {
+	if count("events", "멈췄어요") != 1 {
 		t.Fatal("다시 설치한 뒤 멈추면 알려야 함")
 	}
 }
@@ -734,7 +726,7 @@ func TestWeakModeWarnsAndReportsButNeverLocks(t *testing.T) {
 		if op.Strings["type"] == "report" {
 			reports++
 		}
-		if op.Ntfy != nil && strings.Contains(op.Ntfy.Title, "알림") {
+		if strings.Contains(op.Strings["t"], "알림") {
 			pushes++
 		}
 		if op.Strings["type"] == "lock" {

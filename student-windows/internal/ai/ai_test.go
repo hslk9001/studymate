@@ -29,7 +29,7 @@ func TestGeminiClassify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/v1beta/models/gemini-3.8-flash:generateContent" || key != "AIzaK" {
+	if path != "/v1beta/models/gemini-helium:generateContent" || key != "AIzaK" {
 		t.Fatalf("요청 모양: %s %s", path, key)
 	}
 	gc := got["generationConfig"].(map[string]any)
@@ -108,7 +108,7 @@ func TestOpenAIClassifyRetriesWithoutReasoningAndReportsUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/v1/responses" || auth != "Bearer sk-proj-X" || c.Model() != "gpt-5.6-luna" || c.Provider() != "openai" {
+	if path != "/v1/responses" || auth != "Bearer sk-proj-X" || c.Model() != "gpt-6-luna" || c.Provider() != "openai" {
 		t.Fatalf("요청: %s %s %s", path, auth, c.Model())
 	}
 	if len(bodies) != 2 || bodies[0]["reasoning"] == nil || bodies[1]["reasoning"] != nil || bodies[1]["store"] != false {

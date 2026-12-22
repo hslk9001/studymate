@@ -52,12 +52,18 @@ type Config struct {
 
 func (c Config) Paired() bool { return c.Pairing.FID != "" && c.DeviceID != "" }
 
+// pushMsg: 선생님에게 갈 알림 한 건
+type pushMsg struct {
+	Title    string
+	Message  string
+	Priority int
+}
+
 type outOp struct {
-	Kind    string            `json:"kind"` // fs | ntfy
+	Kind    string            `json:"kind"` // fs (예전 버전이 남긴 다른 종류는 보내지 않고 지운다)
 	Path    string            `json:"path,omitempty"`
 	Strings map[string]string `json:"strings,omitempty"`
 	Ints    map[string]int64  `json:"ints,omitempty"`
-	Ntfy    *remote.NtfyMsg   `json:"ntfy,omitempty"`
 	At      int64             `json:"at"`
 }
 
@@ -513,7 +519,7 @@ func (g *Guard) decideLocked() policy.Output {
 		if len(added) > 0 {
 			text := strings.Join(added, " / ")
 			g.eventLocked("report", "💻 "+text, map[string]any{"mode": g.Mode()})
-			g.pushLocked(remote.NtfyMsg{Title: "📣 " + g.deviceName() + " 알림", Message: text, Tags: []string{"bell"}, Priority: 3})
+			g.pushLocked(pushMsg{Title: "📣 " + g.deviceName() + " 알림", Message: text, Priority: 3})
 		}
 	}
 	g.st.SoftReasons = out.Soft
@@ -531,7 +537,7 @@ func (g *Guard) decideLocked() policy.Output {
 			if len(out.Reasons) == 1 && out.Reasons[0].Type == "manual" {
 				prio = 2 // 선생님이 직접 건 잠금은 조용히
 			}
-			g.pushLocked(remote.NtfyMsg{Title: "🔒 " + g.deviceName() + " 잠김", Message: text, Tags: []string{"lock"}, Priority: prio})
+			g.pushLocked(pushMsg{Title: "🔒 " + g.deviceName() + " 잠김", Message: text, Priority: prio})
 		case !out.Locked && wasLocked:
 			g.eventLocked("unlock", "💻 PC 잠금 풀림", nil)
 		}
@@ -954,7 +960,7 @@ func (g *Guard) Pin(pin string) Result {
 			g.st.PinBlockedUntil = now + 5*60_000
 			msg = "5번 틀려서 5분 동안 못 넣어요"
 			g.eventLocked("tamper", "💻 엄마 PIN을 5번 틀렸어요", nil)
-			g.pushLocked(remote.NtfyMsg{Title: "🚨 " + g.deviceName() + " PIN 5번 틀림", Message: "누군가 PC에서 엄마 PIN을 맞혀 보고 있어요", Tags: []string{"rotating_light"}, Priority: 4})
+			g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " PIN 5번 틀림", Message: "누군가 PC에서 엄마 PIN을 맞혀 보고 있어요", Priority: 4})
 		}
 		g.saveLocked()
 		return Result{false, msg}
@@ -969,7 +975,7 @@ func (g *Guard) Pin(pin string) Result {
 	}
 	until := time.UnixMilli(g.st.PinOverride).In(policy.KST).Format("15:04")
 	g.eventLocked("pin_unlock", fmt.Sprintf("💻 엄마 PIN으로 PC 잠금 해제 (%s까지)", until), nil)
-	g.pushLocked(remote.NtfyMsg{Title: "🔑 " + g.deviceName() + " 엄마 PIN 해제", Message: until + "까지 잠금과 차단이 꺼져요", Tags: []string{"key"}, Priority: 3})
+	g.pushLocked(pushMsg{Title: "🔑 " + g.deviceName() + " 엄마 PIN 해제", Message: until + "까지 잠금과 차단이 꺼져요", Priority: 3})
 	g.decideLocked()
 	g.saveLocked()
 	go g.Kick()
@@ -996,7 +1002,7 @@ func (g *Guard) UnlockRequest(text string) Result {
 	}
 	g.st.UnlockReqAt = now
 	g.eventLocked("unlock_request", "💻 "+text, nil)
-	g.pushLocked(remote.NtfyMsg{Title: "🙏 " + g.st.Settings.StudentName + " 잠금 해제 요청 (" + g.deviceName() + ")", Message: text, Tags: []string{"pray"}, Priority: 4})
+	g.pushLocked(pushMsg{Title: "🙏 " + g.st.Settings.StudentName + " 잠금 해제 요청 (" + g.deviceName() + ")", Message: text, Priority: 4})
 	g.saveLocked()
 	go g.Kick()
 	return Result{true, g.st.Settings.ManagerName + "에게 보냈어요"}
@@ -1034,7 +1040,7 @@ func (g *Guard) OnAgentKilled(user string) {
 	now := g.now().UnixMilli()
 	if now-g.st.LastTamperPush > 10*60_000 {
 		g.st.LastTamperPush = now
-		g.pushLocked(remote.NtfyMsg{Title: "🚨 " + g.deviceName() + " 지킴이 강제 종료", Message: "작업 관리자 등으로 지킴이를 끄려고 했어요. 바로 다시 켜졌어요.", Tags: []string{"rotating_light"}, Priority: 4})
+		g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 강제 종료", Message: "작업 관리자 등으로 지킴이를 끄려고 했어요. 바로 다시 켜졌어요.", Priority: 4})
 	}
 	g.saveLocked()
 	go g.Kick()
@@ -1047,7 +1053,7 @@ func (g *Guard) OnServiceStopping(ctx context.Context, shutdown bool) {
 	uninstalling := err == nil
 	if g.cfg.Paired() && !shutdown && !uninstalling {
 		g.eventLocked("tamper", "💻 PC 지킴이 서비스가 멈췄어요 (관리자 권한으로 멈춤)", nil)
-		g.pushLocked(remote.NtfyMsg{Title: "🚨 " + g.deviceName() + " 지킴이 멈춤", Message: "관리자 계정으로 PC 지킴이를 멈췄어요.", Tags: []string{"rotating_light"}, Priority: 4})
+		g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 멈춤", Message: "관리자 계정으로 PC 지킴이를 멈췄어요.", Priority: 4})
 	}
 	g.saveLocked()
 	g.mu.Unlock()
@@ -1070,7 +1076,7 @@ func (g *Guard) NotifyUninstall(ctx context.Context, by string) {
 	}
 	_ = os.WriteFile(filepath.Join(g.dir, UninstallMarker), []byte(by), 0o600)
 	g.eventLocked("tamper", "💻 PC 지킴이를 지웠어요 ("+by+" 계정)", nil)
-	g.pushLocked(remote.NtfyMsg{Title: "🚨 " + g.deviceName() + " 지킴이 제거", Message: by + " 계정으로 PC 지킴이를 지웠어요. 이제 이 PC는 관리되지 않아요.", Tags: []string{"rotating_light"}, Priority: 4})
+	g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 제거", Message: by + " 계정으로 PC 지킴이를 지웠어요. 이제 이 PC는 관리되지 않아요.", Priority: 4})
 	g.saveLocked()
 	g.mu.Unlock()
 	c, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -1111,18 +1117,18 @@ func (g *Guard) usageLocked(u ai.Usage) {
 	g.trimOutbox()
 }
 
-func (g *Guard) pushLocked(m remote.NtfyMsg) {
-	now := g.now().UnixMilli()
-	if g.st.Settings.PushOn {
-		// 자체 푸시: Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양)
-		g.st.Outbox = append(g.st.Outbox, outOp{
-			Kind: "fs", Path: "notify/" + randomID(20),
-			Strings: map[string]string{"t": m.Title, "b": m.Message},
-			Ints:    map[string]int64{"p": int64(m.Priority), "at": now},
-			At:      now,
-		})
+func (g *Guard) pushLocked(m pushMsg) {
+	if !g.st.Settings.PushOn {
+		return
 	}
-	g.st.Outbox = append(g.st.Outbox, outOp{Kind: "ntfy", Ntfy: &m, At: now})
+	// Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양)
+	now := g.now().UnixMilli()
+	g.st.Outbox = append(g.st.Outbox, outOp{
+		Kind: "fs", Path: "notify/" + randomID(20),
+		Strings: map[string]string{"t": m.Title, "b": m.Message},
+		Ints:    map[string]int64{"p": int64(m.Priority), "at": now},
+		At:      now,
+	})
 	g.trimOutbox()
 }
 
@@ -1135,7 +1141,6 @@ func (g *Guard) trimOutbox() {
 func (g *Guard) flushOutbox(ctx context.Context) {
 	g.mu.Lock()
 	ops := append([]outOp(nil), g.st.Outbox...)
-	s := g.st.Settings
 	paired := g.cfg.Paired()
 	g.mu.Unlock()
 	if !paired || len(ops) == 0 {
@@ -1147,19 +1152,9 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 	done := 0
 	for _, op := range ops {
 		var err error
-		switch op.Kind {
-		case "fs":
+		stale := strings.HasPrefix(op.Path, "notify/") && g.now().UnixMilli()-op.At > 24*3600_000 // 하루 지난 알림은 버린다
+		if op.Kind == "fs" && !stale {
 			err = fs.Set(ctx, op.Path, op.Strings, op.Ints)
-		case "ntfy":
-			if g.now().UnixMilli()-op.At > 24*3600_000 {
-				err = nil // 하루 지난 알림은 버린다
-			} else if op.Ntfy != nil {
-				m := *op.Ntfy
-				if fs.P.Key != "" {
-					m = remote.GenericNtfy(m) // 암호화한 공간: ntfy 서버에 내용을 보이지 않는다
-				}
-				err = remote.SendNtfy(ctx, g.hc, s.NtfyServer, s.NtfyTopic, s.ManagerURL, m)
-			}
 		}
 		if err != nil && remote.Retryable(err) {
 			break // 인터넷이 끊겼으면 다음에 순서대로 다시

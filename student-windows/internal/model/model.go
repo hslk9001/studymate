@@ -51,10 +51,7 @@ type Settings struct {
 	PinSalt                  string             `json:"pinSalt"`
 	PinHash                  string             `json:"pinHash"`
 	PinUnlockMinutes         int                `json:"pinUnlockMinutes"`
-	NtfyServer               string             `json:"ntfyServer"`
-	NtfyTopic                string             `json:"ntfyTopic"`
-	PushOn                   bool               `json:"pushOn"` // 선생님이 자체 푸시를 켰으면 notify 문서로도 알린다
-	ManagerURL               string             `json:"managerUrl"`
+	PushOn                   bool               `json:"pushOn"` // 선생님이 알림을 켰으면 notify 문서로 알린다
 	AIBase                   string             `json:"aiBase"` // 서비스 모드의 AI 중계 서버 (비면 각 회사에 직접)
 	PcBlockDuringStudy       bool               `json:"pcBlockDuringStudy"`
 	PcBlockedApps            []string           `json:"pcBlockedApps"`
@@ -180,9 +177,9 @@ func ModeLabel(m string) string {
 	return "강하게 (잠금 포함)"
 }
 
-const DefaultGeminiModel = "gemini-3.8-flash"
-const DefaultOpenaiModel = "gpt-5.6-luna"
-const DefaultClaudeModel = "claude-opus-5-5"
+const DefaultGeminiModel = "gemini-helium"
+const DefaultOpenaiModel = "gpt-6-luna"
+const DefaultClaudeModel = "claude-opus-5-6"
 
 // AiAppVerdict: 목록에 없던 프로그램/사이트를 AI가 판단한 결과 (types.ts 와 같은 모양)
 type AiAppVerdict struct {
@@ -203,13 +200,12 @@ func DefaultSettings() Settings {
 		RemindBeforeEndMin:       5,
 		DistractionLockThreshold: 3,
 		PinUnlockMinutes:         60,
-		NtfyServer:               "https://ntfy.sh",
 		PcBlockDuringStudy:       true,
 		PcBlockedApps:            append([]string(nil), DefaultBlockedApps...),
 		PcDistractingKeywords:    append([]string(nil), DefaultKeywords...),
 		PcFollowTablet:           true,
 		AiAppCheck:               true,
-		Model:                    "claude-opus-5-5",
+		Model:                    "claude-opus-5-6",
 	}
 }
 
@@ -224,7 +220,7 @@ func ParseSettings(data string) (Settings, error) {
 		s.PinUnlockMinutes = 60
 	}
 	if s.Model == "" {
-		s.Model = "claude-opus-5-5"
+		s.Model = "claude-opus-5-6"
 	}
 	return s, nil
 }

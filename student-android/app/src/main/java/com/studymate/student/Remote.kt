@@ -9,8 +9,6 @@ import com.studymate.core.UsageDoc
 import com.studymate.core.FirestoreException
 import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
-import com.studymate.core.Ntfy
-import com.studymate.core.NtfyMsg
 import com.studymate.core.Pairing
 import com.studymate.core.SubmissionData
 import kotlinx.serialization.Serializable
@@ -21,12 +19,10 @@ import java.io.IOException
 /** 보내기 대기열의 한 건. 인터넷이 없을 때도 잃어버리지 않게 파일로 저장한다. */
 @Serializable
 data class OutboxOp(
-    val kind: String, // fs | ntfy
+    val kind: String, // fs (예전 버전이 남긴 다른 종류는 그냥 지운다)
     val path: String = "",
     val strings: Map<String, String> = emptyMap(),
     val ints: Map<String, Long> = emptyMap(),
-    val ntfy: NtfyMsg? = null,
-    val photoFile: String = "",
     val createdAt: Long = 0,
     val tries: Int = 0,
 )
@@ -51,7 +47,6 @@ object Outbox {
     fun flush(pairing: Pairing): Unit = synchronized(lock) {
         val files = dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedBy { it.name } ?: return
         val fs = Remote.fs(pairing)
-        val settings = Store.current.settings
         for (f in files) {
             val op = try {
                 AppJson.decodeFromString<OutboxOp>(f.readText())
@@ -59,15 +54,7 @@ object Outbox {
                 f.delete(); continue
             }
             try {
-                when (op.kind) {
-                    "fs" -> fs.set(op.path, op.strings, op.ints)
-                    "ntfy" -> {
-                        val photo = op.photoFile.takeIf { it.isNotBlank() }?.let { File(Store.photosDir, it) }?.takeIf { it.exists() }?.readBytes()
-                        if (settings.ntfyTopic.isNotBlank() && op.ntfy != null) {
-                            Remote.ntfy.send(settings.ntfyServer, settings.ntfyTopic, op.ntfy, settings.managerUrl, photo, generic = pairing.key.isNotEmpty())
-                        }
-                    }
-                }
+                if (op.kind == "fs") fs.set(op.path, op.strings, op.ints)
                 f.delete()
             } catch (e: FirestoreException) {
                 // 400 대(권한 제외)는 다시 보내도 안 되니 버린다
@@ -84,15 +71,15 @@ object Outbox {
     }
 
     private fun bump(f: File, op: OutboxOp) {
-        // ntfy 는 하루 지나면 의미가 없으니 버린다. Firestore 기록은 계속 다시 보낸다.
-        if (op.kind == "ntfy" && System.currentTimeMillis() - op.createdAt > 24 * 3600_000L) {
+        // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
+        if (op.path.startsWith("notify/") && System.currentTimeMillis() - op.createdAt > 24 * 3600_000L) {
             f.delete(); return
         }
         f.writeText(AppJson.encodeToString(op.copy(tries = op.tries + 1)))
     }
 }
 
-/** 서버(Firestore, ntfy, AI)와 주고받는 것들. */
+/** 서버(Firestore, AI)와 주고받는 것들. */
 object Remote {
     val http: OkHttpClient = FirestoreRest.defaultHttp.newBuilder()
         .addNetworkInterceptor { chain ->
@@ -101,8 +88,6 @@ object Remote {
             res
         }
         .build()
-
-    val ntfy = Ntfy(http)
 
     fun fs(p: Pairing) = FirestoreRest(p, http)
 
@@ -192,27 +177,17 @@ object Remote {
         )
     }
 
-    fun push(title: String, message: String, priority: Int = 3, tags: List<String> = emptyList(), photoFile: String = "") {
-        // 자체 푸시: 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양)
-        if (Store.current.settings.pushOn) {
-            val now = Clock.now()
-            Outbox.add(
-                OutboxOp(
-                    kind = "fs",
-                    path = "notify/${Ids.random(20)}",
-                    strings = mapOf("t" to title, "b" to message),
-                    ints = mapOf("p" to priority.toLong(), "at" to now),
-                    createdAt = now,
-                ),
-            )
-        }
-        if (Store.current.settings.ntfyTopic.isBlank()) return
+    fun push(title: String, message: String, priority: Int = 3) {
+        // 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양)
+        if (!Store.current.settings.pushOn) return
+        val now = Clock.now()
         Outbox.add(
             OutboxOp(
-                kind = "ntfy",
-                ntfy = NtfyMsg(title, message, tags, priority),
-                photoFile = if (Store.current.settings.ntfyPhotos) photoFile else "",
-                createdAt = Clock.now(),
+                kind = "fs",
+                path = "notify/${Ids.random(20)}",
+                strings = mapOf("t" to title, "b" to message),
+                ints = mapOf("p" to priority.toLong(), "at" to now),
+                createdAt = now,
             ),
         )
     }

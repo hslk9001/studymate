@@ -42,6 +42,7 @@ import {
   emptyQuiz,
   emptyCommand,
 } from './types';
+import { upgradeModels } from './models';
 import { AI_BASE, isService, passSecrets } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
@@ -225,6 +226,13 @@ export class Hub {
     const people = await this.readPeople();
     const sec = secrets ?? (await this.readSecrets());
     await Promise.all(people.map((p) => this.pushGlobal(p.id, g, sec)));
+  }
+
+  /** 서비스 모드에는 기본 모델을 고르는 칸이 없어서, 저장된 예전 모델을 현행으로 올려 준다 */
+  async refreshModels() {
+    if (!isService()) return;
+    const g = upgradeModels(await this.readGlobal());
+    if (g) await this.saveGlobal(g);
   }
 
   async pushGlobal(personId: string, g?: GlobalSettings, sec?: Secrets) {

@@ -23,6 +23,7 @@ import { QrImage } from '../components';
 import { AiFields } from './AiFields';
 import { AiUsageCard } from './AiUsage';
 import { cleanSecrets } from '../ai';
+import { isService } from '../service';
 import { ModeSelect, modeOf } from './Devices';
 
 /** GitHub Pages 주소(owner.github.io/repo/)에서 최신 릴리스 파일 주소를 만든다. */
@@ -656,12 +657,22 @@ function AiSection() {
   );
 }
 
-/** 자체 푸시: ntfy 앱 없이 이 기기(홈 화면 앱)로 바로 알림 */
+/** 자체 푸시: 이 기기(홈 화면 앱)로 바로 알림 */
 function PushCard() {
   const { hub, toast, people } = useApp();
   const [on, setOn] = useState(pushOnHere());
   const [busy, setBusy] = useState(false);
-  if (!pushSupported()) return null;
+  if (!pushSupported())
+    return (
+      <section class="card">
+        <h3>이 기기로 바로 알림 받기</h3>
+        <p class="muted small">
+          {isService()
+            ? '이 화면에서는 알림을 받을 수 없어요. 아이폰·아이패드는 사파리 공유 버튼 → 「홈 화면에 추가」로 연 앱에서 켜 주세요.'
+            : '알림은 서비스 모드로 운영하는 매니저에서만 받을 수 있어요.'}
+        </p>
+      </section>
+    );
   const run = async (f: () => Promise<void>, ok: string) => {
     setBusy(true);
     try {
@@ -711,7 +722,7 @@ function NotifySection() {
   async function save() {
     setBusy(true);
     try {
-      await hub.saveGlobal({ ...d.g, ntfyTopic: d.g.ntfyTopic.trim() || `studymate-${randomId(18).toLowerCase()}`, managerUrl: d.g.managerUrl || location.origin + location.pathname });
+      await hub.saveGlobal(d.g);
       d.reset();
       toast(`저장했어요. ${people.length}명 모두에게 반영돼요.`);
     } catch (e) {
@@ -721,70 +732,15 @@ function NotifySection() {
     }
   }
 
-  async function sendTestPush() {
-    try {
-      const r = await fetch(d.g.ntfyServer || 'https://ntfy.sh', {
-        method: 'POST',
-        body: JSON.stringify({
-          topic: d.g.ntfyTopic,
-          title: '스터디 매니저 테스트',
-          message: '이 알림이 보이면 연결 성공이에요 👍',
-          tags: ['white_check_mark'],
-          click: d.g.managerUrl || location.href,
-        }),
-      });
-      if (!r.ok) throw new Error(`ntfy ${r.status}`);
-      toast('테스트 알림을 보냈어요');
-    } catch (e) {
-      toast(`알림 전송 실패: ${(e as Error).message}`, 'err');
-    }
-  }
-
   return (
     <div class="form">
       <PushCard />
       <section class="card">
-        <h3>ntfy 앱으로 알림 받기</h3>
-        <p class="muted small">인증 사진·질문·잠금·딴짓 보고가 오면 알려 줘요. 모든 학생의 알림이 한 토픽으로 오고, 알림 제목에 학생 이름이 붙어요.</p>
-        <ol class="steps">
-          <li>App Store에서 <b>ntfy</b> 앱을 설치해요.</li>
-          <li>
-            ntfy 앱에서 ＋ → 토픽 이름에 아래 값을 넣고 구독해요. (서버: ntfy.sh 그대로)
-            <div class="row">
-              <pre class="code">{d.g.ntfyTopic}</pre>
-              <button class="btn ghost small" onClick={() => navigator.clipboard.writeText(d.g.ntfyTopic).then(() => toast('복사했어요'))}>
-                복사
-              </button>
-            </div>
-          </li>
-          <li>알림 허용 후 아래 버튼으로 테스트해요.</li>
-        </ol>
-        <div class="row wrap">
-          <button class="btn" onClick={sendTestPush}>
-            테스트 알림 보내기
-          </button>
-          <label class="toggle">
-            <input type="checkbox" checked={d.g.ntfyPhotos} onChange={(e) => d.setG({ ntfyPhotos: (e.target as HTMLInputElement).checked })} />
-            알림에 인증 사진도 붙이기
-          </label>
-        </div>
         <label class="toggle">
           <input type="checkbox" checked={d.g.dailyDigest !== false} onChange={(e) => d.setG({ dailyDigest: (e.target as HTMLInputElement).checked })} />
           하루 마무리 알림 받기
         </label>
         <p class="muted small">그날 마지막 일정이 끝나고 30분 뒤(늦어도 밤 11시 55분)에 「인증 5/6 · 못 한 것 · 퀴즈 점수 · 오락 시도」를 한 번 보내요. 내일 일과표가 비어 있으면 넣어 달라고도 알려 줘요. 안드로이드 태블릿이 보내요.</p>
-        <details class="small">
-          <summary>고급</summary>
-          <label>
-            ntfy 서버
-            <input value={d.g.ntfyServer} placeholder="https://ntfy.sh" onInput={(e) => d.setG({ ntfyServer: (e.target as HTMLInputElement).value.trim() })} />
-          </label>
-          <label>
-            토픽
-            <input value={d.g.ntfyTopic} onInput={(e) => d.setG({ ntfyTopic: (e.target as HTMLInputElement).value.trim() })} />
-          </label>
-        </details>
-        <p class="muted small">토픽 이름을 아는 사람은 누구나 알림을 볼 수 있으니 다른 사람에게 알려주지 마세요. 사진 첨부는 ntfy 서버에서 몇 시간 뒤 지워져요.</p>
       </section>
       <SaveBar dirty={d.dirty} busy={busy} onSave={save} />
     </div>

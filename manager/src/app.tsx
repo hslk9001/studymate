@@ -265,6 +265,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       void hub.person(p.id).prunePhotos().catch(() => {});
     }
   }, [hub, people]);
+  useEffect(() => void hub.refreshModels().catch(() => {}), [hub]);
   // 자체 푸시: 이 기기가 받고 있으면 새로 추가한 학생 공간에도 등록
   useEffect(() => {
     if (people?.length) void syncPush(hub, people).catch(() => {});

@@ -312,8 +312,6 @@ function GlobalSetup({
   const [g, setG] = useState<GlobalSettings>(() => ({
     ...defaultGlobal(),
     ...(isService() ? { managerName: '선생님' } : {}),
-    ntfyTopic: `studymate-${randomId(18).toLowerCase()}`,
-    managerUrl: location.origin + location.pathname,
   }));
   const [sec, setSec] = useState<Secrets>({ claudeApiKey: '', geminiApiKey: '', openaiApiKey: '' });
   const [busy, setBusy] = useState(false);

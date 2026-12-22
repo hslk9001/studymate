@@ -36,15 +36,17 @@ test('sendAll: 구독마다 보내고 없어진 구독은 지운다', async () =
     { endpoint: 'https://a.example/1', p256dh: 'k', auth: 'a', origin: 'https://site.example' },
     { endpoint: 'https://a.example/2', p256dh: 'k', auth: 'a' },
     { endpoint: 'bad', p256dh: 'k', auth: 'a' },
+    { endpoint: 'https://a.example/3', p256dh: 'k', auth: 'a' },
   ]);
   const calls = [];
   const send = async (sub, body, opt) => {
     calls.push({ sub, body, opt });
     if (sub.endpoint.endsWith('/2')) throw Object.assign(new Error('gone'), { statusCode: 410 });
+    if (sub.endpoint.endsWith('/3')) throw Object.assign(new Error('bad jwt'), { statusCode: 403 });
   };
   const r = await sendAll(db, 'fam', { t: 'T', b: 'B', p: 4 }, send);
-  assert.deepEqual(r, { sent: 1, gone: 1 });
-  assert.equal(calls.length, 2);
+  assert.deepEqual(r, { sent: 1, gone: 1, failed: ['a.example 403'] });
+  assert.equal(calls.length, 3);
   assert.equal(calls[0].opt.urgency, 'high');
   assert.equal(calls[0].opt.vapidDetails.subject, 'https://site.example');
   assert.deepEqual(db.deleted, [1]);

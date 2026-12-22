@@ -131,28 +131,6 @@ class NetworkTest {
         server.shutdown()
     }
 
-    @Test
-    fun ntfyTextAndPhoto() {
-        val server = MockWebServer()
-        server.enqueue(MockResponse().setBody("{}"))
-        server.enqueue(MockResponse().setBody("{}"))
-        server.start()
-        val base = server.url("/").toString().trimEnd('/')
-        Ntfy().send(base, "topic-x", NtfyMsg("🔒 잠겼어요", "수학 인증 안 함", listOf("lock"), 4), "https://example.com/")
-        val r1 = server.takeRequest()
-        assertEquals("POST", r1.method)
-        val b = AppJson.parseToJsonElement(r1.body.readUtf8()).jsonObject
-        assertEquals("topic-x", b["topic"]!!.jsonPrimitive.content)
-        assertEquals("🔒 잠겼어요", b["title"]!!.jsonPrimitive.content)
-        Ntfy().send(base, "topic-x", NtfyMsg("📸 수학 인증", "AI 통과"), "", byteArrayOf(1, 2, 3))
-        val r2 = server.takeRequest()
-        assertEquals("PUT", r2.method)
-        assertEquals("/topic-x", r2.path)
-        assertTrue(r2.getHeader("Title")!!.startsWith("=?UTF-8?B?"))
-        assertEquals(3L, r2.bodySize)
-        server.shutdown()
-    }
-
     /** FIRESTORE_EMULATOR=127.0.0.1:8080 일 때만: 실제 규칙이 걸린 에뮬레이터와 주고받기 */
     @Test
     fun firestoreRoundTrip() {

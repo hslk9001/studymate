@@ -100,7 +100,7 @@ object Plans {
         // 연달아 고칠 때 알림이 쏟아지지 않게 같은 날짜는 10분에 한 번만
         if (now - (lastPush[date] ?: 0L) > 10 * 60_000L) {
             lastPush[date] = now
-            Remote.push("✏️ $name: $day 일정을 바꿨어요", "$change · 지금 ${sch.items.size}개. 관리 앱 일과표에서 볼 수 있어요.", 2, listOf("pencil2"))
+            Remote.push("✏️ $name: $day 일정을 바꿨어요", "$change · 지금 ${sch.items.size}개. 관리 앱 일과표에서 볼 수 있어요.", 2)
         }
         Sync.kick(ctx)
         return sch
