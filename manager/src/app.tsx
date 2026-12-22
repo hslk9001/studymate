@@ -57,7 +57,9 @@ export function App() {
   const [cfg, setCfg] = useState<HubConfig | null>(() => loadHubConfig());
   const [migrateErr, setMigrateErr] = useState('');
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
-  const legacy = useMemo(() => (cfg ? null : loadLocalConfig()), [cfg]);
+  const [skipLegacy, setSkipLegacy] = useState(false);
+  const [migrating, setMigrating] = useState(false);
+  const legacy = useMemo(() => (cfg || skipLegacy ? null : loadLocalConfig()), [cfg, skipLegacy]);
 
   const toast = useCallback<Toast>((msg, kind = 'ok') => {
     const id = Date.now() + Math.random();
@@ -66,10 +68,18 @@ export function App() {
   }, []);
 
   // 예전 버전(학생 한 명)에서 쓰던 연결을 사람 목록으로 옮긴다. 학생 기기는 그대로 둬도 된다.
-  const runMigrate = useCallback(async () => {
+  const runMigrate = useCallback(async (signIn = false) => {
     if (!legacy) return;
-    setMigrateErr('');
+    setMigrating(true);
     try {
+      if (isService()) {
+        const a = await import('./auth');
+        const c = a.bakedFirebase()!;
+        const u = (await a.currentUser(c)) ?? (signIn ? await a.googleSignIn(c) : null);
+        if (!u) return setMigrateErr('이 기기에 예전 연결이 남아 있어요. 구글로 로그인하면 이어서 쓸 수 있어요.');
+        // 이미 만든 공간이 있으면 또 만들지 않고 고르게 한다. 예전 연결 정보는 지우지 않는다
+        if ((await a.readLinks(c, u.uid)).hubs.length) return setSkipLegacy(true);
+      }
       const h = await migrateLegacy(legacy);
       saveHubConfig(h);
       saveSelectedPerson(legacy.fid);
@@ -77,6 +87,8 @@ export function App() {
       setCfg(h);
     } catch (e) {
       setMigrateErr((e as Error).message || String(e));
+    } finally {
+      setMigrating(false);
     }
   }, [legacy]);
   useEffect(() => {
@@ -99,11 +111,16 @@ export function App() {
         <div class="card">
           {migrateErr ? (
             <>
-              <h2>새 버전으로 옮기지 못했어요</h2>
+              <h2>{isService() ? '구글로 로그인해 주세요' : '새 버전으로 옮기지 못했어요'}</h2>
               <p class="muted">{migrateErr}</p>
-              <button class="btn primary" onClick={runMigrate}>
-                다시 시도
-              </button>
+              <div class="row">
+                <button class="btn primary" disabled={migrating} onClick={() => runMigrate(true)}>
+                  {migrating ? '확인 중…' : isService() ? '구글로 로그인' : '다시 시도'}
+                </button>
+                <button class="btn ghost" disabled={migrating} onClick={() => setSkipLegacy(true)}>
+                  처음 화면으로
+                </button>
+              </div>
             </>
           ) : (
             <p class="muted">새 버전(사람 목록)으로 옮기는 중… 학생 기기는 다시 연결할 필요 없어요.</p>
