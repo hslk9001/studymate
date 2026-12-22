@@ -57,7 +57,7 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      const app = list.find((c) => !new URL(c.url).pathname.includes('/student/'));
+      const app = list.find((c) => !/\/(student|admin)\//.test(new URL(c.url).pathname));
       return app ? app.focus() : self.clients.openWindow('./');
     }),
   );

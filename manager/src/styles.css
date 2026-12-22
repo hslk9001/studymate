@@ -200,6 +200,16 @@ code {
 .danger-text {
   color: var(--bad) !important;
 }
+.ok-text {
+  color: var(--ok);
+}
+.pw-msg {
+  margin: 0;
+  min-height: 1.6em;
+}
+.account {
+  margin-top: 16px;
+}
 .bad-text {
   color: var(--bad);
 }

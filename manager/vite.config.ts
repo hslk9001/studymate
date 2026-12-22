@@ -23,7 +23,7 @@ export default defineConfig({
     target: 'safari15',
     outDir: 'dist',
     chunkSizeWarningLimit: 2000,
-    // 매니저(index.html)와 학생 웹앱(student/index.html, 아이폰·아이패드용)을 같이 만든다
-    rollupOptions: { input: { main: resolve(__dirname, 'index.html'), student: resolve(__dirname, 'student/index.html') } },
+    // 매니저(index.html)와 학생 웹앱(student/index.html, 아이폰·아이패드용), 총괄(admin/index.html, 운영자용)을 같이 만든다
+    rollupOptions: { input: { main: resolve(__dirname, 'index.html'), student: resolve(__dirname, 'student/index.html'), admin: resolve(__dirname, 'admin/index.html') } },
   },
 });

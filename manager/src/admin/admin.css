@@ -1,0 +1,160 @@
+/* 총괄 페이지: 매니저와 같은 디자인에 표·막대만 더한다 */
+.admin.shell {
+  padding-bottom: 40px;
+}
+.admin .acct {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.admin .acct span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-row {
+  padding: 0;
+  overflow: hidden;
+}
+.t-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.t-head > span {
+  min-width: 0;
+}
+.t-head .t-mail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-head .t-use {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.t-body {
+  padding: 4px 18px 18px;
+  border-top: 1px solid var(--line);
+}
+.t-tools {
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.t-tools form {
+  align-items: flex-end;
+}
+.t-tools label {
+  width: 160px;
+}
+.admin .subnav {
+  margin-bottom: 14px;
+}
+.s-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.s-list > li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.s-list > li:last-child {
+  border-bottom: 0;
+}
+.s-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.s-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 0;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+/* 날짜별 막대 */
+.days {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 130px;
+  margin-top: 34px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.day {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 4px 4px 0 0;
+}
+.day i {
+  display: block;
+  width: 100%;
+  max-width: 22px;
+  border-radius: 4px 4px 0 0;
+  background: var(--primary);
+}
+.day:hover,
+.day:focus-visible {
+  background: var(--surface-2);
+}
+.day::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 2;
+  display: none;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--notice);
+  color: var(--on-notice);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.day:nth-child(-n + 5)::after {
+  left: 0;
+}
+.day:nth-last-child(-n + 5)::after {
+  right: 0;
+}
+.day:hover::after,
+.day:focus-visible::after {
+  display: block;
+}
+.days-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+@media (max-width: 560px) {
+  .t-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .t-head .t-use {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: left;
+  }
+}

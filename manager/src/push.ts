@@ -79,4 +79,5 @@ export async function disablePush(hub: Hub, people: Person[]) {
   const id = await subId(sub.endpoint);
   await Promise.all(people.map((p) => hub.person(p.id).deletePushSub(id).catch(() => {})));
   await sub.unsubscribe();
+  indexedDB.deleteDatabase('studymate-push'); // 학생 공간의 키를 이 기기에 남기지 않는다
 }

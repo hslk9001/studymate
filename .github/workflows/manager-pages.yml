@@ -38,7 +38,6 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           # 서비스 모드 (README 「여러 선생님이 쓰는 서비스로 운영하기」). AI_BASE 가 비면 예전처럼 각자 키를 넣어요.
           VITE_AI_BASE: ${{ vars.AI_BASE }}
-          VITE_AI_PROVIDERS: ${{ vars.AI_PROVIDERS }}
           VITE_AI_CAP_USD: ${{ vars.AI_CAP_USD }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

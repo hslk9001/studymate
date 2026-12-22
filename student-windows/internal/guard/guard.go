@@ -343,6 +343,13 @@ func (g *Guard) fetch(ctx context.Context) {
 	g.mu.Unlock()
 
 	if full {
+		// 운영자가 막은 공간이면(서비스 모드) 연결이 끊긴 것과 똑같이 멈춘다
+		if m, err := fs.Get(ctx, "config/meta"); err == nil && m != nil && m.Strings["blocked"] != "" {
+			g.mu.Lock()
+			g.st.Command.Revoked = append(g.st.Command.Revoked, myID)
+			g.mu.Unlock()
+			return
+		}
 		d, err := fs.Get(ctx, "config/settings")
 		if err == nil && d != nil {
 			if s, err := model.ParseSettings(d.Data()); err == nil {

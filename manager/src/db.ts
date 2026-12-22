@@ -27,6 +27,8 @@ import {
   type Person,
   type Question,
   type QnaAnswer,
+  type ServiceAi,
+  AI_FEATURES,
   GLOBAL_KEYS,
   defaultGlobal,
   type DeviceStatus,
@@ -158,11 +160,18 @@ function serviceGlobal<T extends { aiBase?: string }>(g: T): T {
   return isService() ? { ...g, aiBase: AI_BASE } : g;
 }
 
+interface PeopleDoc {
+  people: Person[];
+  parked?: Person[];
+}
+
 export class Hub {
   readonly db: Db;
   private dbs = new Map<string, Db>();
 
   private keys = new Map<string, string>();
+  /** 운영자가 내보낸 학생. 공간이 막혀 있어서 사람 목록에서 빼 두고, 되돌리면 다시 넣는다 (키를 잃지 않게 따로 보관) */
+  parked: Person[] = [];
 
   constructor(readonly cfg: HubConfig) {
     this.db = new Db({ projectId: cfg.projectId, apiKey: cfg.apiKey, fid: cfg.hubId, key: cfg.key });
@@ -195,13 +204,72 @@ export class Hub {
   }
 
   watchPeople(cb: (list: Person[], exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
-    return this.db.watchJson<{ people: Person[] }>('config/people', { people: [] }, (v, ex) => cb(this.learnKeys(v.people ?? []), ex), onErr);
+    return this.db.watchJson<PeopleDoc>('config/people', { people: [] }, (v, ex) => cb(this.learn(v), ex), onErr);
   }
   async readPeople(): Promise<Person[]> {
-    return this.learnKeys((await this.db.readJson<{ people: Person[] }>('config/people', { people: [] })).people ?? []);
+    return this.learn(await this.db.readJson<PeopleDoc>('config/people', { people: [] }));
+  }
+  private learn(v: PeopleDoc): Person[] {
+    this.parked = v.parked ?? [];
+    this.learnKeys(this.parked);
+    return this.learnKeys(v.people ?? []);
   }
   async savePeople(people: Person[]) {
-    await this.db.writeJson('config/people', { people });
+    await this.db.writeJson('config/people', { people, ...(this.parked.length ? { parked: this.parked } : {}) });
+  }
+
+  /** 서비스 모드: 운영자가 내보내거나 되돌린 학생을 사람 목록에 맞춘다 */
+  async syncBlocked() {
+    const people = await this.readPeople();
+    const all = [...people, ...this.parked];
+    const blocked = new Set<string>();
+    await Promise.all(all.map(async (p) => (await getDoc(this.person(p.id).ref('config/meta'))).get('blocked') && blocked.add(p.id)));
+    if (!people.some((p) => blocked.has(p.id)) && this.parked.every((p) => blocked.has(p.id))) return;
+    this.parked = all.filter((p) => blocked.has(p.id));
+    await this.savePeople(all.filter((p) => !blocked.has(p.id)));
+  }
+  /** 학생들의 막힘 표시가 바뀔 때마다 부른다 */
+  watchBlocked(people: Person[], cb: () => void): Unsub {
+    const offs = [...people, ...this.parked].map((p) => {
+      let was: boolean | null = null;
+      return this.person(p.id).watchBlocked((now) => {
+        if (was !== null && was !== now) cb();
+        was = now;
+      });
+    });
+    return () => offs.forEach((f) => f());
+  }
+
+  /** 총괄 페이지에 보일 이름표: 호칭과 학생 이름·종류만. 잠그지 않는다 (대화·사진·일과표는 넣지 않는다) */
+  async saveRoster() {
+    const [people, g] = [await this.readPeople(), await this.readGlobal()];
+    await setDoc(this.db.ref('config/roster'), {
+      title: g.managerName,
+      people: [...people, ...this.parked].map((p) => ({ id: p.id, name: p.name, kind: p.kind, mode: p.defaultMode })),
+      at: Date.now(),
+    });
+  }
+
+  /** 운영자가 고른 AI. 아직 안 골랐으면 null */
+  watchServiceAi(cb: (ai: ServiceAi | null) => void): Unsub {
+    return onSnapshot(
+      doc(this.db.fs, 'service/ai'),
+      (s) => cb((s.data() as ServiceAi | undefined) ?? null),
+      () => cb(null),
+    );
+  }
+  /** 운영자가 고른 AI 를 모든 학생 공간에 맞춘다 (기기는 자기 공간의 설정만 읽는다) */
+  async applyServiceAi(ai: ServiceAi | null) {
+    if (!ai) return this.refreshModels();
+    const pick = (x: ServiceAi) => ({
+      provider: x.provider,
+      model: x.model,
+      geminiModel: x.geminiModel,
+      openaiModel: x.openaiModel,
+      aiRoutes: Object.fromEntries(AI_FEATURES.flatMap(({ id }) => (x.aiRoutes?.[id] ? [[id, { provider: x.aiRoutes[id].provider, model: x.aiRoutes[id].model }]] : []))),
+    });
+    const g = await this.readGlobal();
+    if (JSON.stringify(pick(g)) !== JSON.stringify(pick(ai))) await this.saveGlobal({ ...g, ...pick(ai) });
   }
 
   watchGlobal(cb: (g: GlobalSettings) => void): Unsub {
@@ -228,7 +296,7 @@ export class Hub {
     await Promise.all(people.map((p) => this.pushGlobal(p.id, g, sec)));
   }
 
-  /** 서비스 모드에는 기본 모델을 고르는 칸이 없어서, 저장된 예전 모델을 현행으로 올려 준다 */
+  /** 운영자가 아직 AI 를 고르지 않았을 때: 저장된 예전 모델을 현행으로 올려 준다 */
   async refreshModels() {
     if (!isService()) return;
     const g = upgradeModels(await this.readGlobal());
@@ -446,6 +514,11 @@ export class Db {
       },
       (e) => onErr?.(e),
     );
+  }
+
+  /** 운영자가 이 공간을 막았는지 (서비스 모드) */
+  watchBlocked(cb: (blocked: boolean) => void): Unsub {
+    return onSnapshot(this.ref('config/meta'), (s) => cb(!!s.get('blocked')), () => {});
   }
 
   // ---- AI 사용량 ----

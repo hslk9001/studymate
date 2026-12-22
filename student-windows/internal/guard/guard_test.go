@@ -461,6 +461,17 @@ func TestWithFirestoreEmulator(t *testing.T) {
 	if _, err := os.Stat(dir + "/config.json"); !os.IsNotExist(err) {
 		t.Fatal("연결 정보 지움")
 	}
+	// 운영자가 막은 공간: 명령에 내 id 가 없어도 멈춘다
+	must(t, fs.SetJSON(ctx, "config/command", model.Command{Rev: 4}, 4))
+	must(t, fs.Set(ctx, "config/meta", map[string]string{"owner": "t", "blocked": "student"}, nil))
+	dir2 := t.TempDir()
+	must(t, SaveConfig(dir2, Config{Pairing: pair, DeviceID: "pc2", DeviceName: "새 PC"}))
+	g2 := New(dir2, p)
+	g2.BaseURL = base
+	g2.Sync(ctx)
+	if g2.Config().Paired() {
+		t.Fatal("운영자가 막은 공간에서는 멈춘다")
+	}
 	b, _ := json.Marshal(got)
 	t.Logf("PC 상태 문서 %d바이트", len(b))
 }

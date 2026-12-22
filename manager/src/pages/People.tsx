@@ -5,7 +5,8 @@ import { hubCode, saveHubConfig } from '../db';
 import { wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
-import { PersonForm } from './Setup';
+import { isService, OPERATOR_SEES } from '../service';
+import { NewPassword, PersonForm, PW_ERROR } from './Setup';
 
 const loadAuth = () => import('../auth');
 
@@ -16,6 +17,7 @@ export function People() {
   const [showHub, setShowHub] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState('');
+  const [pwKey, setPwKey] = useState(0); // 저장한 뒤 비밀번호 칸을 비운다
   const [progress, setProgress] = useState('');
   const fb = { projectId: hub.cfg.projectId, apiKey: hub.cfg.apiKey };
   const code = hubCode(hub.cfg);
@@ -92,6 +94,11 @@ export function People() {
             />
           ))}
         </ul>
+        {hub.parked.length > 0 && (
+          <div class="alert warn small">
+            운영자가 이용을 중지한 학생: {hub.parked.map((p) => p.name).join(', ')}. 그 학생의 기기는 연결이 끊겼고 기록도 열 수 없어요. 자세한 것은 운영자에게 물어봐 주세요.
+          </div>
+        )}
         <p class="muted small">
           사람마다 일과표·제출물·질문·기기가 따로 있고, 학생 기기는 자기 공간만 볼 수 있어서 다른 학생의 기록은 못 봐요. AI·알림 설정은 모든 사람이 같이 써요.
         </p>
@@ -102,6 +109,7 @@ export function People() {
         {locked ? (
           <p class="muted small">
             일과표·사진·질문·설정은 이 기기와 학생 기기에서 잠근 다음 저장돼요. 키는 연결 코드에만 들어 있어서 Firebase 주인도 내용을 볼 수 없어요. 날짜와 시각만 잠기지 않아요. AI 기능을 쓸 때는 사진·글이 AI 회사로 가고, 알림도 잠긴 채로 가서 선생님 기기에서만 풀려요.
+            {isService() && ` ${OPERATOR_SEES}`}
           </p>
         ) : (
           <>
@@ -139,10 +147,10 @@ export function People() {
               로그인: <b>{user.email}</b>
             </p>
             {locked && (
-              <label>
-                복구 비밀번호 <span class="muted small">(10자 이상 · 새 기기에서 되찾을 때 필요해요. 잊으면 아무도 못 풀어요)</span>
-                <input type="password" autocomplete="new-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
-              </label>
+              <>
+                <p class="muted small">복구 비밀번호는 새 기기에서 되찾을 때 필요해요. 잊으면 아무도 못 풀어요. 여기서 새로 저장하면 예전 비밀번호는 못 써요.</p>
+                <NewPassword key={pwKey} onChange={setPw} />
+              </>
             )}
             <div class="row wrap">
               <button
@@ -150,29 +158,36 @@ export function People() {
                 disabled={busy}
                 onClick={() =>
                   act(async () => {
-                    if (locked && pw.length < 10) throw new Error('복구 비밀번호를 10자 이상 넣어 주세요.');
+                    if (locked && !pw) throw new Error(PW_ERROR);
                     const a = await loadAuth();
                     const wk = locked ? await wrapKey(hub.cfg.key!, pw) : undefined;
                     await a.linkHub(fb, user.uid, hub.cfg.hubId, `${global.managerName}의 사람 목록 (${people.length}명)`, wk);
                     setPw('');
+                    setPwKey((k) => k + 1);
                     toast('구글 계정에 저장했어요. 새 기기에서 「구글 계정으로 되찾기」로 불러올 수 있어요.');
                   })
                 }
               >
                 이 사람 목록을 구글 계정에 저장
               </button>
-              <button
-                class="btn ghost"
-                disabled={busy}
-                onClick={() =>
-                  act(async () => {
-                    await (await loadAuth()).googleSignOut(fb);
-                    setUser(null);
-                  })
-                }
-              >
-                로그아웃
-              </button>
+              {isService() ? (
+                <button class="btn ghost" disabled={busy} onClick={disconnect}>
+                  로그아웃
+                </button>
+              ) : (
+                <button
+                  class="btn ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      await (await loadAuth()).googleSignOut(fb);
+                      setUser(null);
+                    })
+                  }
+                >
+                  로그아웃
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -211,12 +226,8 @@ export function People() {
 
       <section class="card">
         <h3>이 기기</h3>
-        <button
-          class="btn ghost danger-text"
-          onClick={() => {
-            if (confirm('이 기기에서 매니저 연결을 끊을까요? 데이터는 지워지지 않아요. 매니저 코드나 구글 계정으로 다시 들어올 수 있어요.')) disconnect();
-          }}
-        >
+        {isService() && <p class="muted small">로그아웃하면 다른 구글 계정으로 들어올 수 있어요. 학생 기록은 지워지지 않아요.</p>}
+        <button class="btn ghost danger-text" onClick={disconnect}>
           이 기기에서 로그아웃
         </button>
       </section>

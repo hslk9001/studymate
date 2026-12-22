@@ -6,7 +6,7 @@
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
 import { randomId, safeJson } from './util';
@@ -108,7 +108,7 @@ export async function googleSignIn(c: FbConfig): Promise<User> {
     if (usesRedirect()) {
       const state = randomId(32);
       localStorage.setItem(STATE_KEY, state);
-      const to = location.pathname.includes('/student/') ? 'student' : '';
+      const to = /\/(student|admin)\//.exec(location.pathname)?.[1] ?? '';
       location.assign(`https://${c.projectId}.firebaseapp.com/login.html?${new URLSearchParams({ to, state })}`);
       return await new Promise<never>((_, rej) => setTimeout(() => rej(new Error('로그인 페이지로 가지 못했어요. 다시 눌러 주세요.')), 15000));
     }
@@ -251,6 +251,23 @@ export async function claimSpaces(c: FbConfig, fids: string[]): Promise<string[]
     explain(e);
   }
   return foreign;
+}
+
+const blockPaths = (uid: string, hubId: string | null) => [`owners/${uid}`, ...(hubId ? [`families/${hubId}/config/meta`] : [])];
+
+/** 운영자가 이 선생님(또는 이 공간)을 내보냈으면 cb. 기기에 남은 예전 값은 믿지 않는다 (되돌린 뒤에도 막힌 것으로 보인다) */
+export function watchBlocked(c: FbConfig, uid: string, hubId: string, cb: () => void): () => void {
+  const { fs } = handle(c);
+  const offs = blockPaths(uid, hubId).map((p) =>
+    onSnapshot(doc(fs, p), { includeMetadataChanges: true }, (s) => !s.metadata.fromCache && s.get('blocked') && cb(), () => {}),
+  );
+  return () => offs.forEach((f) => f());
+}
+/** 지금 막혀 있는지. 못 읽으면(인터넷 없음, 예전 규칙) 아니라고 본다. 진짜로 막는 것은 서버 규칙이다 */
+export async function isBlocked(c: FbConfig, uid: string, hubId: string | null): Promise<boolean> {
+  const { fs } = handle(c);
+  const r = await Promise.all(blockPaths(uid, hubId).map((p) => getDoc(doc(fs, p)).then((s) => !!s.get('blocked'), () => false)));
+  return r.some(Boolean);
 }
 
 /** 이번 달 서비스 AI 사용액과 한도 (서버가 적는다). 없으면 null */

@@ -9,7 +9,7 @@ import { Icon } from '../icons';
 
 const FEATURE_LABEL: Record<string, string> = Object.fromEntries(AI_FEATURES.map((f) => [f.id, f.label]));
 
-function shiftMonth(m: string, d: number): string {
+export function shiftMonth(m: string, d: number): string {
   const [y, mo] = m.split('-').map(Number);
   const t = new Date(y, mo - 1 + d, 1);
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
@@ -32,7 +32,7 @@ function add(a: Agg, u: UsageDoc) {
   else a.usd += d;
 }
 
-const tok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+export const tok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 
 /** 이번 달 AI 사용량·비용 어림 (모든 사람 합계) */
 export function AiUsageCard() {

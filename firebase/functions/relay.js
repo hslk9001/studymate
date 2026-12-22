@@ -59,6 +59,9 @@ export function monthKey(now = Date.now()) {
   return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** 오늘 날짜의 일 (한국 시간 기준) 예: 05 */
+export const dayKey = (now = Date.now()) => new Date(now + 9 * 3600 * 1000).toISOString().slice(8, 10);
+
 const PASS = /^smp\.([A-Za-z0-9]{24,64})$/;
 
 /** 요청에서 통행 키를 꺼내 공간 id 를 돌려준다. 없거나 모양이 틀리면 null */

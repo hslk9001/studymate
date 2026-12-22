@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { User } from 'firebase/auth';
 import { claimSpaces, Db, Hub, migrateLegacy, parseFirebaseSnippet, parseHubCode, parsePairingCode, type HubConfig } from '../db';
 import {
@@ -19,7 +19,7 @@ import type { FbConfig, HubLink } from '../auth';
 import { newKey, unwrapKey, wrapKey } from '../e2ee';
 import { Icon } from '../icons';
 import { isLoginReturn } from '../loginReturn';
-import { isService } from '../service';
+import { isService, OPERATOR_SEES } from '../service';
 
 type Toast = (m: string, k?: 'ok' | 'err') => void;
 type Step = 'start' | 'firebase' | 'global' | 'code' | 'google';
@@ -70,23 +70,44 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
     }
   }
 
-  async function googleFlow(c: FbConfig) {
+  /** other: 지금 로그인된 계정 말고 다른 구글 계정을 고른다 */
+  async function googleFlow(c: FbConfig, other = false) {
     const auth = await loadAuth();
-    const u = (await auth.currentUser(c)) ?? (await auth.googleSignIn(c));
+    const u = (!other && (await auth.currentUser(c))) || (await auth.googleSignIn(c));
     setUser(u);
+    setHubs(null);
+    setPw('');
+    if (isService() && (await auth.isBlocked(c, u.uid, null))) {
+      setStep('start');
+      throw new Error('운영자가 이 계정의 이용을 중지했어요. 다른 계정으로 로그인하거나 운영자에게 물어봐 주세요.');
+    }
     setHubs((await auth.readLinks(c, u.uid)).hubs);
   }
 
-  const startService = () =>
+  const startService = (other = false) =>
     run(async () => {
       const c = (await loadAuth()).bakedFirebase()!;
       setFb(c);
-      await googleFlow(c);
+      await googleFlow(c, other);
       setStep('google');
+    });
+  const logout = () =>
+    run(async () => {
+      const auth = await loadAuth();
+      await auth.googleSignOut(fb ?? auth.bakedFirebase()!);
+      setUser(null);
+      setHubs(null);
+      setStep('start');
     });
   // 로그인 페이지에서 돌아왔으면 버튼을 또 누르지 않아도 이어 간다
   useEffect(() => {
-    if (isService() && isLoginReturn(location.hash)) void startService();
+    if (!isService()) return;
+    if (isLoginReturn(location.hash)) return void startService();
+    // 이 브라우저에 이미 로그인된 계정이 있으면 보여 준다 (다른 계정으로 바꿀 수 있게)
+    void loadAuth()
+      .then((a) => a.currentUser(a.bakedFirebase()!))
+      .then((u) => u && setUser(u))
+      .catch(() => {});
   }, []);
 
   /** Firebase 설정이 필요한 단계로 간다. 빌드에 들어 있으면 붙여넣기를 건너뛴다 */
@@ -112,7 +133,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
             <button
               class="choice big"
               disabled={busy}
-              onClick={startService}
+              onClick={() => startService()}
             >
               <b>{busy ? '로그인하는 중…' : '구글로 시작하기'}</b>
               <span class="muted small">처음이면 내 공간을 새로 만들고, 쓰던 계정이면 그대로 불러와요. AI 키는 필요 없어요.</span>
@@ -122,6 +143,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
               <span class="muted small">다른 매니저 기기의 「사람 관리 → 다른 매니저 기기 연결」 코드 (SMH1.…)</span>
             </button>
           </div>
+          {user && <Account user={user} busy={busy} onSwitch={() => startService(true)} onLogout={logout} />}
         </>
       )}
       {step === 'start' && !isService() && (
@@ -185,7 +207,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
       {step === 'google' && fb && (
         <div class="card">
           <h3>구글 계정의 사람 목록</h3>
-          {user && <p class="muted small">로그인: {user.email}</p>}
+          {user && <Account user={user} busy={busy} onSwitch={() => run(() => googleFlow(fb, true))} onLogout={logout} />}
           {busy && <p class="muted">불러오는 중…</p>}
           {hubs && hubs.length === 0 && isService() && <p>아직 만든 공간이 없어요. 아래 「새로 만들기」로 시작하세요.</p>}
           {hubs && hubs.length === 0 && !isService() && (
@@ -288,6 +310,70 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
   );
 }
 
+/** 지금 로그인된 구글 계정 + 계정 바꾸기 */
+function Account({ user, busy, onSwitch, onLogout }: { user: User; busy: boolean; onSwitch: () => void; onLogout: () => void }) {
+  return (
+    <div class="account">
+      <p class="small">
+        로그인: <b>{user.email}</b>
+      </p>
+      <div class="row wrap">
+        <button class="btn small" disabled={busy} onClick={onSwitch}>
+          다른 구글 계정으로
+        </button>
+        <button class="btn ghost small" disabled={busy} onClick={onLogout}>
+          로그아웃
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export const PW_ERROR = '복구 비밀번호를 두 칸에 똑같이, 10자 이상 넣어 주세요.';
+
+/** 새 복구 비밀번호: 두 번 넣어서 똑같을 때만 onChange 로 넘긴다 (아니면 '') */
+export function NewPassword({ onChange }: { onChange: (pw: string) => void }) {
+  const [a, setA] = useState('');
+  const [b, setB] = useState('');
+  const again = useRef<HTMLInputElement>(null);
+  const set = (x: string, y: string) => {
+    setA(x);
+    setB(y);
+    onChange(x.length >= 10 && x === y ? x : '');
+  };
+  // 아직 치는 중일 수 있으니, 앞부분이 맞는 동안에는 틀렸다고 하지 않는다
+  const [cls, msg] = !a
+    ? ['', '']
+    : a.length < 10
+      ? ['muted', `${10 - a.length}자 더 넣어 주세요.`]
+      : a === b
+        ? ['ok-text', '비밀번호가 똑같아요.']
+        : a.startsWith(b)
+          ? ['muted', '아래 칸에 한 번 더 넣어 주세요.']
+          : ['danger-text', '두 비밀번호가 달라요.'];
+  return (
+    <>
+      <label>
+        복구 비밀번호 <span class="muted small">(10자 이상)</span>
+        <input
+          type="password"
+          autocomplete="new-password"
+          value={a}
+          onInput={(e) => set((e.target as HTMLInputElement).value, b)}
+          onKeyDown={(e) => e.key === 'Enter' && again.current?.focus()}
+        />
+      </label>
+      <label>
+        복구 비밀번호 한 번 더
+        <input ref={again} type="password" autocomplete="new-password" value={b} onInput={(e) => set(a, (e.target as HTMLInputElement).value)} />
+      </label>
+      <p class={`small pw-msg ${cls}`} role="status">
+        {msg}
+      </p>
+    </>
+  );
+}
+
 export function RulesHelp() {
   return (
     <div class="card">
@@ -301,7 +387,7 @@ export function RulesHelp() {
   );
 }
 
-/** 처음 시작: 선생님 이름, AI 고르기 → 선생님 공간 만들기 */
+/** 처음 시작: 선생님 이름, 복구 비밀번호 (혼자 쓰는 방법이면 AI 도) → 선생님 공간 만들기 */
 function GlobalSetup({
   fb,
   user,
@@ -330,7 +416,7 @@ function GlobalSetup({
     setBusy(true);
     setMsg('');
     try {
-      if (isService() && user && pw.length < 10) throw new Error('복구 비밀번호를 10자 이상 넣어 주세요.');
+      if (isService() && user && !pw) throw new Error(PW_ERROR);
       // 새 목록은 처음부터 종단간 암호화로 잠근다
       const h: HubConfig = { projectId: fb.projectId, apiKey: fb.apiKey, hubId: randomId(28), key: newKey() };
       const hub = new Hub(h);
@@ -367,14 +453,19 @@ function GlobalSetup({
         <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
       {isService() && user && (
-        <label>
-          복구 비밀번호 <span class="muted small">(10자 이상)</span>
-          <input type="password" autocomplete="new-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
-          <span class="muted small">학생 기록은 이 기기에서 잠가서 저장돼요. 새 기기에서 구글로 되찾을 때 이 비밀번호가 필요하고, 잊으면 운영자도 풀 수 없어요.</span>
-        </label>
+        <>
+          <NewPassword onChange={setPw} />
+          <p class="muted small">학생 기록은 이 기기에서 잠가서 저장돼요. 새 기기에서 구글로 되찾을 때 이 비밀번호가 필요하고, 잊으면 운영자도 풀 수 없어요.</p>
+        </>
       )}
-      <h4>AI</h4>
-      <AiFields compact g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
+      {isService() ? (
+        <p class="muted small">{OPERATOR_SEES}</p>
+      ) : (
+        <>
+          <h4>AI</h4>
+          <AiFields compact g={g} set={(p) => setG({ ...g, ...p })} sec={sec} setSec={(p) => setSec({ ...sec, ...p })} toast={toast} />
+        </>
+      )}
       {msg && <div class="alert err">{msg}</div>}
       <div class="row">
         <button class="btn primary" disabled={busy} onClick={create}>
@@ -506,7 +597,7 @@ export function FirstPerson({
         <PersonForm hub={hub} toast={toast} onAdded={onAdded} submitLabel="추가하고 시작" />
       </div>
       <button class="btn ghost" onClick={onCancel}>
-        처음으로
+        {isService() ? '로그아웃' : '처음으로'}
       </button>
     </div>
   );

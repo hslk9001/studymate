@@ -211,6 +211,11 @@ object Sync {
                 Store.update { it.copy(command = cmd, lastSyncOk = now, lastError = "") }
                 return
             }
+            // 운영자가 막은 공간이면(서비스 모드) 연결이 끊긴 것과 똑같이 멈춘다
+            if (fs.get("config/meta")?.strings?.containsKey("blocked") == true) {
+                Store.update { it.copy(command = cmd.copy(revoked = cmd.revoked + st.deviceId)) }
+                return
+            }
             val settings = fs.getJson<Settings>("config/settings")
             val secrets = fs.getJson<Secrets>("config/secrets")
             val todaySch = fs.getJson<Schedule>("schedules/$dk")

@@ -23,7 +23,7 @@ import { QrImage } from '../components';
 import { AiFields } from './AiFields';
 import { AiUsageCard } from './AiUsage';
 import { cleanSecrets } from '../ai';
-import { isService } from '../service';
+import { isService, serviceCapUsd } from '../service';
 import { ModeSelect, modeOf } from './Devices';
 
 /** GitHub Pages 주소(owner.github.io/repo/)에서 최신 릴리스 파일 주소를 만든다. */
@@ -637,6 +637,11 @@ function AiSection() {
 
   return (
     <div class="form">
+      {isService() ? (
+        <p class="muted small">
+          AI는 서비스가 제공해요. 키를 넣거나 모델을 고를 필요가 없어요{serviceCapUsd() ? ` (선생님 한 분당 한 달 $${serviceCapUsd()}까지)` : ''}.
+        </p>
+      ) : (
       <section class="card">
         <h3>AI 회사 · 모델 · 키</h3>
         <AiFields g={d.g} set={d.setG} sec={d.sec} setSec={d.setSec} toast={toast} />
@@ -644,6 +649,7 @@ function AiSection() {
           키는 선생님 공간과 각 학생 공간에 저장돼서 학생 기기도 같은 키로 사진을 판정해요. 키가 새어 나가도 피해가 크지 않게 각 회사 사이트에서 월 사용 한도를 걸어 두세요.
         </p>
       </section>
+      )}
       <AiUsageCard />
       <section class="card">
         <h3>이름</h3>

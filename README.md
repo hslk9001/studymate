@@ -295,7 +295,7 @@ PC가 있으면 같이 깔아 두세요. 태블릿만 막으면 PC로 넘어가�
 - **종단간 암호화**: 새로 만든 목록은 처음부터 켜져 있고, 예전 목록은 「사람 관리 → 종단간 암호화 켜기」로 켜요. 일과표·사진·질문·설정을 기기에서 AES-256-GCM 으로 잠근 다음 Firebase 에 올려서 Firebase 주인(서비스 운영자 포함)도 내용을 못 봐요. 키는 연결 코드(QR)에만 들어 있어요.
   - 켠 뒤에는 학생 기기·다른 매니저 기기를 **새 연결 코드로 다시 연결**해야 해요. 예전 코드에는 키가 없어요. 구글 메일 초대는 키를 못 실어서 암호화한 사람에게는 쓸 수 없어요.
   - 새 기기에서 「구글 계정으로 되찾기」를 하려면 **복구 비밀번호**가 필요해요. 잊으면 아무도 못 풀어요.
-  - 잠기지 않는 것: 날짜·시각·숫자(언제 무엇을 했는지 정도), AI 기능을 쓸 때 AI 회사로 가는 사진·글.
+  - 잠기지 않는 것: 날짜·시각·숫자(언제 무엇을 했는지 정도), AI 기능을 쓸 때 AI 회사로 가는 사진·글. 서비스 모드에서는 운영자의 총괄 페이지에 보이는 호칭과 학생 이름도 잠그지 않아요.
 
 ---
 
@@ -307,6 +307,7 @@ PC가 있으면 같이 깔아 두세요. 태블릿만 막으면 PC로 넘어가�
 
 - 선생님마다 자기 공간이 생기고, 공간의 주인(구글 계정)이 기록돼요. 주인이 없는 공간에는 아무도 쓸 수 없어요.
 - AI는 운영자의 키로 서버(Cloud Functions)가 대신 불러요. 기기와 웹에는 진짜 키가 없고, 공간마다 다른 「통행 키」(`smp.…`)만 있어요.
+- 어떤 AI를 쓸지는 **운영자만** 골라요. 선생님 화면에는 AI 고르기와 키 넣기가 없어요.
 - 선생님 한 명당 **한 달 AI 사용액 한도**(기본 $3)가 있어요. 넘으면 다음 달 1일까지 AI 기능만 멈춰요(일정·잠금·사진 제출은 계속 돼요).
 
 ### 준비물
@@ -332,6 +333,7 @@ firebase functions:secrets:set GEMINI_API_KEY
 firebase deploy --only functions
 ```
 
+- 배포하기 전에 `firebase/functions/.env` 파일을 만들고(이미 있으면 줄만 더하고) 총괄 페이지에 들어갈 **내 구글 메일**을 적어요: `OPERATOR_EMAIL=내메일@gmail.com`. 이 파일은 저장소에 올라가지 않아요. 비워 두면 총괄 페이지에는 아무도 못 들어가요.
 - 배포할 때 `MONTHLY_CAP_USD`(선생님 한 명의 월 한도, 달러)를 물어보면 `3`처럼 넣어요. `UPSTREAM_BASE`는 **비워 두세요**(시험용이에요).
 - 끝나면 `Function URL (ai(asia-northeast3)): https://…` 주소가 나와요. 이게 **AI 서버 주소**예요.
 
@@ -342,7 +344,6 @@ GitHub 저장소 → Settings → Secrets and variables → Actions → **Variab
 | 이름 | 값 |
 |---|---|
 | `AI_BASE` | 1번에서 나온 AI 서버 주소 (끝에 `/` 없이) |
-| `AI_PROVIDERS` | 제공하는 회사, 쉼표로 (예: `claude,openai`). 비우면 세 회사 모두 |
 | `AI_CAP_USD` | 화면에 보여 줄 월 한도 (1번의 `MONTHLY_CAP_USD`와 같게) |
 
 그다음 Actions → 「매니저 웹앱 배포」 → Run workflow 로 다시 올려요.
@@ -364,12 +365,32 @@ firebase deploy --only hosting             # 아이패드·홈 화면 앱용 로
 ### 4. 친구 선생님에게 알려 줄 것
 
 - 매니저 주소(예: `https://내아이디.github.io/studymate/`)를 열고 「구글로 시작하기」 → 호칭 넣기 → 학생 추가. 학생 기기 연결은 위의 5번과 같아요.
-- 학생 개인정보(이름, 일과표, 공부 사진)가 운영자의 Firebase에 저장된다는 걸 미리 말해 주세요. 미성년자라면 보호자 동의도 받아 두는 게 좋아요.
+- 학생 개인정보(이름, 일과표, 공부 사진)가 운영자의 Firebase에 저장되고, 운영자는 총괄 페이지에서 호칭·학생 이름·사용량을 볼 수 있다는 걸 미리 말해 주세요(가입 화면에도 나와요). 미성년자라면 보호자 동의도 받아 두는 게 좋아요.
+
+### 총괄 페이지 (운영자 전용)
+
+주소는 매니저 주소 뒤에 `admin/`이에요(예: `https://내아이디.github.io/studymate/admin/`). `OPERATOR_EMAIL`에 적은 구글 계정만 들어갈 수 있고, 확인은 서버가 해요.
+
+| 볼 수 있는 것 | 볼 수 없는 것 |
+|---|---|
+| 선생님의 구글 메일·호칭·가입일·접속 시각, 학생 이름·종류·수, 기기 수, 인증·질문·일과표 **개수**, AI 사용량(날짜·선생님·모델·학생별) | 질문 대화, 사진, 일과표 내용 |
+
+- **AI 고르기**: 기본 회사, 회사별 모델, 기능별 AI를 고르면 모든 선생님에게 적용돼요. 1분 안에 서버가 고른 모델만 쓰게 해요. 학생 기기의 기능별 선택은 그 선생님이 앱을 열 때 맞춰져요.
+- **한 달 AI 한도**: 「선생님·학생」에서 선생님을 눌러 바꿔요.
+- **강제 퇴장**: 선생님을 내보내면 그 선생님의 앱이 바로 닫히고 학생 기기도 모두 연결이 끊겨요(잠금도 풀려요). 학생 한 명만 내보낼 수도 있어요. 기록은 지우지 않아서 되돌릴 수 있지만, 되돌린 뒤 **학생 기기는 QR 코드로 다시 연결**해야 해요.
+- 선생님 호칭과 학생 이름은 그 선생님이 새 버전의 매니저를 한 번 열어야 보여요.
+
+예전 서비스에서 이 버전으로 올릴 때는 `OPERATOR_EMAIL`을 적은 다음 `cd firebase`에서 순서대로:
+
+```bash
+(cd functions && npm ci)
+firebase deploy --only functions
+firebase deploy --only firestore:rules
+firebase deploy --only hosting
+```
 
 ### 운영하면서
 
-- **한도 바꾸기**: Firestore 콘솔에서 `owners/{선생님 uid}` 문서를 만들고 숫자 필드 `capUsd`(예: `10`)를 넣으면 그 선생님만 한도가 바뀌어요. uid는 그 선생님 공간의 `families/{id}/config/meta`의 `owner`예요.
-- **사용액 보기**: Firestore 콘솔의 `usage` 모음에 `{uid}_{년월}` 문서로 선생님별 이번 달 사용액(`usd`)과 횟수(`calls`)가 쌓여요.
 - **키 바꾸기**: `firebase functions:secrets:set ANTHROPIC_API_KEY` 다음 `firebase deploy --only functions`.
 - 익명 로그인은 켜지 마세요. 구글 로그인만 쓰면 돼요.
 - 시험해 보기(개발자용): `cd firebase/functions && npm test`
@@ -381,6 +402,7 @@ firebase deploy --only hosting             # 아이패드·홈 화면 앱용 로
 ```
 manager/          아이패드 웹앱 (Preact + Vite + TypeScript, PWA)
   student/        학생 웹앱 입구 (아이폰·아이패드, src/student/). 같은 빌드로 /student/ 에 올라가요
+  admin/          총괄 페이지 입구 (운영자 전용, src/admin/). /admin/ 에 올라가요
 student-android/  학생 태블릿 앱 (Kotlin, Jetpack Compose)
   core/           안드로이드와 상관없는 로직: 일정 엔진, Firestore REST, AI(Claude·제미나이·OpenAI), 구글 로그인
   app/            서비스·접근성·기기 관리자·화면
@@ -388,7 +410,7 @@ student-windows/  학생 PC 지킴이 (Go, 윈도우 서비스 + 화면 쪽 프�
   internal/       윈도우와 상관없는 로직: 판단(policy), 동기화·잠금·경고 단계·관리 강도·AI 판단 캐시(guard), Claude·제미나이·OpenAI(ai), Firestore REST
   ui/ui.html      잠금 화면·안내·설치 화면
 firebase/         Firestore 보안 규칙 (혼자 쓰기: firestore.rules, 서비스 모드: firestore.service.rules)
-  functions/      서비스 모드의 AI 중계 서버 (선생님별 월 한도, npm test)
+  functions/      서비스 모드의 AI 중계 서버 (선생님별 월 한도)와 총괄 페이지 서버 (admin.js). npm test
 .github/workflows 매니저 → GitHub Pages, 학생 앱·PC 지킴이 → Releases (student-app, pc-app)
 ```
 

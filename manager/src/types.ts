@@ -525,6 +525,9 @@ export interface GlobalSettings {
 }
 export const GLOBAL_KEYS: (keyof GlobalSettings)[] = ['managerName', 'provider', 'model', 'geminiModel', 'openaiModel', 'aiRoutes', 'pushOn', 'dailyDigest', 'aiBase'];
 
+/** 서비스 모드에서 운영자가 고른 AI (Firestore service/ai). 선생님은 못 바꾼다 */
+export type ServiceAi = Pick<GlobalSettings, 'provider' | 'model' | 'geminiModel' | 'openaiModel' | 'aiRoutes'>;
+
 export function pickGlobal(s: Settings): GlobalSettings {
   const out = {} as Record<string, unknown>;
   for (const k of GLOBAL_KEYS) out[k] = s[k];

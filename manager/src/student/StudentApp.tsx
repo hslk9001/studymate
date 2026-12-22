@@ -197,6 +197,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const [subs, setSubs] = useState<Submission[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [err, setErr] = useState('');
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const u = [
       db.watchSettings(
@@ -205,6 +206,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
       ),
       db.watchSecrets(setSecrets),
       db.watchCommand(setCmd),
+      db.watchBlocked(setBlocked),
       db.watchQuestions(setQuestions, 40),
     ];
     return () => u.forEach((f) => f());
@@ -226,13 +228,14 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   };
 
-  // 선생님이 매니저에서 이 기기 연결을 끊었다
+  // 선생님이 매니저에서 이 기기 연결을 끊었다 (운영자가 막은 것이면 아래 안내 화면을 보여 준다)
   useEffect(() => {
+    if (blocked) return;
     if (cmd.revoked?.includes(conn.deviceId)) {
       void db.addEvent('unpaired', `${deviceName()} 연결이 끊겼어요`, {}, conn.deviceId).catch(() => {});
       disconnect();
     }
-  }, [cmd.revoked]);
+  }, [cmd.revoked, blocked]);
 
   const s = settings ?? defaultSettings();
   const items = (sched?.items ?? []).filter((it) => !isNaN(toMinutes(it.start)) && !isNaN(toMinutes(it.end))).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
@@ -300,6 +303,19 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const seenAnswers = useSeenAnswers(conn.deviceId);
   const unread = questions.filter((q) => q.answers.length > (seenAnswers.get(q.id) ?? 0)).length;
 
+  if (blocked) {
+    return (
+      <div class="center-page">
+        <div class="card">
+          <h2>이용이 중지됐어요</h2>
+          <p class="muted">운영자가 이 공간의 이용을 중지했어요. 자세한 것은 선생님에게 물어봐 주세요.</p>
+          <button class="btn" onClick={disconnect}>
+            연결 끊기
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (!settings) {
     return (
       <div class="center-page">

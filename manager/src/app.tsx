@@ -12,7 +12,7 @@ import {
   type HubConfig,
 } from './db';
 import { isPassKey, isService } from './service';
-import { syncPush } from './push';
+import { disablePush, pushOnHere, syncPush } from './push';
 import { Ctx, type Tab, isOnline } from './state';
 import { DeviceIcon, Icon, type IconName } from './icons';
 import {
@@ -146,7 +146,9 @@ export function App() {
     );
   }
 
-  const onDisconnect = () => {
+  const onDisconnect = async () => {
+    // 구글 계정도 같이 로그아웃해야 다음에 다른 계정을 고를 수 있다
+    if (isService()) await import('./auth').then((a) => a.googleSignOut(a.bakedFirebase()!)).catch(() => {});
     saveHubConfig(null);
     setCfg(null);
   };
@@ -169,7 +171,7 @@ export function App() {
  * 예전부터 쓰던 공간(진짜 키가 들어 있음)은 서버 주소·통행 키로 바꾼다.
  */
 function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDisconnect: () => void; children: preact.ComponentChildren }) {
-  const [state, setState] = useState<'check' | 'login' | 'ready'>('check');
+  const [state, setState] = useState<'check' | 'login' | 'ready' | 'blocked'>('check');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -178,8 +180,10 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
     const c = a.bakedFirebase()!;
     const u = await a.currentUser(c);
     if (!u) return setState('login');
+    if (await a.isBlocked(c, u.uid, cfg.hubId)) return setState('blocked');
     const hub = new Hub(cfg);
     try {
+      await hub.syncBlocked();
       const people = await hub.readPeople();
       await a.claimSpaces(c, [cfg.hubId, ...people.map((p) => p.id)]);
       const sec = await hub.readSecrets();
@@ -200,7 +204,46 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
     });
   }, [prepare]);
 
+  // 쓰는 중에 운영자가 내보내면 바로 화면을 닫는다
+  useEffect(() => {
+    if (state !== 'ready') return;
+    let off = () => {};
+    let live = true;
+    void (async () => {
+      const a = await import('./auth');
+      const c = a.bakedFirebase()!;
+      const u = await a.currentUser(c);
+      if (live && u) off = a.watchBlocked(c, u.uid, cfg.hubId, () => setState('blocked'));
+    })();
+    return () => {
+      live = false;
+      off();
+    };
+  }, [state, cfg]);
+
+  const leave = () => {
+    if (cfg.key && !confirm('이 기기에 있는 암호화 키가 지워져요. 복구 비밀번호를 저장해 두지 않았다면 학생 기록을 다시 열 수 없어요. 나갈까요?')) return;
+    onDisconnect();
+  };
+
   if (state === 'ready') return <>{children}</>;
+  if (state === 'blocked')
+    return (
+      <div class="center-page">
+        <div class="card">
+          <h2>이용이 중지됐어요</h2>
+          <p class="muted">운영자가 이 계정의 이용을 중지했어요. 학생 기기의 연결도 끊겼어요. 자세한 것은 운영자에게 물어봐 주세요.</p>
+          <div class="row">
+            <button class="btn" onClick={() => location.reload()}>
+              다시 확인
+            </button>
+            <button class="btn ghost" onClick={leave}>
+              로그아웃
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   if (state === 'check') return <div class="center-page muted">확인 중…</div>;
   return (
     <div class="center-page">
@@ -228,7 +271,7 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
           >
             {busy ? '로그인하는 중…' : '구글로 로그인'}
           </button>
-          <button class="btn ghost" onClick={onDisconnect}>
+          <button class="btn ghost" onClick={leave}>
             처음으로
           </button>
         </div>
@@ -269,9 +312,26 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
   }, []);
 
   const disconnect = useCallback(async () => {
+    let ask = isService()
+      ? '로그아웃할까요? 학생 기록은 지워지지 않아요. 구글로 다시 로그인하면 돌아올 수 있어요.'
+      : '이 기기에서 매니저 연결을 끊을까요? 데이터는 지워지지 않아요. 매니저 코드나 구글 계정으로 다시 들어올 수 있어요.';
+    if (hub.cfg.key) {
+      // 키가 이 기기에만 있으면, 지운 다음에는 아무도 기록을 못 연다
+      const a = await import('./auth');
+      const fb = { projectId: hub.cfg.projectId, apiKey: hub.cfg.apiKey };
+      const saved = await a
+        .currentUser(fb)
+        .then(async (u) => !!u && (await a.readLinks(fb, u.uid)).hubs.some((h) => h.hubId === hub.cfg.hubId && h.wk))
+        .catch(() => false);
+      ask = saved
+        ? ask + ' (복구 비밀번호가 필요해요)'
+        : '복구 비밀번호가 저장돼 있지 않아요. 지금 나가면 다른 기기에 연결해 둔 것이 없는 한 학생 기록을 다시 열 수 없어요. 먼저 「사람 관리 → 구글 계정」에서 복구 비밀번호를 저장해 주세요. 그래도 나갈까요?';
+    }
+    if (!confirm(ask)) return;
+    if (pushOnHere()) await disablePush(hub, people ?? []).catch(() => {});
     await hub.close().catch(() => {});
     onDisconnect();
-  }, [hub, onDisconnect]);
+  }, [hub, people, onDisconnect]);
   const glance = usePeopleGlance(hub, people ?? [], selected);
   // 하루 지난 사진 지우기: 앱을 열 때 사람마다 한 번 (실패해도 다음에 다시)
   const pruned = useRef(new Set<string>());
@@ -282,7 +342,13 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       void hub.person(p.id).prunePhotos().catch(() => {});
     }
   }, [hub, people]);
-  useEffect(() => void hub.refreshModels().catch(() => {}), [hub]);
+  // 서비스 모드: 운영자가 고른 AI 를 따르고, 총괄 페이지에 보일 이름표를 올리고, 내보낸 학생을 목록에서 뺀다
+  useEffect(() => (isService() ? hub.watchServiceAi((ai) => void hub.applyServiceAi(ai).catch(() => {})) : undefined), [hub]);
+  useEffect(() => {
+    if (!isService() || !people) return;
+    void hub.saveRoster().catch(() => {});
+    return hub.watchBlocked(people, () => void hub.syncBlocked().catch(() => {}));
+  }, [hub, people, global.managerName]);
   // 자체 푸시: 이 기기가 받고 있으면 새로 추가한 학생 공간에도 등록
   useEffect(() => {
     if (people?.length) void syncPush(hub, people).catch(() => {});
@@ -472,6 +538,11 @@ function PersonView(p: {
               <button role="menuitem" class="pm-manage" onClick={() => go('people')}>
                 <Icon name="users" size={18} /> 사람 관리 · 추가
               </button>
+              {isService() && (
+                <button role="menuitem" class="pm-manage" onClick={p.disconnect}>
+                  <Icon name="logout" size={18} /> 로그아웃
+                </button>
+              )}
             </div>
           )}
         </header>

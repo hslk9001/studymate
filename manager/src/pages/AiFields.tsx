@@ -1,13 +1,9 @@
 import { useState } from 'preact/hooks';
-import type { AiFeature, AiProvider, AiRoute, GlobalSettings, Secrets } from '../types';
+import type { AiFeature, AiProvider, AiRoute, GlobalSettings, Secrets, ServiceAi } from '../types';
 import { AI_FEATURES, AI_PROVIDERS, DEFAULT_GEMINI_MODEL, PROVIDER_LABEL } from '../types';
 import { cleanApiKey, defaultModelFor, geminiCheckUrl, keyFor, listGeminiModels, listOpenAiModels, routeFor, testKey } from '../ai';
 import { estimateLabel } from '../prices';
 import { Icon } from '../icons';
-import { isService, serviceCapUsd, serviceProviders } from '../service';
-
-/** 고를 수 있는 AI 회사 (서비스 모드에서는 운영자가 제공하는 회사만) */
-const PROVIDERS: AiProvider[] = isService() ? serviceProviders() : AI_PROVIDERS;
 
 /** 회사별 현행 모델 (2026-12-22 공식 문서 기준). 값은 prices.ts 에 있어야 한다 */
 export const CLAUDE_MODELS: [string, string][] = [
@@ -87,7 +83,7 @@ const INFO: Record<
 
 type G = Pick<GlobalSettings, 'provider' | 'model' | 'geminiModel' | 'openaiModel' | 'aiRoutes'>;
 
-/** AI 회사·키·모델·기능별 AI. 처음 설정(compact)과 「설정 → AI」에서 같이 쓴다 */
+/** AI 회사·키·모델·기능별 AI. 처음 설정(compact)과 「설정 → AI」에서 같이 쓴다. 서비스 모드에서는 안 보인다 (운영자만 고른다) */
 export function AiFields({
   g,
   set,
@@ -105,19 +101,10 @@ export function AiFields({
 }) {
   const [open, setOpen] = useState<AiProvider | null>(() => (keyFor(g.provider, sec) ? null : g.provider));
   const [lists, setLists] = useState<Partial<Record<AiProvider, string[]>>>({});
-  const has = (p: AiProvider) => (isService() ? PROVIDERS.includes(p) : !!keyFor(p, sec));
-  const svc = isService();
-  const cap = serviceCapUsd();
+  const has = (p: AiProvider) => !!keyFor(p, sec);
 
   return (
     <div class="ai-fields">
-      {svc && (
-        <div class="alert small">
-          AI는 서비스가 제공해요. 키를 넣을 필요가 없어요{cap ? ` (선생님 한 분당 한 달 $${cap}까지)` : ''}.
-        </div>
-      )}
-      {!svc && (
-        <>
       <div class="ai-step">
         <span class="step-no">1</span>
         <div>
@@ -142,25 +129,23 @@ export function AiFields({
           />
         ))}
       </div>
-        </>
-      )}
 
       <div class="ai-step">
-        <span class="step-no">{svc ? 1 : 2}</span>
+        <span class="step-no">2</span>
         <div>
           <b>기본 AI 고르기</b>
           <div class="muted small">기능별로 따로 고르지 않은 곳은 모두 이 AI가 해요.</div>
         </div>
       </div>
       <div class="choice-grid three">
-        {PROVIDERS.map((p) => (
+        {AI_PROVIDERS.map((p) => (
           <button key={p} type="button" class={`choice ${g.provider === p ? 'on' : ''}`} onClick={() => set({ provider: p })}>
             <b>
               <span class={`prov-dot p-${p}`} />
               {PROVIDER_LABEL[p]}
             </b>
             <span class="muted small">{modelLabel(defaultModelFor(p, g))}</span>
-            {!svc && <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>}
+            <span class={`pill ${has(p) ? 'ok' : 'warn'}`}>{has(p) ? '키 있음' : '키 없음'}</span>
           </button>
         ))}
       </div>
@@ -171,6 +156,50 @@ export function AiFields({
       )}
 
       {!compact && <FeatureRoutes g={g} set={set} sec={sec} lists={lists} />}
+    </div>
+  );
+}
+
+/** 총괄 페이지: 모든 선생님이 쓸 AI. offered: 서버에 키가 있는 회사 */
+export function OperatorAiFields({ g, set, offered }: { g: ServiceAi; set: (p: Partial<ServiceAi>) => void; offered: AiProvider[] }) {
+  // FeatureRoutes 는 키가 있는 회사인지 보고 고르게 한다. 키는 서버에 있으니 있다는 표시만 넣는다
+  const sec = Object.fromEntries(offered.map((p) => [INFO[p].keyField, 'server'])) as unknown as Secrets;
+  return (
+    <div class="ai-fields">
+      <div class="ai-step">
+        <span class="step-no">1</span>
+        <div>
+          <b>기본 AI 고르기</b>
+          <div class="muted small">기능별로 따로 고르지 않은 곳은 모두 이 AI가 해요.</div>
+        </div>
+      </div>
+      <div class="choice-grid three">
+        {offered.map((p) => (
+          <button key={p} type="button" class={`choice ${g.provider === p ? 'on' : ''}`} aria-pressed={g.provider === p} onClick={() => set({ provider: p })}>
+            <b>
+              <span class={`prov-dot p-${p}`} />
+              {PROVIDER_LABEL[p]}
+            </b>
+            <span class="muted small">{modelLabel(defaultModelFor(p, g))}</span>
+          </button>
+        ))}
+      </div>
+      <div class="ai-step">
+        <span class="step-no">2</span>
+        <div>
+          <b>회사별 기본 모델</b>
+          <div class="muted small">「기본 모델」로 둔 곳과, 아직 예전 모델을 부르는 기기가 이 모델을 써요.</div>
+        </div>
+      </div>
+      <div class="grid2">
+        {offered.map((p) => (
+          <label key={p}>
+            {PROVIDER_LABEL[p]}
+            <ModelInput value={defaultModelFor(p, g)} options={MODELS[p]} placeholder="" onChange={(v) => set({ [INFO[p].modelField]: v })} />
+          </label>
+        ))}
+      </div>
+      <FeatureRoutes g={g} set={set} sec={sec} lists={{}} providers={offered} />
     </div>
   );
 }
@@ -341,7 +370,19 @@ function ModelInput({ value, options, placeholder, onChange }: { value: string; 
 const enc = (r: AiRoute | undefined) => (r ? `${r.provider}:${r.model}` : '');
 
 /** 기능마다 다른 AI 고르기 */
-function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSettings>) => void; sec: Secrets; lists: Partial<Record<AiProvider, string[]>> }) {
+function FeatureRoutes({
+  g,
+  set,
+  sec,
+  lists,
+  providers = AI_PROVIDERS,
+}: {
+  g: G;
+  set: (x: Partial<ServiceAi>) => void;
+  sec: Secrets;
+  lists: Partial<Record<AiProvider, string[]>>;
+  providers?: AiProvider[];
+}) {
   const routes = g.aiRoutes ?? {};
   const has = (p: AiProvider) => !!keyFor(p, sec);
   const modelsOf = (p: AiProvider): string[] => {
@@ -358,7 +399,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
   };
 
   /** 가성비 추천: 사진 판정만 꼼꼼한 모델, 나머지는 가장 싼 모델 */
-  const best = [g.provider, ...PROVIDERS].find(has);
+  const best = [g.provider, ...providers].find(has);
   function recommend(p: AiProvider) {
     const [photo, rest] = RECOMMENDED[p];
     set({ aiRoutes: Object.fromEntries(AI_FEATURES.map((f) => [f.id, { provider: p, model: f.id === 'photo' ? photo : rest }])) });
@@ -370,7 +411,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
         <span class="step-no">3</span>
         <div>
           <b>기능마다 AI 고르기 (선택)</b>
-          <div class="muted small">「기본 AI」로 두면 2번에서 고른 AI가 해요. 고른 회사의 키가 없으면 기본 AI로 해요.</div>
+          <div class="muted small">「기본 AI」로 두면 위에서 고른 기본 AI가 해요. 고른 회사의 키가 없으면 기본 AI로 해요.</div>
         </div>
       </div>
       <div class="route-list">
@@ -389,7 +430,7 @@ function FeatureRoutes({ g, set, sec, lists }: { g: G; set: (x: Partial<GlobalSe
                   <option value="">
                     기본 AI ({PROVIDER_LABEL[g.provider]} · {modelLabel(defaultModelFor(g.provider, g))})
                   </option>
-                  {PROVIDERS.map((p) => {
+                  {providers.map((p) => {
                     const ms = modelsOf(p);
                     const extra = r && r.provider === p && r.model && !ms.includes(r.model) ? [r.model] : [];
                     return (
