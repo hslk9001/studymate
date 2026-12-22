@@ -7,6 +7,7 @@ import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, jud
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
 import { Modal, Spinner } from '../components';
 import { Icon } from '../icons';
+import { isLoginReturn } from '../loginReturn';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
 import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { pushSend, setPushSink } from '../notify';
@@ -137,6 +138,10 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
       setBusy(false);
     }
   };
+  // 로그인 페이지에서 돌아왔으면 버튼을 또 누르지 않아도 이어 간다
+  useEffect(() => {
+    if (isLoginReturn(location.hash)) void byGoogle();
+  }, []);
   return (
     <div class="center-page">
       <div class="card setup">

@@ -8,7 +8,8 @@ import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
-import { safeJson } from './util';
+import { parseReturn } from './loginReturn';
+import { randomId, safeJson } from './util';
 import { isService } from './service';
 
 export interface FbConfig {
@@ -69,14 +70,48 @@ function explain(e: unknown): never {
   throw new AuthError((e as Error)?.message ?? String(e));
 }
 
+const STATE_KEY = 'studymate.loginState';
+
+/** 애플 기기와 홈 화면 앱에서는 로그인 팝업이 앱과 끊겨서, 화면 전체가 로그인 페이지(firebase/hosting/login.html)로 갔다가 돌아온다 */
+const usesRedirect = () => isService() && ('standalone' in navigator || matchMedia('(display-mode: standalone)').matches);
+
+let returning: Promise<User | null> | null = null;
+/** 로그인 페이지에서 돌아온 참이면 로그인을 마무리한다. 아니면 null */
+function finishReturn(auth: Auth): Promise<User | null> {
+  const back = parseReturn(location.hash, localStorage.getItem(STATE_KEY));
+  if (back) {
+    history.replaceState(null, '', location.pathname + location.search);
+    localStorage.removeItem(STATE_KEY);
+    returning = (async () => {
+      try {
+        if ('error' in back) throw { code: back.error, message: `로그인하지 못했어요. 다시 눌러 주세요. (${back.error})` };
+        return (await signInWithCredential(auth, GoogleAuthProvider.credential(back.token))).user;
+      } catch (e) {
+        explain(e);
+      }
+    })();
+    void returning.catch(() => {}).then(() => (returning = null));
+  }
+  return returning ?? Promise.resolve(null);
+}
+
 export async function googleSignIn(c: FbConfig): Promise<User> {
   const { auth } = handle(c);
+  const back = await finishReturn(auth);
+  if (back) return back;
   try {
     const p = new GoogleAuthProvider();
     p.setCustomParameters({ prompt: 'select_account' });
     // 테스트용: 인증 에뮬레이터에서는 팝업 없이 가짜 구글 계정으로 로그인
     const fake = localStorage.getItem('studymate.authEmulator') && localStorage.getItem('studymate.testGoogle');
     if (fake) return (await signInWithCredential(auth, GoogleAuthProvider.credential(fake))).user;
+    if (usesRedirect()) {
+      const state = randomId(32);
+      localStorage.setItem(STATE_KEY, state);
+      const to = location.pathname.includes('/student/') ? 'student' : '';
+      location.assign(`https://${c.projectId}.firebaseapp.com/login.html?${new URLSearchParams({ to, state })}`);
+      return await new Promise<never>((_, rej) => setTimeout(() => rej(new Error('로그인 페이지로 가지 못했어요. 다시 눌러 주세요.')), 15000));
+    }
     return (await signInWithPopup(auth, p)).user;
   } catch (e) {
     explain(e);
@@ -84,8 +119,10 @@ export async function googleSignIn(c: FbConfig): Promise<User> {
 }
 
 /** 이미 로그인돼 있으면 그 사용자 (앱을 다시 열어도 유지된다) */
-export function currentUser(c: FbConfig): Promise<User | null> {
+export async function currentUser(c: FbConfig): Promise<User | null> {
   const { auth } = handle(c);
+  const back = await finishReturn(auth);
+  if (back) return back;
   return new Promise((res) => {
     const off = onAuthStateChanged(auth, (u) => {
       off();

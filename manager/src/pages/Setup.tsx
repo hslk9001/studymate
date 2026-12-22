@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { User } from 'firebase/auth';
 import { claimSpaces, Db, Hub, migrateLegacy, parseFirebaseSnippet, parseHubCode, parsePairingCode, type HubConfig } from '../db';
 import {
@@ -18,6 +18,7 @@ import { cleanSecrets, keyFor } from '../ai';
 import type { FbConfig, HubLink } from '../auth';
 import { newKey, unwrapKey, wrapKey } from '../e2ee';
 import { Icon } from '../icons';
+import { isLoginReturn } from '../loginReturn';
 import { isService } from '../service';
 
 type Toast = (m: string, k?: 'ok' | 'err') => void;
@@ -76,6 +77,18 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
     setHubs((await auth.readLinks(c, u.uid)).hubs);
   }
 
+  const startService = () =>
+    run(async () => {
+      const c = (await loadAuth()).bakedFirebase()!;
+      setFb(c);
+      await googleFlow(c);
+      setStep('google');
+    });
+  // 로그인 페이지에서 돌아왔으면 버튼을 또 누르지 않아도 이어 간다
+  useEffect(() => {
+    if (isService() && isLoginReturn(location.hash)) void startService();
+  }, []);
+
   /** Firebase 설정이 필요한 단계로 간다. 빌드에 들어 있으면 붙여넣기를 건너뛴다 */
   async function needFirebase(next: 'global' | 'google') {
     setAfter(next);
@@ -99,14 +112,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
             <button
               class="choice big"
               disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  const c = (await loadAuth()).bakedFirebase()!;
-                  setFb(c);
-                  await googleFlow(c);
-                  setStep('google');
-                })
-              }
+              onClick={startService}
             >
               <b>{busy ? '로그인하는 중…' : '구글로 시작하기'}</b>
               <span class="muted small">처음이면 내 공간을 새로 만들고, 쓰던 계정이면 그대로 불러와요. AI 키는 필요 없어요.</span>

@@ -356,6 +356,7 @@ GitHub 저장소 → Settings → Secrets and variables → Actions → **Variab
 ```bash
 cd firebase
 firebase deploy --only firestore:rules     # firestore.service.rules 가 올라가요
+firebase deploy --only hosting             # 아이패드·홈 화면 앱용 로그인 페이지 (먼저 hosting/login.html 의 APP 을 내 사이트 주소로)
 ```
 
 규칙을 올린 뒤에는 주인이 없는 공간에 쓸 수 없어서, 2번을 안 하면 기기들이 멈춰요. 문제가 생기면 Firebase 콘솔 → Firestore → 규칙에 예전 `firestore.rules`를 붙여넣으면 바로 돌아가요.

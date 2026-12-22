@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>스터디 매니저 로그인</title>
+    <style>
+      body { font: 17px/1.6 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px; box-sizing: border-box; word-break: keep-all; }
+      a { display: inline-block; padding: 12px 20px; }
+      a[hidden] { display: none; }
+    </style>
+    <script src="/__/firebase/13.5.1/firebase-app-compat.js"></script>
+    <script src="/__/firebase/13.5.1/firebase-auth-compat.js"></script>
+    <script src="/__/firebase/init.js"></script>
+  </head>
+  <body>
+    <main>
+      <p role="status">구글 로그인으로 가는 중…</p>
+      <a id="back" hidden>앱으로 돌아가기</a>
+    </main>
+    <script>
+      // 홈 화면 앱에서는 로그인 팝업이 앱과 끊긴다. 그래서 화면 전체가 여기로 왔다가 앱으로 돌아간다.
+      // 이 페이지가 Firebase 로그인 주소(authDomain)와 같은 곳에 있어야 사파리가 막지 않는다.
+      // 로그인 결과는 아래 주소로만 보낸다. 저장소를 복사해 쓰면 이 한 줄을 바꾼다.
+      const APP = 'https://hslk9001.github.io/studymate/';
+      const q = new URLSearchParams(location.search);
+      const state = q.get('state') || '';
+      const app = APP + (q.get('to') === 'student' ? 'student/' : '');
+      const back = (o) => location.replace(app + '#login=' + new URLSearchParams({ state, ...o }));
+      setTimeout(() => {
+        const a = document.getElementById('back');
+        a.href = app;
+        a.hidden = false;
+      }, 5000);
+      (async () => {
+        if (!state) return location.replace(app);
+        const auth = firebase.auth();
+        await auth.setPersistence('session');
+        const r = await auth.getRedirectResult();
+        if (r.credential) {
+          await auth.signOut();
+          return back({ token: r.credential.idToken });
+        }
+        const p = new firebase.auth.GoogleAuthProvider();
+        p.setCustomParameters({ prompt: 'select_account' });
+        await auth.signInWithRedirect(p);
+      })().catch((e) => back({ error: e.code || 'auth/internal-error' }));
+    </script>
+  </body>
+</html>

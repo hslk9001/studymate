@@ -2,6 +2,10 @@
   "firestore": {
     "rules": "firestore.service.rules"
   },
+  "hosting": {
+    "public": "hosting",
+    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }, { "key": "Referrer-Policy", "value": "no-referrer" }] }]
+  },
   "functions": [
     {
       "source": "functions",
