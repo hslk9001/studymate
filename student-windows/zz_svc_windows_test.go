@@ -78,3 +78,27 @@ func TestZzKillLoop(t *testing.T) {
 	}
 	fmt.Fprintln(os.Stdout, "ZZ killed", n)
 }
+
+// CI 화면을 제한된 계정에도 열어 준다
+func TestZzGrant(t *testing.T) {
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;WD)")
+	dacl, _, err2 := sd.DACL()
+	fmt.Println("ZZ sd", err, err2)
+	n, _ := windows.UTF16PtrFromString("winsta0")
+	w := call(user32.NewProc("OpenWindowStationW"), uintptr(unsafe.Pointer(n)), 0, 0x60000)
+	fmt.Println("ZZ winsta", w != 0, windows.SetSecurityInfo(windows.Handle(w), windows.SE_WINDOW_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil))
+	n, _ = windows.UTF16PtrFromString("Default")
+	d := call(pOpenDesktopW, uintptr(unsafe.Pointer(n)), 0, 0, 0x60000)
+	fmt.Println("ZZ desk", d != 0, windows.SetSecurityInfo(windows.Handle(d), windows.SE_WINDOW_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil))
+}
+
+// 서비스 쪽에서 0 으로 끝난 것처럼 끈다
+func TestZzKillZero(t *testing.T) {
+	for _, pid := range agents() {
+		h, err := windows.OpenProcess(1, false, pid)
+		fmt.Println("ZZ zero", err)
+		if err == nil {
+			fmt.Println(windows.TerminateProcess(h, 0))
+		}
+	}
+}
