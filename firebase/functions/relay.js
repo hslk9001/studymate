@@ -227,6 +227,23 @@ export function upstreamHeaders(provider, key, inHeaders) {
   return h;
 }
 
+/**
+ * AI 를 불러도 되는지. 안 되면 [상태, 종류, 말], 되면 null.
+ * owner: owners/{uid} 문서, spent: 이번 달·오늘·서비스 전체에서 쓴 달러, base: 기본 한도와 전체 한도
+ */
+export function refusal(owner, spent, base) {
+  const known = Number.isFinite(owner?.capUsd) && owner.capUsd >= 0; // 운영자가 한도를 정해 준 선생님
+  const cap = known ? owner.capUsd : base.cap;
+  if (owner?.blocked) return [403, 'permission_error', '운영자가 이용을 중지한 공간이에요.'];
+  if (cap === 0) return [403, 'permission_error', '이 계정은 아직 AI를 쓸 수 없어요. 운영자에게 켜 달라고 해 주세요.'];
+  if (spent.month >= cap) return [429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`];
+  // 통행 키가 새거나 앱이 잘못돼 계속 불러도 하루에 한 달 치를 다 쓰지 못하게. 그 사이 총괄 페이지에서 보고 막을 수 있다
+  if (spent.today >= cap / 2) return [429, 'rate_limit_error', '오늘 AI를 너무 많이 썼어요 (하루에 한 달 한도의 절반까지). 내일 다시 쓸 수 있어요.'];
+  // 모르는 사람이 계정을 여러 개 만들어 써도, 전체 한도의 뒤쪽 절반은 운영자가 한도를 정해 준 선생님 몫으로 남는다
+  if (spent.all >= (known ? base.total : base.total / 2)) return [429, 'rate_limit_error', '이번 달 서비스 전체 AI 한도를 다 썼어요. 운영자에게 알려 주세요.'];
+  return null;
+}
+
 /** 한 공간이 1분에 부를 수 있는 횟수. 통행 키가 새어도 한 달 치를 몇 분 만에 쓰지 못하게 */
 export const PER_MINUTE = 40;
 const hits = { minute: 0, by: new Map() };
@@ -242,6 +259,9 @@ function count(key, now, add = 1) {
   return n;
 }
 export const tooFast = (fid, now) => count(fid, now) > PER_MINUTE;
+/** 한 공간이 1분에 보낼 수 있는 알림 */
+const PUSH_PER_MINUTE = 20;
+export const noisy = (fid, now) => count(`push ${fid}`, now) > PUSH_PER_MINUTE;
 
 /** 없는 통행 키를 바꿔 가며 두드리는 곳은 저장소를 읽기 전에 돌려보낸다 (읽을 때마다 돈이 든다). 맞는 키를 쓰는 기기는 세지 않는다 */
 const KNOCKS = 20;

@@ -478,6 +478,9 @@ function TeacherBody({ t, cap, month, busy, change }: { t: Teacher; cap: number;
       {gone > 0 && <p class="muted small">선생님이 목록에서 지운 학생이 {gone}명 더 있어요.</p>}
 
       <h4>선생님 관리</h4>
+      {t.capUsd === null && (
+        <p class="muted small">아직 기본 한도예요. 아는 선생님이면 한도를 저장해 주세요. 저장하지 않은 선생님은 모두 합쳐 쓴 돈이 전체 한도의 절반을 넘으면 AI가 멈춰요.</p>
+      )}
       <div class="row wrap t-tools">
         <form
           class="row"
@@ -490,7 +493,7 @@ function TeacherBody({ t, cap, month, busy, change }: { t: Teacher; cap: number;
             한 달 AI 한도 (달러)
             <input type="number" min="0" max="1000" step="0.5" inputMode="decimal" value={capText} onInput={(e) => setCapText((e.target as HTMLInputElement).value)} />
           </label>
-          <button class="btn" disabled={busy || !capText || !(capNum >= 0 && capNum <= 1000) || capNum === cap}>
+          <button class="btn" disabled={busy || !capText || !(capNum >= 0 && capNum <= 1000) || capNum === t.capUsd}>
             한도 저장
           </button>
         </form>

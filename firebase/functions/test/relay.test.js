@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
-import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking } from '../relay.js';
+import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking, noisy, refusal } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -124,4 +124,27 @@ test('guessing pass keys is stopped before the database is read', () => {
   assert.equal(knocking('8.8.8.8', t), false);
   assert.equal(knocking('9.9.9.9', t + 60000), false);
   assert.equal(clientIp({ 'x-forwarded-for': '1.1.1.1, 9.9.9.9' }), '9.9.9.9'); // 지어낸 앞쪽 주소에 속지 않는다
+});
+
+test('monthly, daily and whole-service caps', () => {
+  const base = { cap: 3, total: 30 };
+  const no = (owner, spent) => refusal(owner, { month: 0, today: 0, all: 0, ...spent }, base)?.[0] ?? null;
+  assert.equal(no(undefined, {}), null);
+  assert.equal(no(undefined, { month: 3 }), 429);
+  assert.equal(no(undefined, { month: 2, today: 1.5 }), 429);
+  assert.equal(no({ capUsd: 10 }, { month: 4, today: 1.5 }), null);
+  assert.equal(no({ capUsd: 0 }, {}), 403);
+  assert.equal(no({ blocked: 1, capUsd: 10 }, {}), 403);
+  // 전체 한도의 뒤쪽 절반은 운영자가 한도를 정해 준 선생님만
+  assert.equal(no(undefined, { all: 15 }), 429);
+  assert.equal(no({ capUsd: 3 }, { all: 15 }), null);
+  assert.equal(no({ capUsd: 3 }, { all: 30 }), 429);
+});
+
+test('one space cannot flood the teacher with notifications', () => {
+  const t = 60000 * 300;
+  for (let i = 0; i < 20; i++) assert.equal(noisy('a', t), false);
+  assert.equal(noisy('a', t), true);
+  assert.equal(noisy('b', t), false);
+  assert.equal(noisy('a', t + 60000), false);
 });

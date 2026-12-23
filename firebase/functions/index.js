@@ -12,7 +12,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { adminApi, ApiError, enforceModel, isOperator } from './admin.js';
-import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, monthKey, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
+import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, monthKey, noisy, refusal, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
 
 initializeApp();
 const db = getFirestore();
@@ -48,7 +48,6 @@ const dollars = (p, fallback) => {
 };
 const defaultCap = () => dollars(CAP, 3);
 const totalCap = () => dollars(TOTAL_CAP, 30);
-const capOf = (o) => (Number.isFinite(o?.capUsd) && o.capUsd >= 0 ? o.capUsd : defaultCap());
 
 const totalRef = (now) => db.doc(`service/usage_${monthKey(now)}`);
 
@@ -69,19 +68,14 @@ function charge(owner, now, usd, detail = {}) {
 async function reserve(owner, now, usd) {
   await charge(owner, now, usd);
   const [o, used, total] = await db.getAll(db.doc(`owners/${owner}`), db.doc(`usage/${owner}_${monthKey(now)}`), totalRef(now));
-  const no = refusal(o, Number(used.get('usd') || 0) - usd, Number(total.get('usd') || 0) - usd, Number(used.get('byDay')?.[dayKey(now)]?.usd || 0));
+  const spent = {
+    month: Number(used.get('usd') || 0) - usd,
+    today: Number(used.get('byDay')?.[dayKey(now)]?.usd || 0),
+    all: Number(total.get('usd') || 0) - usd,
+  };
+  const no = refusal(o.data(), spent, { cap: defaultCap(), total: totalCap() });
   if (no) await charge(owner, now, -usd);
   return no;
-}
-function refusal(o, spent, spentAll, today) {
-  const cap = capOf(o.data());
-  if (o.get('blocked')) return [403, 'permission_error', '운영자가 이용을 중지한 공간이에요.'];
-  if (cap === 0) return [403, 'permission_error', '이 계정은 아직 AI를 쓸 수 없어요. 운영자에게 켜 달라고 해 주세요.'];
-  if (spent >= cap) return [429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`];
-  // 통행 키가 새거나 앱이 잘못돼 계속 불러도 하루에 한 달 치를 다 쓰지 못하게. 그 사이 총괄 페이지에서 보고 막을 수 있다
-  if (today >= cap / 2) return [429, 'rate_limit_error', '오늘 AI를 너무 많이 썼어요 (하루에 한 달 한도의 절반까지). 내일 다시 쓸 수 있어요.'];
-  if (spentAll >= totalCap()) return [429, 'rate_limit_error', '이번 달 서비스 전체 AI 한도를 다 썼어요. 운영자에게 알려 주세요.'];
-  return null;
 }
 
 // 제공하지 않는 회사는 비밀 값을 none 으로 넣어 둔다 (배포하려면 세 비밀이 모두 있어야 해서)
@@ -101,8 +95,8 @@ export const ai = onRequest(
     secrets: [ANTHROPIC, OPENAI, GEMINI],
     timeoutSeconds: 180,
     memory: '1GiB', // 큰 사진 요청이 한꺼번에 와도 넘치지 않게
-    concurrency: 20,
-    maxInstances: 10,
+    concurrency: 8, // 구글이 받아 주는 가장 큰 요청(32MB)이 이만큼 겹쳐도 메모리가 넘치지 않게
+    maxInstances: 20,
   },
   async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
@@ -231,6 +225,8 @@ export const notifyPush = onDocumentCreated(
     const snap = event.data;
     if (!snap) return;
     try {
+      // 새어 나간 코드로 알림을 쏟아부어도 선생님 기기가 울려 대지 않게
+      if (noisy(event.params.fid, Date.now())) return;
       const r = await sendAll(db, event.params.fid, snap.data());
       logger[r.failed.length ? 'warn' : 'info']('push', r);
     } catch (e) {

@@ -32,7 +32,7 @@ function fakeDb(subs) {
   return {
     deleted,
     doc: () => ({ get: async () => ({ exists: true, get: (f) => ({ publicKey: 'PUB', privateKey: 'PRIV' })[f] }) }),
-    collection: () => ({ get: async () => ({ empty: docs.length === 0, docs }) }),
+    collection: () => ({ limit: () => ({ get: async () => ({ empty: docs.length === 0, docs }) }) }),
   };
 }
 

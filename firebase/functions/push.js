@@ -53,7 +53,7 @@ export async function vapidKeys(db) {
 
 /** 한 공간의 구독 기기들로 보내고, 없어진 구독(404·410)은 지운다. failed: 보내지 못한 까닭 (내용·구독 주소는 넣지 않는다) */
 export async function sendAll(db, fid, data, send = webpush.sendNotification.bind(webpush)) {
-  const subs = await db.collection(`families/${fid}/pushSubs`).get();
+  const subs = await db.collection(`families/${fid}/pushSubs`).limit(50).get();
   if (subs.empty) return { sent: 0, gone: 0, failed: [] };
   const keys = await vapidKeys(db);
   const body = payloadOf(fid, data);
