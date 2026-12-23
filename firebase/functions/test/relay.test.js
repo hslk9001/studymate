@@ -38,7 +38,10 @@ test('usage parsing per provider', () => {
 });
 
 test('prices: known, gemini fallbacks, unknown is expensive', () => {
-  assert.equal(costUsd('claude-opus-5-6', 1e6, 0), 4);
+  assert.equal(costUsd('claude-opus-5-6', 1e5, 1e5), 2.4);
+  assert.equal(costUsd('claude-haiku-5-5', 1e5, 0), 0.01);
+  assert.equal(costUsd('claude-haiku-5-5', 2e5, 0), 0.1); // 긴 입력은 5배
+  assert.equal(costUsd('gemini-3.1-pro-preview', 1e6, 0), 4); // 20만을 넘으면 2배
   assert.deepEqual(priceOf('models/gemini-3.8-flash'), [1.5, 7.5]);
   assert.deepEqual(priceOf('gpt-6-luna-2026-11-05'), [0.1, 0.5]);
   assert.deepEqual(priceOf('gemini-9-flash'), [1.5, 7.5]);

@@ -50,7 +50,9 @@ export function priceOf(model) {
 
 export function costUsd(model, inTok, outTok) {
   const [i, o] = priceOf(model);
-  return (Math.max(0, inTok) * i + Math.max(0, outTok) * o) / 1e6;
+  // 입력이 길면 값이 뛰는 모델이 있다 (하이쿠 5.5 는 10만 토큰부터 5배, 제미나이·OpenAI 는 20만 넘어서 2배까지). 앱은 이만큼 안 보내니 비싼 쪽으로 친다
+  const long = /haiku-5-5/.test(model) && inTok > 100_000 ? 5 : inTok > 200_000 ? 2 : 1;
+  return (long * (Math.max(0, inTok) * i + Math.max(0, outTok) * o)) / 1e6;
 }
 
 /** 이번 달 이름 (한국 시간 기준) 예: 202612 */
