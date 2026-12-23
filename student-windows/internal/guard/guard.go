@@ -792,7 +792,7 @@ func studyHint(it model.ScheduleItem, s model.Settings, mode string) string {
 
 // distractionLocked: 집중 시간 오락 1번 (30초 안에 또 하면 같은 걸로 친다).
 // 먼저 PC 화면에 경고를 띄우고(선생님한테는 기록만), 경고를 다 쓰고 또 하면 잠근다 — 잠길 때 decideLocked 가 선생님한테 알린다.
-// why: list(선생님이 정한 목록) | ai(AI 판단)
+// why: list(선생님이 정한 목록) | ai(AI 판단) | named(창 이름으로 제목을 가림)
 func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	now := g.now()
 	key := policy.DateKey(now) + "_" + item.ID
@@ -857,6 +857,9 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 			nt.Text = fmt.Sprintf("%s 쉬는 시간에 해요. 앞으로 %d번 더 하면 %s.", it, left, then)
 		}
 	}
+	if why == "named" {
+		nt.Text = "브라우저에서 창 이름을 지우면 다시 쓸 수 있어요. " + nt.Text
+	}
 	g.notice = nt
 }
 
@@ -873,6 +876,7 @@ type WindowInfo struct {
 	Hwnd  uint64 `json:"hwnd"`
 	Exe   string `json:"exe"`
 	Title string `json:"title"`
+	Named bool   `json:"named,omitempty"` // 학생이 붙인 창 이름에 페이지 제목이 가려진 창
 }
 
 type Report struct {

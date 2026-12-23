@@ -23,6 +23,11 @@ var (
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	iphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	ole32    = windows.NewLazySystemDLL("ole32.dll")
+
+	pSHGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
+	pPropVariantClear            = ole32.NewProc("PropVariantClear")
 
 	pGetExtendedTcpTable = iphlpapi.NewProc("GetExtendedTcpTable")
 
@@ -152,6 +157,40 @@ func className(h windows.HWND) string {
 	buf := make([]uint16, 128)
 	n, _ := windows.GetClassName(h, &buf[0], int32(len(buf)))
 	return windows.UTF16ToString(buf[:n])
+}
+
+var (
+	iidPropertyStore = windows.GUID{Data1: 0x886d8eeb, Data2: 0x8cf2, Data3: 0x4446, Data4: [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
+	// PKEY_AppUserModel_ID
+	pkeyAppID = struct {
+		id  windows.GUID
+		pid uint32
+	}{windows.GUID{Data1: 0x9f4c2855, Data2: 0x9f79, Data3: 0x4b39, Data4: [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}}, 5}
+)
+
+// windowAppID: 작업 표시줄이 창을 묶을 때 쓰는 앱 번호 (크롬은 "Chrome.…", 설치한 앱 창은 "Chrome._crx_…"). 없으면 빈칸
+func windowAppID(h windows.HWND) string {
+	var store *struct{ vtbl *[8]uintptr } // IPropertyStore: 2 = Release, 5 = GetValue
+	if hr := call(pSHGetPropertyStoreForWindow, uintptr(h), uintptr(unsafe.Pointer(&iidPropertyStore)), uintptr(unsafe.Pointer(&store))); int32(hr) < 0 || store == nil {
+		return ""
+	}
+	defer syscall.SyscallN(store.vtbl[2], uintptr(unsafe.Pointer(store)))
+	var v struct { // PROPVARIANT
+		vt  uint16
+		_   [6]byte
+		str *uint16
+		_   uintptr
+	}
+	hr, _, _ := syscall.SyscallN(store.vtbl[5], uintptr(unsafe.Pointer(store)), uintptr(unsafe.Pointer(&pkeyAppID)), uintptr(unsafe.Pointer(&v)))
+	if int32(hr) < 0 {
+		return ""
+	}
+	defer call(pPropVariantClear, uintptr(unsafe.Pointer(&v)))
+	const vtLPWSTR = 31
+	if v.vt != vtLPWSTR {
+		return ""
+	}
+	return windows.UTF16PtrToString(v.str)
 }
 
 func windowPid(h windows.HWND) uint32 {

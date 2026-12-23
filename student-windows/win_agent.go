@@ -20,6 +20,7 @@ import (
 
 	"studymate/pc/internal/guard"
 	"studymate/pc/internal/model"
+	"studymate/pc/internal/policy"
 )
 
 // agentUI: 잠금 화면/안내를 그리는 쪽. 보통은 WebView2, 없으면 간단한 GDI 화면.
@@ -229,6 +230,16 @@ var shellClasses = map[string]bool{
 	"Shell_InputSwitchTopLevelWindow": true, "TaskListThumbnailWnd": true,
 }
 
+func windowInfo(h windows.HWND, exe, title string) guard.WindowInfo {
+	w := guard.WindowInfo{Hwnd: uint64(h), Exe: exe, Title: title}
+	// 진짜 PIP 창은 늘 맨 위에 떠 있다. 여느 창에 「PIP 모드」라는 이름만 붙인 것은 아니다
+	if policy.IsPip(exe, title) && getLong(h, gwlExStyle)&wsExTopmost != 0 {
+		return w
+	}
+	w.Named = policy.NamedWindow(exe, title, func() string { return windowAppID(h) })
+	return w
+}
+
 // collectWindows: 맨 앞 창과 화면에 보이는 창들 (내 창, 작업 표시줄 등은 빼고)
 func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 	exes := map[uint32]string{}
@@ -257,7 +268,7 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 		if title == "" {
 			continue
 		}
-		list = append(list, guard.WindowInfo{Hwnd: uint64(h), Exe: exe(pid), Title: title})
+		list = append(list, windowInfo(h, exe(pid), title))
 		if len(list) >= 60 {
 			break
 		}
@@ -265,7 +276,8 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 	var fg *guard.WindowInfo
 	if h := windows.GetForegroundWindow(); h != 0 {
 		if pid := windowPid(h); pid != self && !shellClasses[className(h)] {
-			fg = &guard.WindowInfo{Hwnd: uint64(h), Exe: exe(pid), Title: windowText(h)}
+			w := windowInfo(h, exe(pid), windowText(h))
+			fg = &w
 		}
 	}
 	return fg, list

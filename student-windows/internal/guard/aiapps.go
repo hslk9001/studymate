@@ -79,6 +79,9 @@ func (g *Guard) distractingWindowLocked(s model.Settings, w WindowInfo) (string,
 	if kw := policy.DistractingTitle(s, w.Title); kw != "" {
 		return kw, "list"
 	}
+	if w.Named {
+		return "창 이름으로 제목을 가린 브라우저", "named"
+	}
 	if !s.AiAppCheck || policy.AllowedApp(s, w.Exe) || policy.IsProtectedExe(w.Exe) {
 		return "", ""
 	}

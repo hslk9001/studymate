@@ -434,7 +434,7 @@ var blankPages = map[string]bool{
 }
 
 // 엣지는 제목과 브라우저 이름 사이에 프로필 이름을 넣는다. 남겨 두면 AI가 이걸 사이트 이름으로 보고 엣지의 모든 페이지에 같은 판단을 쓸 수 있다
-var edgeProfile = regexp.MustCompile(`(?i) - (개인|회사|personal|work|(프로필|profile) \d+)$`)
+var edgeProfile = regexp.MustCompile(`(?i) - (개인|회사|personal|work|(프로필|profile) \d+|\[inprivate\])$`)
 
 // PageTitle: 브라우저 창 제목에서 브라우저 이름과 알림 수를 떼어 낸 페이지 제목.
 // 빈 탭이나 검색 첫 화면이면 "" (AI에게 묻지 않는다)
@@ -474,6 +474,21 @@ func IsPip(exe, title string) bool {
 	t := strings.ToLower(strings.TrimSpace(title))
 	return IsBrowser(exe) && (t == "pip" || strings.HasPrefix(t, "pip 모드") || strings.HasPrefix(t, "화면 속 화면") ||
 		strings.HasPrefix(t, "picture in picture") || strings.HasPrefix(t, "picture-in-picture"))
+}
+
+// NamedWindow: 크롬·엣지의 「창 이름 지정」으로 페이지 제목을 가린 창인지. 이름을 정하면 창 제목이 그 이름만 남아서 끝의 「- Chrome」도 사라진다.
+// 설치한 앱(PWA), 주소로 연 앱 창, 개발자 도구, 프로필 고르는 창도 「- Chrome」이 없지만 창의 앱 번호(appID)로 구별된다
+func NamedWindow(exe, title string, appID func() string) bool {
+	if e := NormExe(exe); (e != "chrome.exe" && e != "msedge.exe") || strings.TrimSpace(title) == "" {
+		return false
+	}
+	low := strings.NewReplacer("–", "-", "—", "-").Replace(strings.ToLower(title)) // 언어에 따라 줄표 모양이 다르다
+	last := low[strings.LastIndex(low, " - ")+1:]
+	if strings.HasPrefix(last, "- ") && (strings.Contains(last, "chrome") || strings.HasSuffix(last, "edge")) {
+		return false
+	}
+	id := appID()
+	return id != "" && !strings.Contains(id, "/") && !strings.Contains(id, "_crx_") && !strings.Contains(id, "DevTools") && !strings.Contains(id, "SystemProfile")
 }
 
 func AppLabel(exe string) string {

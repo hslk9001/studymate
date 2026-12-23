@@ -1043,6 +1043,45 @@ func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
 	}
 }
 
+// 크롬·엣지의 「창 이름 지정」을 쓰면 창 제목이 그 이름만 남는다 (제목과 앱 번호는 진짜 윈도우의 크롬·엣지에서 본 것)
+func TestRenamedBrowserWindowIsBlocked(t *testing.T) {
+	for _, c := range []struct {
+		exe, title, id string
+		want           bool
+	}{
+		{"chrome.exe", "공부", "Chrome.chrome.Default", true},
+		{"msedge.exe", "공부 - 영어", "MSEdge", true},
+		{"chrome.exe", "PIP 모드", "Chrome", true},
+		{"chrome.exe", "재밌는 영상 - YouTube - Chrome", "Chrome", false},
+		{"chrome.exe", "재밌는 영상 - YouTube - Google Chrome", "Chrome", false},
+		{"msedge.exe", "재밌는 영상 - YouTube - 프로필 1 - Microsoft\u200b Edge", "MSEdge.msedge.Default", false},
+		{"msedge.exe", "재밌는 영상 - YouTube - [InPrivate] - Microsoft\u200b Edge", "MSEdge", false},
+		{"chrome.exe", "EBSi", "Chrome._crx_agimnkijcaahngcdmfeangaknmldooml", false},
+		{"chrome.exe", "EBSi", "Chrome.www.ebsi.co.kr_/", false},
+		{"chrome.exe", "DevTools - localhost", "Chrome.DevToolsApp", false},
+		{"chrome.exe", "Chrome", "Chrome.UserData.SystemProfile", false},
+		{"chrome.exe", "업데이트 중", "", false},
+		{"chrome.exe", "", "Chrome", false},
+		{"hwp.exe", "공부", "Hwp", false},
+	} {
+		if got := policy.NamedWindow(c.exe, c.title, func() string { return c.id }); got != c.want {
+			t.Errorf("%q %q %q → %v", c.exe, c.title, c.id, got)
+		}
+	}
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	w := WindowInfo{Hwnd: 3, Exe: "chrome.exe", Title: "공부", Named: true}
+	if res := g.HandleReport(Report{Foreground: &w, Windows: []WindowInfo{w}}); len(res.Minimize) != 1 {
+		t.Fatalf("내리지 않았다: %v", res.Minimize)
+	}
+	if g.st.Distractions["2026-03-02_m"] != 1 || !strings.Contains(g.notice.Text, "창 이름을 지우면") {
+		t.Fatalf("경고: %v %+v", g.st.Distractions, g.notice)
+	}
+	if got := policy.PageTitle("수학 - [InPrivate] - Microsoft\u200b Edge"); got != "수학" {
+		t.Fatal(got)
+	}
+}
+
 func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
 	now := at(9, 10)
 	g, _ := newTestGuard(t, &now)
