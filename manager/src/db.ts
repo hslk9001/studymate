@@ -14,6 +14,7 @@ import {
   updateDoc as fsUpdateDoc,
   type Firestore,
   type DocumentReference,
+  type Transaction,
   getDocs,
   getDocsFromServer,
   writeBatch,
@@ -236,8 +237,15 @@ export class Hub {
     this.learnKeys(this.parked);
     return this.learnKeys(v.people ?? []);
   }
+  private peopleDoc(people: Person[]): PeopleDoc {
+    return { people, ...(this.parked.length ? { parked: this.parked } : {}) };
+  }
   async savePeople(people: Person[]) {
-    await this.db.writeJson('config/people', { people, ...(this.parked.length ? { parked: this.parked } : {}) });
+    await this.db.writeJson('config/people', this.peopleDoc(people));
+  }
+  /** 서버의 지금 목록을 읽어서 고친다. 옛 목록으로 덮어쓰면 다른 기기에서 넣은 학생이 열쇠까지 사라진다 */
+  private async editPeople(change: (people: Person[]) => Person[]) {
+    await this.db.editJson<PeopleDoc>('config/people', { people: [] }, (v) => this.peopleDoc(change(this.learn(v))));
   }
 
   /** 서비스 모드: 운영자가 내보내거나 되돌린 학생을 사람 목록에 맞춘다 */
@@ -253,9 +261,11 @@ export class Hub {
       }),
     );
     if (!removed.size && !people.some((p) => blocked.has(p.id)) && this.parked.every((p) => blocked.has(p.id))) return;
-    const all = [...people, ...this.parked].filter((p) => !removed.has(p.id));
-    this.parked = all.filter((p) => blocked.has(p.id));
-    await this.savePeople(all.filter((p) => !blocked.has(p.id)));
+    await this.editPeople((now) => {
+      const all = [...now, ...this.parked].filter((p) => !removed.has(p.id));
+      this.parked = all.filter((p) => blocked.has(p.id));
+      return all.filter((p) => !blocked.has(p.id));
+    });
   }
   /** 학생들의 막힘 표시가 바뀔 때마다 부른다 */
   watchBlocked(people: Person[], cb: () => void): Unsub {
@@ -318,7 +328,7 @@ export class Hub {
   async saveGlobal(g: GlobalSettings, secrets?: Secrets) {
     g = serviceGlobal(g);
     if (isService()) secrets = passSecrets(this.cfg.hubId);
-    await this.db.writeJson('config/global', g);
+    await this.db.editJson('config/global', g, () => g);
     if (secrets) await this.db.writeJson('config/secrets', secrets);
     const people = await this.readPeople();
     const sec = secrets ?? (await this.readSecrets());
@@ -336,11 +346,8 @@ export class Hub {
     const d = this.person(personId);
     if (d.wiped) return;
     const glob = serviceGlobal(g ?? (await this.readGlobal()));
-    const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
-    for (const k of GLOBAL_KEYS) (s as unknown as Record<string, unknown>)[k] = glob[k];
-    await d.writeJson('config/settings', s);
     await d.writeJson('config/secrets', isService() ? passSecrets(personId) : (sec ?? (await this.readSecrets())));
-    await d.bump((c) => c);
+    await d.saveSettings(Object.fromEntries(GLOBAL_KEYS.map((k) => [k, glob[k]])));
   }
 
   /** 새 사람: 비밀 공간을 만들고 기본 규칙 + 공통 설정을 넣는다 */
@@ -354,20 +361,14 @@ export class Hub {
     // 과외 학생은 기본으로 잠금 없이, PIN 없이 시작
     if (kind === 'tutee') s.pcFollowTablet = false;
     await d.writeJson('config/settings', s);
-    await this.savePeople([...(await this.readPeople()), p]);
+    await this.editPeople((list) => [...list, p]);
     await this.pushGlobal(p.id);
     return p;
   }
 
   async updatePerson(id: string, patch: Partial<Omit<Person, 'id'>>) {
-    const list = await this.readPeople();
-    await this.savePeople(list.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-    if (patch.name) {
-      const d = this.person(id);
-      const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
-      await d.writeJson('config/settings', { ...s, studentName: patch.name });
-      await d.bump((c) => c);
-    }
+    await this.editPeople((list) => list.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    if (patch.name) await this.person(id).saveSettings({ studentName: patch.name });
   }
 
   /**
@@ -404,8 +405,7 @@ export class Hub {
     await claimSpaces([next.id], this.cfg.hubId);
     await this.person(id).copyTo(this.person(next.id));
     // 옛 공간을 닫다가 끊겨도 목록에 남아서 「이 사람 지우기」로 마저 닫을 수 있다
-    const list = await this.readPeople();
-    await this.savePeople(list.flatMap((p) => (p.id === id ? [{ ...p, email: '', ...next }, { ...p, name: `${p.name} (옛 연결)` }] : [p])));
+    await this.editPeople((list) => list.flatMap((p) => (p.id === id ? [{ ...p, email: '', ...next }, { ...p, name: `${p.name} (옛 연결)` }] : [p])));
     await this.pushGlobal(next.id);
     onMoved(next.id);
     await this.removePerson(id);
@@ -440,7 +440,7 @@ export class Hub {
   /** 기기 연결을 모두 끊고, 기록을 전부 지우고, 공간을 닫은 다음 목록에서 뺀다. 중간에 끊기면 목록에 남아서 다시 누를 수 있다 */
   async removePerson(id: string) {
     await this.clear(id);
-    await this.savePeople((await this.readPeople()).filter((p) => p.id !== id));
+    await this.editPeople((list) => list.filter((p) => p.id !== id));
   }
   private async clear(id: string) {
     const d = this.person(id);
@@ -602,6 +602,12 @@ export class Db {
   async writeJson(path: string, value: unknown, extra: Record<string, unknown> = {}) {
     await setDoc(this.ref(path), this.s({ data: JSON.stringify(value), updatedAt: Date.now(), ...extra }));
   }
+  /** 서버의 지금 값을 읽어서 고친다. 인터넷이 끊겼으면 실패한다: 옛 값으로 다른 기기가 고친 것을 덮어쓰지 않는다 */
+  async editJson<T>(path: string, fallback: T, change: (v: T) => T, tx?: Transaction): Promise<void> {
+    if (!tx) return runTransaction(this.fs, (t) => this.editJson(path, fallback, change, t));
+    const ref = this.ref(path);
+    tx.set(ref, this.s({ data: JSON.stringify(change(this.data(await tx.get(ref), fallback))), updatedAt: Date.now() }));
+  }
   watchJson<T>(path: string, fallback: T, cb: (v: T, exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
     return onSnapshot(
       this.ref(path),
@@ -641,9 +647,12 @@ export class Db {
   watchSettings(cb: (s: Settings, exists: boolean) => void, onErr?: (e: Error) => void) {
     return this.watchJson<Settings>('config/settings', defaultSettings(), (s, ex) => cb({ ...defaultSettings(), ...s }, ex), onErr);
   }
-  async saveSettings(s: Settings) {
-    await this.writeJson('config/settings', s);
-    await this.bump((c) => c);
+  /** 준 것만 바꾼다. 나머지는 서버의 지금 값 그대로 */
+  async saveSettings(patch: Partial<Settings>) {
+    await this.bump(
+      (c) => c,
+      (tx) => this.editJson<Partial<Settings>>('config/settings', {}, (s) => ({ ...defaultSettings(), ...s, ...patch }), tx),
+    );
   }
   watchSecrets(cb: (s: Secrets) => void) {
     return this.watchJson<Secrets>('config/secrets', { claudeApiKey: '' }, cb);
@@ -660,13 +669,15 @@ export class Db {
   watchCommand(cb: (c: Command) => void) {
     return this.watchJson<Command>('config/command', emptyCommand(), (c) => cb(normCommand(c)));
   }
-  async bump(mutate: (c: Command) => Command | void) {
+  /** also: 번호를 올리면서 함께 쓸 것. 하나만 되는 일이 없게 한 번에 쓴다 (일정만 바뀌고 번호가 그대로면 기기는 남이 바꾼 줄 안다) */
+  async bump(mutate: (c: Command) => Command | void, also?: (tx: Transaction) => Promise<void> | void) {
     // 서비스 규칙에서 명령은 선생님만 쓴다. 학생이 바꾼 것은 다른 기기가 10분 안에 스스로 다시 받는다
-    if (this.student && isService()) return;
+    if (this.student && isService()) return also && runTransaction(this.fs, async (tx) => also(tx));
     const ref = this.ref('config/command');
     await runTransaction(this.fs, async (tx) => {
       const snap = await tx.get(ref);
       const cur = normCommand(this.data<Command>(snap, emptyCommand()));
+      await also?.(tx);
       const draft = structuredClone(cur);
       const next = mutate(draft) ?? draft;
       next.rev = cur.rev + 1;
@@ -732,9 +743,7 @@ export class Db {
     return normSchedule(await this.readJson<Schedule | null>(`schedules/${date}`, null), date);
   }
   async saveSchedule(s: Schedule) {
-    s.updatedAt = Date.now();
-    await this.writeJson(`schedules/${s.date}`, s, { date: s.date, source: s.source });
-    await this.bump((c) => c);
+    await this.saveSchedules([s]);
   }
   /** 여러 날 일과표 (date IN, 30개씩 나눠 묻는다) */
   async readSchedulesIn(dates: string[]): Promise<Schedule[]> {
@@ -750,23 +759,13 @@ export class Db {
   }
   /** 여러 날 일과표를 한 번에 (기기에 알리는 bump 는 한 번만) */
   async saveSchedules(list: Schedule[]) {
+    if (!list.length) return;
     const now = Date.now();
-    for (const s of list) {
-      s.updatedAt = now;
-      await this.writeJson(`schedules/${s.date}`, s, { date: s.date, source: s.source });
-    }
-    if (list.length) await this.bump((c) => c);
-  }
-  async deleteScheduleItemsForDate(date: string) {
-    await this.writeJson(`schedules/${date}`, {
-      date,
-      items: [],
-      note: '',
-      source: 'manager',
-      paperSubmissionId: '',
-      updatedAt: Date.now(),
-    } satisfies Schedule, { date, source: 'manager' });
-    await this.bump((c) => c);
+    for (const s of list) s.updatedAt = now;
+    await this.bump(
+      (c) => c,
+      (tx) => list.forEach((s) => tx.set(this.ref(`schedules/${s.date}`), this.s({ data: JSON.stringify(s), updatedAt: now, date: s.date, source: s.source }))),
+    );
   }
 
   // ---- 제출물 ----

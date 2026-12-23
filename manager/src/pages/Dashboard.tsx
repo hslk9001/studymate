@@ -283,7 +283,7 @@ function ExamsCard() {
   const list = upcomingExams(settings.exams);
   const save = async (exams: Exam[], ok: string) => {
     try {
-      await db.saveSettings({ ...settings, exams });
+      await db.saveSettings({ exams });
       toast(ok);
       return true;
     } catch (e) {
@@ -367,7 +367,7 @@ function RewardCard({ progress, today }: { progress: RewardProgress | null; toda
   const name = person?.name ?? '학생';
   const save = async (reward: RewardGoal, ok: string) => {
     try {
-      await db.saveSettings({ ...settings, reward });
+      await db.saveSettings({ reward });
       toast(ok);
       setOpen(false);
     } catch (e) {

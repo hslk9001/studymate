@@ -36,7 +36,7 @@ export function Qna() {
             checked={settings.qnaAutoAi}
             onChange={async (e) => {
               try {
-                await db.saveSettings({ ...settings, qnaAutoAi: (e.target as HTMLInputElement).checked });
+                await db.saveSettings({ qnaAutoAi: (e.target as HTMLInputElement).checked });
                 toast('저장했어요');
               } catch (err) {
                 toast((err as Error).message, 'err');

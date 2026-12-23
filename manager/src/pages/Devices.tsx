@@ -65,7 +65,7 @@ function AiAppsView({ d }: { d: DeviceStatus }) {
   async function set(v: AiAppVerdict, rule: Rule) {
     setBusy(true);
     try {
-      await db.saveSettings({ ...settings, ...withRule(settings, d, v, rule) });
+      await db.saveSettings(withRule(settings, d, v, rule));
       toast(rule === 'allow' ? `${v.label}: 언제나 허용해요` : rule === 'block' ? `${v.label}: 집중 시간엔 막아요` : `${v.label}: AI 판단대로 해요`);
     } catch (e) {
       toast((e as Error).message, 'err');

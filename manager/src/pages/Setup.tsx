@@ -509,12 +509,7 @@ export function PersonForm({
     setBusy(true);
     try {
       const p = await hub.addPerson(name, kind, mode);
-      if (pin) {
-        const d = hub.person(p.id);
-        const s = await d.readJson<Record<string, unknown>>('config/settings', {});
-        await d.writeJson('config/settings', { ...s, ...(await pinFields(pin)) });
-        await d.bump((c) => c);
-      }
+      if (pin) await hub.person(p.id).saveSettings(await pinFields(pin));
       toast(`${p.name} 추가했어요`);
       setName('');
       setPin('');

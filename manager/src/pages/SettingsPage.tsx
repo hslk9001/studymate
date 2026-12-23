@@ -779,7 +779,7 @@ function SecuritySection() {
   const act = async (change: () => Promise<Partial<Settings>>, ok: string) => {
     setBusy(true);
     try {
-      await db.saveSettings({ ...settings, ...(await change()) });
+      await db.saveSettings(await change());
       toast(ok);
       return true;
     } catch (e) {
