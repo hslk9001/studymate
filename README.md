@@ -388,6 +388,7 @@ firebase deploy --only hosting             # 아이패드·홈 화면 앱용 로
 
 - 매니저 주소(예: `https://내아이디.github.io/studymate/`)를 열고 「구글로 시작하기」 → 호칭 넣기 → 학생 추가. 학생 기기 연결은 위의 5번과 같아요.
 - 학생 개인정보(이름, 일과표, 공부 사진)가 운영자의 Firebase에 저장되고, 운영자는 총괄 페이지에서 호칭·학생 이름·사용량을 볼 수 있다는 걸 미리 말해 주세요(가입 화면에도 나와요). 미성년자라면 보호자 동의도 받아 두는 게 좋아요.
+- 학생이나 계정을 지우면 기록도 바로 지워져요. 매일 백업을 켜 두었다면 백업에는 7일 동안 더 남아 있다가 사라져요.
 
 ### 총괄 페이지 (운영자 전용)
 
@@ -428,6 +429,13 @@ firebase deploy --only hosting
 3. AI 회사마다 월 사용 한도, Google Cloud 에 예산 알림 걸기(준비물 참고).
 4. 운영자 구글 계정과 GitHub 계정에 **2단계 인증** 켜기. 총괄 페이지는 로그인한 지 하루가 지나면 다시 로그인해야 해요.
 5. Firebase 콘솔 → Authentication → 로그인 방법에서 **Google 하나만** 켜 두기.
+6. **매일 백업**과 **데이터베이스 삭제 막기** 켜기. 계정을 빼앗기거나 실수로 지워도 7일 안의 기록으로 되돌릴 수 있어요. (백업 저장 비용이 조금 들어요.)
+   ```bash
+   cd firebase
+   firebase firestore:backups:schedules:create --recurrence DAILY --retention 7d
+   firebase firestore:databases:update "(default)" --delete-protection ENABLED
+   ```
+7. GitHub 저장소 → **Settings → Advanced Security** 에서 **Dependabot alerts** 켜기. 쓰고 있는 라이브러리에 취약점이 나오면 메일이 와요.
 
 ### 운영하면서
 
