@@ -314,7 +314,9 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 		return nil, fmt.Errorf("사용자 토큰: %w", err)
 	}
 	defer tok.Close()
-	tok = zzLimited(tok) // 시험: 관리자가 아닌 학생 계정처럼
+	if zzOn("limited") {
+		tok = zzLimited(tok)
+	}
 	var env *uint16
 	if err := windows.CreateEnvironmentBlock(&env, tok, false); err != nil {
 		return nil, fmt.Errorf("환경 변수: %w", err)
@@ -340,7 +342,15 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 	if err != nil {
 		log.Printf("화면 쪽 프로그램 권한: %v", err) // 보통 권한으로라도 켠다
 	}
-	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], sa, sa, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
+	saT := sa
+	if zzOn("nosa") {
+		sa, saT = nil, nil
+	}
+	if zzOn("nothread") {
+		saT = nil
+	}
+	log.Printf("ZZ sa=%v thread=%v", sa != nil, saT != nil)
+	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], sa, saT, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
 		return nil, fmt.Errorf("프로세스 만들기: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)

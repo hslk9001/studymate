@@ -4,10 +4,18 @@ package main
 
 import (
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+func zzOn(n string) bool {
+	b, _ := os.ReadFile(filepath.Join(dataDir(), "zz"))
+	return strings.Contains(string(b), n)
+}
 
 func zzLimited(tok windows.Token) windows.Token {
 	var out windows.Token
@@ -15,6 +23,9 @@ func zzLimited(tok windows.Token) windows.Token {
 	if r == 0 {
 		log.Printf("ZZ CreateRestrictedToken %v", err)
 		return tok
+	}
+	if zzOn("high") {
+		return out
 	}
 	sid, _ := windows.StringToSid("S-1-16-8192")
 	l := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid, Attributes: windows.SE_GROUP_INTEGRITY}}
