@@ -265,7 +265,7 @@ function DeviceRow({
   const status = d.locked ? '잠김' : online ? '사용 중' : '꺼짐/연결 안 됨';
 
   return (
-    <div class={`device ${d.locked ? 'is-locked' : ''} ${online ? '' : 'is-off'}`}>
+    <div class={`device ${d.locked ? 'is-locked' : ''}`}>
       <div class="device-head">
         <div class="device-title">
           <span class="device-icon">

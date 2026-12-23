@@ -12,7 +12,7 @@
   --glass: rgba(255, 255, 255, 0.9);
   --text: #111114;
   --text-2: #3a3a42;
-  --muted: #8b8b95;
+  --muted: #686872;
   --line: #ebebf0;
   --line-strong: #d9d9e0;
   --ink: #18181b;
@@ -25,11 +25,11 @@
   --primary-soft: #eeeefb;
   --primary-ring: rgba(104, 99, 184, 0.24);
   --on-primary: #ffffff;
-  --ok: #2f8f57;
+  --ok: #277a4a;
   --ok-soft: #eaf6ef;
-  --warn: #c0701e;
+  --warn: #a35a12;
   --warn-soft: #fdf3e6;
-  --bad: #e5484d;
+  --bad: #cd2f34;
   --bad-soft: #fdeeee;
   --bad-ink: #b42318;
   --info: #6863b8;
@@ -73,7 +73,7 @@
     --glass: rgba(23, 23, 27, 0.88);
     --text: #f2f2f5;
     --text-2: #c9c9d1;
-    --muted: #8e8e99;
+    --muted: #9b9ba6;
     --line: #2a2a31;
     --line-strong: #3b3b44;
     --ink: #f2f2f5;
@@ -356,7 +356,7 @@ ul.plain {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--bad);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 18px;
@@ -495,7 +495,7 @@ ul.plain {
 .btn.ok {
   background: var(--ok);
   border-color: var(--ok);
-  color: #fff;
+  color: var(--on-primary);
 }
 .btn.ok:hover:not(:disabled) {
   background: var(--ok);
@@ -963,7 +963,7 @@ button.photo-empty {
   padding: 0 6px;
   border-radius: 6px;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.7rem;
   font-weight: 700;
   line-height: 1.6;
@@ -1898,9 +1898,6 @@ button.link {
   border-color: color-mix(in srgb, var(--bad) 40%, var(--line));
   box-shadow: inset 0 3px 0 var(--bad);
 }
-.device.is-off {
-  opacity: 0.75;
-}
 .device-head {
   display: flex;
   justify-content: space-between;
@@ -2142,7 +2139,7 @@ button.link {
 }
 .person-icon.tutee {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 .mode-select select {
   padding: 4px 32px 4px 10px;

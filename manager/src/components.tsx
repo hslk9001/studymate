@@ -29,6 +29,9 @@ function useDialog(box: { current: HTMLElement | null }, onClose: () => void) {
     const scroll = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     if (!box.current?.contains(before)) box.current?.focus();
+    // 화면 읽어 주는 기능이 무슨 창인지 말하게
+    const title = box.current?.querySelector('h2, h3')?.textContent;
+    if (title && !box.current!.hasAttribute('aria-label')) box.current!.setAttribute('aria-label', title);
     const h = (e: KeyboardEvent) => {
       const all = [...document.querySelectorAll('[aria-modal]')];
       if (all[all.length - 1] !== box.current) return; // 겹쳐 뜨면 맨 위 창만

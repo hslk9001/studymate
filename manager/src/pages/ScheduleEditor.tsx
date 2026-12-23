@@ -603,6 +603,7 @@ function ItemModal({
         <h4>복습 퀴즈</h4>
         <div class="row wrap">
           <select
+            aria-label="복습 퀴즈 내는 방법"
             value={it.quiz.mode}
             onChange={(e) => set({ quiz: { ...it.quiz, mode: (e.target as HTMLSelectElement).value as ScheduleItem['quiz']['mode'] } })}
           >
@@ -629,6 +630,7 @@ function ItemModal({
                 <div class="row">
                   <b>Q{qi + 1}</b>
                   <select
+                    aria-label={`${qi + 1}번 문제 종류`}
                     value={q.type}
                     onChange={(e) => {
                       const type = (e.target as HTMLSelectElement).value as QuizQuestion['type'];

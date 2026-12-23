@@ -10,10 +10,10 @@ colors:
   surface-2: "#f6f6f9"
   line: "#ebebf0"
   text: "#111114"
-  muted: "#8b8b95"
-  ok: "#2f8f57"
-  warn: "#c0701e"
-  bad: "#e5484d"
+  muted: "#686872"
+  ok: "#277a4a"
+  warn: "#a35a12"
+  bad: "#cd2f34"
 typography:
   body:
     fontFamily: "-apple-system, 'Apple SD Gothic Neo', Pretendard, 'Noto Sans KR', 'Segoe UI', sans-serif"
@@ -77,10 +77,10 @@ components:
 - **Paper White** (#ffffff): 기본 바탕과 카드 바탕.
 - **Cloud Gray** (#f6f6f9): 보조 바탕, 부가 카드.
 - **Hairline** (#ebebf0): 카드와 구분선 테두리.
-- **Ash Text** (#8b8b95): 설명과 비활성 글씨.
+- **Ash Text** (#686872): 설명과 비활성 글씨.
 
 ### Status
-- **Done Green** (#2f8f57), **Wait Amber** (#c0701e), **Stop Red** (#e5484d): 완료, 대기, 잠금과 오류를 알릴 때만 써요.
+- **Done Green** (#277a4a), **Wait Amber** (#a35a12), **Stop Red** (#cd2f34): 완료, 대기, 잠금과 오류를 알릴 때만 써요.
 
 ### Named Rules
 **The One Accent Rule.** 한 화면에서 보라는 가장 중요한 한 요소에만 써요.

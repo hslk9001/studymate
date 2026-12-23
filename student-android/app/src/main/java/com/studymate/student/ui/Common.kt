@@ -66,11 +66,11 @@ object C {
     val SkySoft = Color(0xFFEDF2FB)
     val Violet = Primary
     val VioletSoft = PrimarySoft
-    val Ok = Color(0xFF2F8F57)
+    val Ok = Color(0xFF277A4A)
     val OkSoft = Color(0xFFEAF6EF)
-    val Warn = Color(0xFFC0701E)
+    val Warn = Color(0xFFA35A12)
     val WarnSoft = Color(0xFFFDF3E6)
-    val Bad = Color(0xFFE5484D)
+    val Bad = Color(0xFFCD2F34)
     val BadInk = Color(0xFFB42318)
     val BadSoft = Color(0xFFFDEEEE)
     /** 연속 기록 (예전 주황) → 이제는 차분한 회색 바탕 + 검은 글자 */
@@ -78,7 +78,7 @@ object C {
     val FireSoft = Color(0xFFF6F6F9)
     val Text = Color(0xFF111114)
     val Text2 = Color(0xFF3A3A42)
-    val Muted = Color(0xFF8B8B95)
+    val Muted = Color(0xFF686872)
     val Line = Color(0xFFEBEBF0)
     val LineStrong = Color(0xFFD9D9E0)
     val Bg = Color.White

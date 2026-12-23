@@ -426,7 +426,7 @@ function FeatureRoutes({
                 <span class="muted small">{f.help}</span>
               </div>
               <div class="route-pick">
-                <select value={cur} onChange={(e) => setRoute(f.id, (e.target as HTMLSelectElement).value)}>
+                <select value={cur} aria-label={`${f.label}에 쓸 AI`} onChange={(e) => setRoute(f.id, (e.target as HTMLSelectElement).value)}>
                   <option value="">
                     기본 AI ({PROVIDER_LABEL[g.provider]} · {modelLabel(defaultModelFor(g.provider, g))})
                   </option>
