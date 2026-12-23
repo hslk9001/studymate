@@ -5,7 +5,7 @@
 //   users/{uid}      — 본인만 읽고 쓴다
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, deleteUser, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
@@ -211,6 +211,26 @@ export async function putInvite(c: FbConfig, owner: User, email: string, inv: In
   }
 }
 
+/** 로그인한 지 얼마 안 됐는지. 구글 로그인 계정은 방금 로그인한 사람만 지울 수 있다 (5분) */
+export async function freshLogin(u: User): Promise<boolean> {
+  return Date.now() - Date.parse((await u.getIdTokenResult()).authTime) < 4 * 60_000;
+}
+
+/** 이 공간의 주인인지 (아니면 매니저 코드로 들어온 공동 관리자) */
+export async function ownsSpace(c: FbConfig, u: User, fid: string): Promise<boolean> {
+  return (await getDoc(doc(handle(c).fs, `families/${fid}/config/meta`))).get('owner') === u.uid;
+}
+
+/** 계정에 저장한 링크와 로그인 계정 자체를 지운다. 학생 기록은 먼저 Hub.wipeAll 로 지운다 */
+export async function deleteAccount(c: FbConfig, u: User) {
+  try {
+    await deleteDoc(doc(handle(c).fs, `users/${u.uid}`));
+    await deleteUser(u);
+  } catch (e) {
+    explain(e);
+  }
+}
+
 export async function deleteInvite(c: FbConfig, email: string) {
   try {
     await deleteDoc(doc(handle(c).fs, `invites/${normEmail(email)}`));
@@ -268,7 +288,7 @@ const blockPaths = (uid: string, hubId: string | null) => [`owners/${uid}`, ...(
 export function watchBlocked(c: FbConfig, uid: string, hubId: string, cb: () => void): () => void {
   const { fs } = handle(c);
   const offs = blockPaths(uid, hubId).map((p) =>
-    onSnapshot(doc(fs, p), { includeMetadataChanges: true }, (s) => !s.metadata.fromCache && s.get('blocked') && cb(), () => {}),
+    onSnapshot(doc(fs, p), { includeMetadataChanges: true }, (s) => !s.metadata.fromCache && s.get('blocked') && s.get('blocked') !== 'removed' && cb(), () => {}),
   );
   return () => offs.forEach((f) => f());
 }

@@ -232,6 +232,36 @@ export function People() {
           이 기기에서 로그아웃
         </button>
       </section>
+
+      {isService() && user && (
+        <section class="card">
+          <h3>계정 지우기</h3>
+          <p class="muted small">
+            모든 학생의 기록, 사람 목록, 구글 로그인 계정 정보를 서버에서 지워요. 학생 기기는 모두 연결이 끊겨요. 되돌릴 수 없어요. (매니저 코드로 함께 관리하는 사람 목록이면 내 계정만 지워지고 학생 기록은 주인에게 남아요)
+          </p>
+          <button
+            class="btn ghost danger-text"
+            disabled={busy}
+            onClick={() =>
+              act(async () => {
+                const a = await loadAuth();
+                if (!(await a.freshLogin(user))) throw new Error('안전을 위해 로그아웃했다가 다시 로그인한 다음, 5분 안에 눌러 주세요.');
+                const mine = await a.ownsSpace(fb, user, hub.cfg.hubId);
+                if (prompt(mine ? `학생 ${people.length}명의 기록과 계정을 모두 지워요. 되돌릴 수 없어요.\n\n지우려면 「계정 지우기」라고 넣어 주세요.` : '내 계정을 지워요. 지우려면 「계정 지우기」라고 넣어 주세요.')?.trim() !== '계정 지우기') return;
+                if (mine) {
+                  for (const p of people) if (p.email) await a.deleteInvite(fb, p.email).catch(() => {});
+                  await hub.wipeAll((d, n) => setProgress(`${d}/${n}명 지우는 중…`));
+                }
+                await a.deleteAccount(fb, user);
+                saveHubConfig(null);
+                location.replace(location.pathname);
+              })
+            }
+          >
+            {busy && progress ? progress : '계정과 모든 기록 지우기'}
+          </button>
+        </section>
+      )}
     </div>
   );
 }
@@ -255,7 +285,7 @@ function PersonRow({
   managerName: string;
   fb: { projectId: string; apiKey: string };
 }) {
-  const { hub, selectPerson, toast } = useApp();
+  const { hub, people, selectPerson, toast } = useApp();
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(p.name);
   const [kind, setKind] = useState<PersonKind>(p.kind);
@@ -399,13 +429,19 @@ function PersonRow({
           )}
 
           <h4 class="danger-text">삭제</h4>
+          <p class="muted small">기기 연결을 끊고 이 사람의 기록을 서버에서 모두 지워요.</p>
           <button
             class="btn ghost danger-text"
             disabled={busy}
             onClick={() => {
-              if (!confirm(`「${p.name}」 학생을 목록에서 지울까요? 그 사람 기기는 모두 연결이 끊겨요. (기록은 남아요)`)) return;
+              const typed = prompt(`「${p.name}」을(를) 지우면 기기 연결이 모두 끊기고 일과표·인증 기록·질문까지 전부 지워져요. 되돌릴 수 없어요.\n\n지우려면 이름을 똑같이 넣어 주세요.`);
+              if (typed === null) return;
+              if (typed.trim() !== p.name.trim()) return void act(async () => Promise.reject(new Error('이름이 달라서 지우지 않았어요')));
               void act(async () => {
                 if (p.email && user) await (await loadAuth()).deleteInvite(fb, p.email).catch(() => {});
+                // 보고 있던 사람이 사라지면 화면이 바뀐다: 다음 사람의 「사람 관리」로 먼저 옮겨 둔다
+                const next = people.find((x) => x.id !== p.id);
+                if (current && next) selectPerson(next.id, { tab: 'people' });
                 await hub.removePerson(p.id);
                 toast('지웠어요');
               });

@@ -35,6 +35,8 @@ jobs:
           cache: npm
           cache-dependency-path: manager/package-lock.json
       - run: npm ci
+      - name: 알려진 취약점 확인
+        run: npm audit || echo "::warning::알려진 취약점이 있어요. npm audit fix 로 올려 주세요."
       - run: npm run build
         env:
           # 저장소 Settings → Secrets and variables → Actions → Variables (선택). 구글 로그인에 써요.

@@ -90,6 +90,8 @@ async function scanSpaces(db) {
     if (d.id === 'roster') s.roster = { title: text(d.get('title')), at: num(d.get('at')), people: Array.isArray(d.get('people')) ? d.get('people').slice(0, 300) : [] };
     spaces.set(fid, s);
   }
+  // 선생님이 지운 공간은 비어 있다. 퇴장·되돌리기 대상도 아니다
+  for (const [fid, s] of spaces) if (s.blocked === 'removed') spaces.delete(fid);
   return spaces;
 }
 
@@ -194,7 +196,7 @@ async function spaceStats({ db }, fid) {
 
 async function metaOf(db, fid) {
   const meta = /^[A-Za-z0-9]{24,64}$/.test(fid || '') ? await db.doc(`families/${fid}/config/meta`).get() : null;
-  if (!meta?.exists) throw new ApiError(404, '그런 공간이 없어요.');
+  if (!meta?.exists || meta.get('blocked') === 'removed') throw new ApiError(404, '그런 공간이 없어요.');
   return meta;
 }
 

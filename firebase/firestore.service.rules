@@ -47,6 +47,9 @@ service cloud.firestore {
       allow update: if google() && resource.data.owner == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hub'])
         && request.resource.data.hub is string && request.resource.data.hub.size() == 64;
+      // 선생님이 학생(또는 계정)을 지우면 공간을 영영 닫는다. 되돌리기는 없다: 연결 코드를 아는 기기도 더는 못 읽고 못 쓴다
+      allow update: if teaches(fid) && !('blocked' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked']) && request.resource.data.blocked == 'removed';
     }
 
     // 공동 관리자 (보호자 휴대폰처럼 다른 구글 계정). 매니저 연결 코드의 공간 id 를 알아야만 증거를 만들 수 있다
@@ -54,6 +57,7 @@ service cloud.firestore {
       allow create, update: if google() && request.auth.uid == uid && hasMeta(fid) && !blocked(fid)
         && request.resource.data.keys().hasOnly(['proof', 'at'])
         && hashing.sha256(request.resource.data.proof).toHexString().lower() == meta(fid).hub;
+      allow delete: if google() && request.auth.uid == uid;
     }
 
     // 공간 안의 문서. 읽기는 공간 id 를 아는 기기, 쓰기는 주인이 등록된 공간만
@@ -61,7 +65,7 @@ service cloud.firestore {
       function open() {
         return fid.size() >= 24 && col != 'managers' && !(col == 'config' && docId == 'meta') && hasMeta(fid) && !blocked(fid);
       }
-      allow read: if fid.size() >= 24 && col != 'managers' && !(col == 'config' && docId == 'meta')
+      allow read: if fid.size() >= 24 && col != 'managers'
         && (col in ['config', 'schedules'] || !blocked(fid));
       allow write: if open() && teaches(fid);
       // 학생 기기가 쓰는 것. 지우기는 없다

@@ -15,6 +15,8 @@ import {
   type Firestore,
   type DocumentReference,
   getDocs,
+  getDocsFromServer,
+  writeBatch,
   deleteDoc,
   deleteField,
   connectFirestoreEmulator,
@@ -166,6 +168,9 @@ interface PeopleDoc {
   parked?: Person[];
 }
 
+/** 공간 안에서 기록이 쌓이는 곳: 매니저·학생 웹·태블릿(Remote.kt, Sync.kt)·PC(guard.go)가 쓰는 곳 전부 */
+const COLS = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests', 'reports'];
+
 export class Hub {
   readonly db: Db;
   private dbs = new Map<string, Db>();
@@ -221,11 +226,18 @@ export class Hub {
 
   /** 서비스 모드: 운영자가 내보내거나 되돌린 학생을 사람 목록에 맞춘다 */
   async syncBlocked() {
+    if (this.db.wiped) return;
     const people = await this.readPeople();
-    const all = [...people, ...this.parked];
     const blocked = new Set<string>();
-    await Promise.all(all.map(async (p) => (await getDoc(this.person(p.id).ref('config/meta'))).get('blocked') && blocked.add(p.id)));
-    if (!people.some((p) => blocked.has(p.id)) && this.parked.every((p) => blocked.has(p.id))) return;
+    const removed = new Set<string>(); // 지우다가 목록에서 빼기 전에 끊긴 학생
+    await Promise.all(
+      [...people, ...this.parked].map(async (p) => {
+        const b = (await getDoc(this.person(p.id).ref('config/meta'))).get('blocked');
+        if (b) (b === 'removed' ? removed : blocked).add(p.id);
+      }),
+    );
+    if (!removed.size && !people.some((p) => blocked.has(p.id)) && this.parked.every((p) => blocked.has(p.id))) return;
+    const all = [...people, ...this.parked].filter((p) => !removed.has(p.id));
     this.parked = all.filter((p) => blocked.has(p.id));
     await this.savePeople(all.filter((p) => !blocked.has(p.id)));
   }
@@ -306,6 +318,7 @@ export class Hub {
 
   async pushGlobal(personId: string, g?: GlobalSettings, sec?: Secrets) {
     const d = this.person(personId);
+    if (d.wiped) return;
     const glob = serviceGlobal(g ?? (await this.readGlobal()));
     const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
     for (const k of GLOBAL_KEYS) (s as unknown as Record<string, unknown>)[k] = glob[k];
@@ -363,12 +376,26 @@ export class Hub {
     return { ...this.cfg, key: hubKey };
   }
 
-  /** 목록에서만 뺀다 (기록은 남는다). 그 사람 기기는 모두 연결을 끊는다 */
+  /** 기기 연결을 모두 끊고, 기록을 전부 지우고, 공간을 닫은 다음 목록에서 뺀다. 중간에 끊기면 목록에 남아서 다시 누를 수 있다 */
   async removePerson(id: string) {
-    const d = this.person(id);
-    const devs = await d.listDeviceIds();
-    for (const dev of devs) await d.removeDevice(dev).catch(() => {});
+    await this.clear(id);
     await this.savePeople((await this.readPeople()).filter((p) => p.id !== id));
+  }
+  private async clear(id: string) {
+    const d = this.person(id);
+    for (const dev of await d.listDeviceIds()) await d.removeDevice(dev);
+    await d.wipe();
+  }
+
+  /** 모든 학생과 사람 목록까지 지운다 (계정 지우기) */
+  async wipeAll(onStep?: (done: number, total: number) => void) {
+    const people = await this.readPeople();
+    this.db.wiped = true; // 지우는 동안 목록을 고치지 않는다
+    for (const [i, p] of people.entries()) {
+      onStep?.(i, people.length);
+      await this.clear(p.id);
+    }
+    await this.db.wipe();
   }
 }
 
@@ -453,6 +480,7 @@ export class Db {
   readonly fs: Firestore;
   private shared: SharedFs;
   private closed = false;
+  wiped = false;
   private k: Key | null;
 
   /** student: 학생 웹이 연 공간 */
@@ -952,13 +980,11 @@ export class Db {
 
   /**
    * 이 공간의 모든 기록을 key 로 다시 잠근다 (예전 잠기지 않은 기록, 같은 키로 잠긴 기록 모두 괜찮다).
-   * 컬렉션 목록: 매니저·학생 웹·태블릿(Remote.kt, Sync.kt)·PC(guard.go)가 쓰는 곳 전부.
    */
   async reseal(key: string) {
     const next = keyOf(key);
     if (!next) throw new Error('키 모양이 틀렸어요');
-    const cols = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests', 'reports'];
-    for (const c of cols) {
+    for (const c of COLS) {
       const snap = await getDocs(collection(this.fs, `${this.base()}/${c}`));
       for (const d of snap.docs) {
         if (c === 'config' && (d.id === 'meta' || d.id === 'ping')) continue; // 서비스 규칙이 owner 를 읽는다
@@ -971,6 +997,26 @@ export class Db {
       }
     }
     this.setKey(key);
+  }
+
+  /**
+   * 기록을 모두 지우고 공간을 닫는다. 「연결 끊김」 명령(config/command)과 주인 표시(config/meta)만 남긴다:
+   * 꺼져 있던 기기도 다음에 켜지면 그걸 보고 멈춰야 한다.
+   */
+  async wipe() {
+    this.wiped = true; // 설정이 없어졌다고 화면이 다시 만들지 않게
+    const N = 200;
+    // config 는 마지막에, 공간 닫기와 한 번에
+    for (const c of ['notify', 'pushSubs', ...COLS.filter((x) => x !== 'config'), 'config']) {
+      for (;;) {
+        const snap = await getDocsFromServer(query(collection(this.fs, `${this.base()}/${c}`), limit(N)));
+        const batch = writeBatch(this.fs);
+        for (const d of snap.docs) if (c !== 'config' || (d.id !== 'meta' && d.id !== 'command')) batch.delete(d.ref);
+        if (c === 'config' && isService()) batch.update(this.ref('config/meta'), { blocked: 'removed' });
+        await batch.commit();
+        if (snap.size < N) break;
+      }
+    }
   }
 
   /** 처음 연결할 때 Firestore 규칙/권한이 맞는지 확인 (쓰기→읽기). */

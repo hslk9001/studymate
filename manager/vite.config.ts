@@ -1,7 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import preact from '@preact/preset-vite';
 
 // 빌드마다 바뀌는 값. 웹앱이 version.json 과 비교해서 새 버전이면 새로고침한다 (src/update.ts)
 const BUILD_ID = process.env.GITHUB_SHA || (process.env.NODE_ENV === 'production' ? `local-${Date.now()}` : 'dev');
@@ -49,7 +48,7 @@ function csp(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [preact(), versionFile(), csp()],
+  plugins: [versionFile(), csp()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   build: {
     target: 'safari15',
