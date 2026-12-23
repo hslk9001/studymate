@@ -3,21 +3,21 @@ import {
   getFirestore,
   doc,
   collection,
-  setDoc,
+  setDoc as fsSetDoc,
   getDoc,
   onSnapshot,
   query,
   where,
   orderBy,
   limit,
-  runTransaction,
-  updateDoc,
+  runTransaction as fsRunTransaction,
+  updateDoc as fsUpdateDoc,
   type Firestore,
   type DocumentReference,
   getDocs,
   getDocsFromServer,
   writeBatch,
-  deleteDoc,
+  deleteDoc as fsDeleteDoc,
   deleteField,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
@@ -47,9 +47,14 @@ import {
 } from './types';
 import { upgradeModels } from './models';
 import { AI_BASE, authAppName, isService, passSecrets, SERVICE_PROJECT } from './service';
-import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson } from './util';
+import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson, saving } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 import { DEVICE, QUESTION, SCHEDULE, shape, SUBMISSION, USAGE } from './shape';
+
+const setDoc = ((...a: Parameters<typeof fsSetDoc>) => saving(fsSetDoc(...a))) as typeof fsSetDoc;
+const updateDoc = ((...a: Parameters<typeof fsUpdateDoc>) => saving(fsUpdateDoc(...a))) as typeof fsUpdateDoc;
+const deleteDoc = ((...a: Parameters<typeof fsDeleteDoc>) => saving(fsDeleteDoc(...a))) as typeof fsDeleteDoc;
+const runTransaction = ((...a: Parameters<typeof fsRunTransaction>) => saving(fsRunTransaction(...a))) as typeof fsRunTransaction;
 
 export interface LocalConfig {
   projectId: string;

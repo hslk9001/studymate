@@ -826,7 +826,7 @@ function SecuritySection() {
               PIN {settings.pinHash ? '바꾸기' : '정하기'}
             </button>
           </form>
-          <label>
+          <label class="block">
             PIN으로 풀리는 시간 (분)
             <Num v={s.pinUnlockMinutes} min={5} max={600} set={(n) => set({ pinUnlockMinutes: n })} />
           </label>

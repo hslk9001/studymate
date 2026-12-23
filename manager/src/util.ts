@@ -88,6 +88,19 @@ export function koError(e: unknown): string {
   return `잘 안 됐어요. 다시 해 주세요. (${m})`;
 }
 
+/** 저장이 8초 넘게 안 끝나면 끝날 때까지 화면 아래에 알려 준다 (components.tsx Toasts). 와이파이만 잡히고 인터넷이 먹통이면 브라우저는 「끊김」이라고 하지 않는다 */
+export async function saving<T>(p: Promise<T>): Promise<T> {
+  let told = 0;
+  const tell = (detail: number) => window.dispatchEvent(new CustomEvent('studymate-slow', { detail }));
+  const t = setTimeout(() => tell((told = 1)), 8000);
+  try {
+    return await p;
+  } finally {
+    clearTimeout(t);
+    if (told) tell(-1);
+  }
+}
+
 /** 받침에 맞는 조사: josa('민수', '이', '가') → 「민수가」. 한글로 끝나지 않으면 「Tom이(가)」 */
 export function josa(word: string, a: string, b: string): string {
   const c = /([가-힣A-Za-z0-9])[^가-힣A-Za-z0-9]*$/.exec(word)?.[1] ?? '';

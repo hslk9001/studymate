@@ -81,11 +81,15 @@ function PhotoFull({ b64, alt, onClose }: { b64: string; alt: string; onClose: (
 /** 화면 아래 알림. 인터넷이 끊긴 동안에는 그것도 계속 보여 준다 (그 사이 저장한 것은 연결되면 Firestore 가 올린다) */
 export function Toasts({ list }: { list: { id: number; msg: string; err: boolean }[] }) {
   const [off, setOff] = useState(!navigator.onLine);
+  const [slow, setSlow] = useState(0); // 오래 안 끝나는 저장의 수 (util.ts saving)
   useEffect(() => {
     const h = () => setOff(!navigator.onLine);
     window.addEventListener('online', h);
     window.addEventListener('offline', h);
+    const s = (e: Event) => setSlow((n) => n + (e as CustomEvent<number>).detail);
+    window.addEventListener('studymate-slow', s);
     return () => {
+      window.removeEventListener('studymate-slow', s);
       window.removeEventListener('online', h);
       window.removeEventListener('offline', h);
     };
@@ -97,7 +101,7 @@ export function Toasts({ list }: { list: { id: number; msg: string; err: boolean
           {t.msg}
         </div>
       ))}
-      {off && <div class="toast">인터넷이 끊겼어요. 연결되면 이어서 저장하니 앱을 닫지 마세요.</div>}
+      {(off || slow > 0) && <div class="toast">{off ? '인터넷이 끊겼어요. 연결되면 이어서 저장하니' : '인터넷이 느려요. 아직 저장하는 중이니'} 앱을 닫지 마세요.</div>}
     </div>
   );
 }
