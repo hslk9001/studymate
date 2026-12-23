@@ -5,16 +5,19 @@
 /** 견본. 함수면 「없어도 되는 칸」, '*' 는 이름이 정해지지 않은 칸들 */
 type Tmpl = string | number | boolean | [Tmpl] | (() => Tmpl) | { [k: string]: Tmpl };
 
+/** 지어낸 기록 하나가 수천 줄·수백만 글자여도 화면이 굳지 않게 여기까지만 읽는다 */
+const MOST = 300, LONGEST = 20_000;
+
 const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function shape(v: unknown, t: Tmpl): any {
   if (typeof t === 'function') return kindOf(v) === kindOf(t()) ? shape(v, t()) : undefined;
-  if (Array.isArray(t)) return Array.isArray(v) ? v.map((x) => shape(x, t[0])) : [];
-  if (typeof t !== 'object') return typeof v === typeof t ? v : t;
+  if (Array.isArray(t)) return Array.isArray(v) ? v.slice(0, MOST).map((x) => shape(x, t[0])) : [];
+  if (typeof t !== 'object') return typeof v !== typeof t ? t : typeof v === 'string' ? v.slice(0, LONGEST) : v;
   const o = (kindOf(v) === 'object' ? v : {}) as Record<string, unknown>;
   const each = '*' in t;
-  return { ...o, ...Object.fromEntries(Object.keys(each ? o : t).map((k) => [k, shape(o[k], each ? t['*'] : t[k])])) };
+  return { ...(each ? {} : o), ...Object.fromEntries(Object.keys(each ? o : t).slice(0, MOST).map((k) => [k, shape(o[k], each ? t['*'] : t[k])])) };
 }
 
 const QUIZ_Q = { id: '', type: 'short', q: '', choices: [''] as [string], answer: '', explanation: '' };

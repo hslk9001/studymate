@@ -1064,7 +1064,7 @@ export function upcomingDates(from: string, n: number): string[] {
 }
 
 // ---- 학생 기기가 쓴 문서 읽기. 칸의 종류가 틀리면 기본값 (shape.ts) ----
-const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
+const str = (v: unknown, d = ''): string => shape(v, d);
 
 function toSub(id: string, f: (k: string) => unknown, day: string): Omit<Submission, 'photo'> {
   const date = str(f('date'), day);

@@ -24,3 +24,10 @@ test('멀쩡한 기록은 그대로 둔다', () => {
   const s = { date: '2026-12-24', items: [{ id: 'a', start: '09:00', end: '10:00', title: 't', subject: '', detail: '', kind: 'study', requirePhoto: true, criteria: '', quiz: { mode: 'none', count: 3, questions: [] }, later: 1 }], note: 'n', source: 'manager', paperSubmissionId: '', updatedAt: 3 };
   assert.deepEqual(shape(s, SCHEDULE), s);
 });
+
+test('지어낸 수천 줄·수백만 글자는 잘라서 읽는다', () => {
+  const s = shape({ note: '가'.repeat(900_000), items: Array.from({ length: 15_000 }, (_, i) => ({ id: String(i) })) }, SCHEDULE);
+  assert.deepEqual([s.items.length, s.items[299].id, s.note.length], [300, '299', 20_000]);
+  const many = Object.fromEntries(Array.from({ length: 15_000 }, (_, i) => [`k${i}`, {}]));
+  assert.equal(Object.keys(shape({ today: { items: many } }, DEVICE).today.items).length, 300);
+});
