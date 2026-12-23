@@ -46,7 +46,7 @@ import {
 } from './types';
 import { upgradeModels } from './models';
 import { AI_BASE, authAppName, isService, passSecrets } from './service';
-import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
+import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 
 export interface LocalConfig {
@@ -431,7 +431,7 @@ function acquireFs(cfg: { projectId: string; apiKey: string }): SharedFs {
     const app = initializeApp({ apiKey: cfg.apiKey, projectId: cfg.projectId }, `studymate-${++appSeq}`);
     const fs = getFirestore(app);
     // 개발/테스트용: localStorage 에 'studymate.emulator' = 'localhost:8080' 이면 로컬 에뮬레이터에 붙는다
-    const emu = localStorage.getItem('studymate.emulator');
+    const emu = devFlag('studymate.emulator');
     if (emu) {
       const [host, port] = emu.split(':');
       connectFirestoreEmulator(fs, host, Number(port));
@@ -879,7 +879,7 @@ export class Db {
       data: safeJson<SubmissionData>(f('data'), { title: '', subject: '', attempt: 1 }),
     });
     try {
-      const emu = localStorage.getItem('studymate.emulator');
+      const emu = devFlag('studymate.emulator');
       const root = emu ? `http://${emu}/v1` : 'https://firestore.googleapis.com/v1';
       const parent = `projects/${this.cfg.projectId}/databases/(default)/documents/${this.base()}`;
       const out: Omit<Submission, 'photo'>[] = [];

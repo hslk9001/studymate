@@ -177,3 +177,6 @@ export function mdLabel(key: string): string {
   const [, m, d] = key.split('-').map(Number);
   return `${m}/${d}`;
 }
+
+/** 시험용 설정 (에뮬레이터 주소 등). 배포한 웹에서는 늘 null 이라, 누가 저장소에 넣어도 데이터가 다른 서버로 가지 않는다 */
+export const devFlag = (key: string): string | null => (import.meta.env.DEV ? localStorage.getItem(key) : null);

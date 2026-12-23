@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import preact from '@preact/preset-vite';
 
@@ -15,9 +16,40 @@ function versionFile(): Plugin {
   };
 }
 
+/**
+ * 우리 코드와 정해 둔 서버 말고는 아무것도 실행하거나 부르지 못하게 하는 정책(CSP).
+ * GitHub Pages 는 응답 머리글을 못 바꿔서 <meta> 로 넣는다 (액자 막기는 meta 로 안 돼서 화면마다 첫 스크립트가 한다).
+ */
+function csp(): Plugin {
+  const dev = process.env.NODE_ENV === 'development'; // 시험용 빌드만 로컬 에뮬레이터에 붙는다
+  const ai = process.env.VITE_AI_BASE ? [new URL(process.env.VITE_AI_BASE).origin] : ['https://api.anthropic.com', 'https://api.openai.com', 'https://generativelanguage.googleapis.com'];
+  return {
+    name: 'csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+        const policy = [
+          "default-src 'self'",
+          `script-src 'self' ${inline.join(' ')} https://apis.google.com`, // 구글 로그인 창
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data: blob:",
+          `connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com ${ai.join(' ')}${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
+          'frame-src https://*.firebaseapp.com',
+          "object-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+        ].join('; ');
+        return html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`);
+      },
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [preact(), versionFile()],
+  plugins: [preact(), versionFile(), csp()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   build: {
     target: 'safari15',

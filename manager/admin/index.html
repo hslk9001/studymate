@@ -12,6 +12,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="스터디메이트 총괄" />
     <script>
+      // 다른 사이트가 이 화면을 액자(iframe)에 넣고 몰래 누르게 하지 못하게
+      if (top !== self) document.documentElement.style.display = 'none';
       // 화면 모양 (src/look.ts 와 같은 규칙): 애플 기기면 리퀴드 글래스. ?look=glass | flat | auto
       (function () {
         try {

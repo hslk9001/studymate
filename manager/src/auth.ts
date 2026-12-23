@@ -9,7 +9,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, sig
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
-import { randomId, safeJson } from './util';
+import { devFlag, randomId, safeJson } from './util';
 import { authAppName, isService } from './service';
 
 export interface FbConfig {
@@ -40,12 +40,12 @@ function handle(c: FbConfig): AuthHandle {
       getApps().find((a) => a.name === name) ?? initializeApp({ apiKey: c.apiKey, projectId: c.projectId, authDomain: `${c.projectId}.firebaseapp.com` }, name);
     h = { app, auth: getAuth(app), fs: getFirestore(app) };
     // 개발/테스트용 에뮬레이터 (db.ts 와 같은 localStorage 값)
-    const fsEmu = localStorage.getItem('studymate.emulator');
+    const fsEmu = devFlag('studymate.emulator');
     if (fsEmu) {
       const [host, port] = fsEmu.split(':');
       connectFirestoreEmulator(h.fs, host, Number(port));
     }
-    const authEmu = localStorage.getItem('studymate.authEmulator');
+    const authEmu = devFlag('studymate.authEmulator');
     if (authEmu) connectAuthEmulator(h.auth, `http://${authEmu}`, { disableWarnings: true });
     handles.set(c.projectId, h);
   }
@@ -103,7 +103,7 @@ export async function googleSignIn(c: FbConfig): Promise<User> {
     const p = new GoogleAuthProvider();
     p.setCustomParameters({ prompt: 'select_account' });
     // 테스트용: 인증 에뮬레이터에서는 팝업 없이 가짜 구글 계정으로 로그인
-    const fake = localStorage.getItem('studymate.authEmulator') && localStorage.getItem('studymate.testGoogle');
+    const fake = devFlag('studymate.authEmulator') && devFlag('studymate.testGoogle');
     if (fake) return (await signInWithCredential(auth, GoogleAuthProvider.credential(fake))).user;
     if (usesRedirect()) {
       const state = randomId(32);
