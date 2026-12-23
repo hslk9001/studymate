@@ -126,7 +126,7 @@ object Store {
                 _state.value = AppJson.decodeFromString<LocalState>(file.readText())
             } catch (e: Exception) {
                 Log.e(TAG, "state.json 을 못 읽었어요. 백업하고 새로 시작해요", e)
-                file.copyTo(File(filesDir, "state.broken.json"), overwrite = true)
+                runCatching { file.copyTo(File(filesDir, "state.broken.json"), overwrite = true) } // 저장 공간이 꽉 차도 앱은 켜져야 한다
             }
         }
     }

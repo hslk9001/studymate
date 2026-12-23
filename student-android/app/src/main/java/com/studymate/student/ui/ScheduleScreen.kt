@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.studymate.core.Ids
 import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
@@ -272,7 +273,7 @@ private fun addMin(hm: String, min: Int): String {
 }
 
 @Composable
-private fun ItemEditor(item: ScheduleItem, onDismiss: () -> Unit, onSave: (ScheduleItem) -> Unit, onDelete: (() -> Unit)?) {
+internal fun ItemEditor(item: ScheduleItem, onDismiss: () -> Unit, onSave: (ScheduleItem) -> Unit, onDelete: (() -> Unit)?) {
     var start by remember { mutableStateOf(item.start) }
     var end by remember { mutableStateOf(item.end) }
     var title by remember { mutableStateOf(item.title) }
@@ -295,6 +296,9 @@ private fun ItemEditor(item: ScheduleItem, onDismiss: () -> Unit, onSave: (Sched
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 좁은 화면에서는 안드로이드가 창 폭을 두 가지로 번갈아 재서, 글자 칸이 있으면 떠 있는 내내 다시 그린다
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(24.dp),
         title = { Text(if (item.id.isBlank()) "일정 추가" else "일정 고치기", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

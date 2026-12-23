@@ -197,6 +197,12 @@ class ShotTest {
         shot("plan-week", state(now, Modes.WEAK)) { ScheduleScreen(Nav(), startWeek = true) }
     }
 
+    /** 좁은 화면에서 글자 칸이 든 창이 끝없이 다시 그려지면 여기서 시간이 다 된다 */
+    @Test @Config(qualifiers = "w380dp-h760dp-port-mdpi")
+    fun planEditPhone() {
+        shot("plan-edit-phone") { ItemEditor(items()[0], {}, {}, {}) }
+    }
+
     @Test fun admin() {
         val now = at(15, 0)
         shot("admin", state(now)) { AdminScreen(Nav()) }
