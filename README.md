@@ -101,6 +101,22 @@
   `.jks` 파일과 비밀번호는 저장소에 올리지 말고 따로 잘 보관하세요. 잃어버리면 태블릿 앱을 지우고 다시 깔아야 해요. PC 지킴이의 자동 업데이트도 이 키로 서명해요. 키를 바꾸면 짝이 되는 공개키 `student-windows/internal/update/key.pem` 도 바꾸고(`keytool -exportcert -rfc -keystore studymate-release.jks -alias studymate | openssl x509 -noout -pubkey`), PC 에는 새로 설치해야 해요.
 - **Actions** 탭 → 「학생 앱(APK) 빌드」 → **Run workflow** 를 누르면 Releases 의 「학생 태블릿 앱 (최신)」 에 `studymate-student.apk` 가 올라가요. 「학생 PC 지킴이 빌드」 도 같은 식으로 「학생 PC 지킴이 (최신)」 에 `StudyMatePC.exe` 를 올려요 (진짜 윈도우에서 시험해 본 다음 올려요). 그다음부터는 코드가 바뀔 때마다 자동으로 새 버전이 같은 자리에 올라가서, 다운로드 주소가 바뀌지 않아요.
 
+### 0-1. (선택) 소스 비공개로 바꾸기
+
+이 저장소를 그냥 비공개로 바꾸면 웹앱 주소와 앱 자동 업데이트가 끊겨요. 대신 **소스는 비공개 저장소로 옮기고, 만들어진 파일만 같은 이름의 공개 저장소에 올리면** 주소도, 이미 설치한 앱의 업데이트도 그대로예요. (무료 계정으로 돼요. 15분쯤)
+
+1. 이 저장소 → **Settings → General** → Repository name 을 `studymate-src` 로 바꾸고, 맨 아래 **Change visibility → Private**. Actions 의 Secrets·Variables 와 빌드 번호는 그대로 따라와요. 이때부터 6번까지는 웹앱이 잠깐 안 열려요.
+2. **컴퓨터에 받아 둔 소스가 있으면 지금 바로** 주소를 바꿔요. 안 바꾸고 올리면 소스가 공개 저장소로 갈 수 있어요.
+   ```sh
+   git remote set-url origin https://github.com/<내 GitHub 아이디>/studymate-src.git
+   ```
+3. 새 저장소를 만들어요: 이름 `studymate`(원래 이름), **Public**, **Add a README file** 체크.
+4. 내 프로필 사진 → **Settings → Developer settings → Fine-grained tokens → Generate new token**: Repository access 는 **Only select repositories → studymate 하나만**, Permissions 는 **Contents: Read and write 하나만**. 만료일(길어도 1년)을 달력에 적어 두세요. 지나면 새 버전이 안 올라가요.
+5. `studymate-src` → **Settings → Secrets and variables → Actions**: Secret `DIST_TOKEN` 에 4번 토큰, Variable `DIST_REPO` 에 `<내 GitHub 아이디>/studymate`.
+6. `studymate-src` → **Actions** 에서 **매니저 웹앱 배포**를 먼저 Run workflow. 끝나면 공개 `studymate` → **Settings → Pages → Source** 를 **Deploy from a branch → main / (root)** 로. 그다음 **학생 앱(APK) 빌드**와 **학생 PC 지킴이 빌드**도 Run workflow.
+
+웹앱은 원래 브라우저가 내려받아 실행하는 것이라, 비공개로 바꿔도 줄여서 뭉쳐 놓은(빌드된) 코드는 볼 수 있어요. 숨길 값은 코드가 아니라 서버(Secret Manager)에 두고 있어요. 바꾸기 전에 누가 이미 받아 간 소스는 되돌릴 수 없어요.
+
 ### 1. Firebase 만들기 (무료)
 
 앱들이 서로 연락하는 곳이에요. 구글 계정이면 무료(Spark 요금제)로 충분해요.

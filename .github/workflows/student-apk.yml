@@ -27,6 +27,7 @@ jobs:
         working-directory: student-android
     env:
       VERSION_CODE: ${{ github.run_number }}
+      DIST_REPO: ${{ vars.DIST_REPO || github.repository }}
       FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
@@ -97,16 +98,17 @@ jobs:
           path: out
       - name: 릴리스에 올리기
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.DIST_TOKEN || github.token }}
+          GH_REPO: ${{ vars.DIST_REPO || github.repository }}
+          TARGET: ${{ vars.DIST_REPO && 'main' || github.sha }}
           TITLE: 학생 태블릿 앱 (최신)
           NOTES: |
             학생 태블릿에 설치하는 스터디메이트 앱이에요. 지금 버전: 1.0.${{ github.run_number }}
             태블릿에서 이 주소를 열면 최신 버전을 받을 수 있어요:
-            https://github.com/${{ github.repository }}/releases/download/student-app/studymate-student.apk
+            https://github.com/${{ vars.DIST_REPO || github.repository }}/releases/download/student-app/studymate-student.apk
         run: |
           # 늘 같은 릴리스에 덮어쓴다: 매니저 앱의 다운로드 주소가 바뀌지 않게
-          gh release view student-app >/dev/null 2>&1 || gh release create student-app --latest=false --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+          gh release view student-app >/dev/null 2>&1 || gh release create student-app --latest=false --target "$TARGET" --title "$TITLE" --notes "$NOTES"
           gh release upload student-app out/studymate-student.apk --clobber
           gh release upload student-app out/version.json --clobber
           gh release edit student-app --title "$TITLE" --notes "$NOTES"

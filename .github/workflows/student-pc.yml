@@ -19,6 +19,7 @@ concurrency:
 
 env:
   VERSION_NAME: 1.0.${{ github.run_number }}
+  DIST_REPO: ${{ vars.DIST_REPO || github.repository }}
 
 jobs:
   build:
@@ -47,7 +48,7 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION_NAME} -X main.updateRepo=${GITHUB_REPOSITORY}" -o StudyMatePC.exe .
+        run: go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION_NAME} -X main.updateRepo=${DIST_REPO}" -o StudyMatePC.exe .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: StudyMatePC
@@ -122,16 +123,17 @@ jobs:
           bash .github/sign.sh bin/version.json student-windows/internal/update/key.pem
       - name: 릴리스에 올리기
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.DIST_TOKEN || github.token }}
+          GH_REPO: ${{ vars.DIST_REPO || github.repository }}
+          TARGET: ${{ vars.DIST_REPO && 'main' || github.sha }}
           TITLE: 학생 PC 지킴이 (최신)
           NOTES: |
             학생 윈도우 PC에 설치하는 StudyMate PC 지킴이예요. 지금 버전: ${{ env.VERSION_NAME }}
             관리자 계정으로 받아서 더블클릭 → 매니저 앱의 연결 코드를 붙여넣고 「설치하기」.
-            https://github.com/${{ github.repository }}/releases/download/pc-app/StudyMatePC.exe
+            https://github.com/${{ vars.DIST_REPO || github.repository }}/releases/download/pc-app/StudyMatePC.exe
         run: |
           # 늘 같은 릴리스에 덮어쓴다: 매니저 앱의 다운로드 주소가 바뀌지 않게
-          gh release view pc-app >/dev/null 2>&1 || gh release create pc-app --latest=false --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+          gh release view pc-app >/dev/null 2>&1 || gh release create pc-app --latest=false --target "$TARGET" --title "$TITLE" --notes "$NOTES"
           gh release upload pc-app bin/StudyMatePC.exe --clobber
           gh release upload pc-app bin/version.json.sig --clobber
           gh release upload pc-app bin/version.json --clobber

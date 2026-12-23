@@ -31,7 +31,7 @@ android {
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
         // 자동 업데이트 주소. CI(GitHub Actions)가 저장소 이름을 넣어 준다. 비어 있으면 자동 업데이트 안 함
-        val repo = System.getenv("GITHUB_REPOSITORY").orEmpty()
+        val repo = System.getenv("DIST_REPO").orEmpty()
         // 구글 로그인: CI 가 저장소 변수(Variables)에서 넣어 준다. 비어 있으면 연결 코드로만 연결
         buildConfigField("String", "FIREBASE_API_KEY", "\"" + System.getenv("FIREBASE_API_KEY").orEmpty() + "\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"" + System.getenv("FIREBASE_PROJECT_ID").orEmpty() + "\"")
