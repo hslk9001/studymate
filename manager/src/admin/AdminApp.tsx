@@ -175,6 +175,10 @@ export function AdminApp() {
       await load();
     }, done);
 
+  // 전체 한도의 뒤쪽 절반은 한도를 정해 준 선생님만 쓴다 (functions/relay.js refusal)
+  const { totalCapUsd = 0, totalUsd = 0, teachers = [] } = data ?? {};
+  const waiting = month === dateKey().slice(0, 7) && totalUsd >= totalCapUsd / 2 && totalUsd < totalCapUsd ? teachers.filter((t) => t.capUsd === null && !t.blocked) : [];
+
   return (
     <div class="shell admin">
       <header class="topbar">
@@ -213,6 +217,11 @@ export function AdminApp() {
         {data?.totalCapUsd !== undefined && month === dateKey().slice(0, 7) && (data.totalUsd ?? 0) >= data.totalCapUsd * 0.8 && (
           <div class="alert warn" role="status">
             {(data.totalUsd ?? 0) >= data.totalCapUsd ? '이번 달 전체 AI 한도를 다 써서 모든 선생님의 AI가 멈췄어요.' : '이번 달 전체 AI 한도의 80%를 넘었어요.'} 늘리려면 서버의 TOTAL_CAP_USD 를 바꿔 다시 배포해요.
+          </div>
+        )}
+        {waiting.length > 0 && (
+          <div class="alert warn" role="status">
+            이번 달 전체 AI 한도의 절반을 넘어서, 한도를 저장하지 않은 선생님 {waiting.length}명의 AI가 멈췄어요. 「선생님·학생」에서 아는 선생님을 눌러 「한도 저장」을 하면 바로 풀려요.
           </div>
         )}
         {ok && (
