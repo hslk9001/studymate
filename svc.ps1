@@ -24,7 +24,9 @@ $old = [Environment]::GetEnvironmentVariable('Path', 'User')
 sc.exe start StudyMatePC | Out-Null; Start-Sleep 15
 Write-Host '=== planted dll'; Get-Process StudyMatePC | ForEach-Object { $_.Modules } | Where-Object FileName -match 'plant|WebView' | ForEach-Object FileName
 UI
-function Lim($n, $c, $w = 5) { Write-Host "=== $n"; Remove-Item C:\Users\Public\l.txt -ErrorAction SilentlyContinue; runas /trustlevel:0x20000 "cmd /c $c > C:\Users\Public\l.txt 2>&1"; Start-Sleep $w; Get-Content C:\Users\Public\l.txt }
+Write-Host "EnableLUA $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA)"
+function Lim($n, $c) { Write-Host "=== $n"; $env:ZZCMD = $c; & $t '-test.run=TestZzLim' 2>$null }
+Lim 'who' 'whoami /groups | findstr /i "Label Administrators"'
 Log 8
 Lim 'hide' "$t -test.run=TestZzHide"
 Lim 'kill webview' 'taskkill /f /im msedgewebview2.exe'

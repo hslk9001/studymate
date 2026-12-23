@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -131,4 +132,16 @@ func TestZzWindows(t *testing.T) {
 	for _, w := range l {
 		fmt.Println("ZZ win", w.Exe, w.Title, "iconic", call(pIsIconic, uintptr(w.Hwnd)))
 	}
+}
+
+// 보통 수준의 학생 계정으로 명령을 돌린다: ZZCMD
+func TestZzLim(t *testing.T) {
+	tok, err := windows.OpenCurrentProcessToken()
+	var p windows.Token
+	fmt.Println("ZZ dup", err, windows.DuplicateTokenEx(windows.GetCurrentProcessToken(), windows.MAXIMUM_ALLOWED, nil, windows.SecurityAnonymous, windows.TokenPrimary, &p))
+	_ = tok
+	c := exec.Command("cmd", "/c", os.Getenv("ZZCMD"))
+	c.SysProcAttr = &windows.SysProcAttr{Token: syscall.Token(zzLimited(p))}
+	out, err := c.CombinedOutput()
+	fmt.Println(string(out), err)
 }
