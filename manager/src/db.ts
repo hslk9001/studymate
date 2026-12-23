@@ -46,7 +46,7 @@ import {
   emptyCommand,
 } from './types';
 import { upgradeModels } from './models';
-import { AI_BASE, authAppName, isService, passSecrets } from './service';
+import { AI_BASE, authAppName, isService, passSecrets, SERVICE_PROJECT } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 import { DEVICE, QUESTION, SCHEDULE, shape, SUBMISSION, USAGE } from './shape';
@@ -87,12 +87,18 @@ export function pairingCode(c: LocalConfig, mode?: DeviceMode, name?: string): s
   return 'SM1.' + b64urlEncode(JSON.stringify({ p: c.projectId, k: c.apiKey, f: c.fid, ...(c.key ? { x: c.key } : {}), ...(mode ? { m: mode } : {}), ...(name ? { n: name } : {}) }));
 }
 
+/** 남이 지어낸 코드로 앱이 망가지거나, 서비스 앱이 다른 사람의 Firebase 에 붙지 않게 */
+function sane(projectId: unknown, apiKey: unknown, space: unknown): boolean {
+  const ok = [projectId, apiKey, space].every((v) => typeof v === 'string' && /^[\w.:-]{1,128}$/.test(v));
+  return ok && String(space).length >= 24 && (!isService() || projectId === SERVICE_PROJECT);
+}
+
 export function parsePairingCode(code: string): (LocalConfig & { mode?: DeviceMode; name?: string }) | null {
   const t = code.trim();
   if (!t.startsWith('SM1.')) return null;
   try {
     const o = JSON.parse(b64urlDecode(t.slice(4)));
-    if (o.p && o.k && o.f) return { projectId: o.p, apiKey: o.k, fid: o.f, mode: o.m, name: o.n, ...(keyOf(o.x) ? { key: o.x } : {}) };
+    if (sane(o.p, o.k, o.f)) return { projectId: o.p, apiKey: o.k, fid: o.f, mode: o.m, name: o.n, ...(keyOf(o.x) ? { key: o.x } : {}) };
   } catch {
     /* fallthrough */
   }
@@ -143,7 +149,7 @@ export function parseHubCode(code: string): HubConfig | null {
   if (!t.startsWith('SMH1.')) return null;
   try {
     const o = JSON.parse(b64urlDecode(t.slice(5)));
-    if (o.p && o.k && o.h) return { projectId: o.p, apiKey: o.k, hubId: o.h, ...(keyOf(o.x) ? { key: o.x } : {}) };
+    if (sane(o.p, o.k, o.h)) return { projectId: o.p, apiKey: o.k, hubId: o.h, ...(keyOf(o.x) ? { key: o.x } : {}) };
   } catch {
     /* fallthrough */
   }

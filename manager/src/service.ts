@@ -14,8 +14,11 @@ const env = (import.meta as unknown as { env?: Record<string, string | undefined
 /** AI 중계 서버 주소 (끝 / 없이). 비면 각 회사에 직접 */
 export const AI_BASE = (env.VITE_AI_BASE ?? '').trim().replace(/\/+$/, '');
 
+/** 운영자 Firebase 프로젝트 */
+export const SERVICE_PROJECT = (env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
+
 export function isService(): boolean {
-  return !!AI_BASE && !!env.VITE_FIREBASE_API_KEY?.trim() && !!env.VITE_FIREBASE_PROJECT_ID?.trim();
+  return !!AI_BASE && !!env.VITE_FIREBASE_API_KEY?.trim() && !!SERVICE_PROJECT;
 }
 
 export function serviceCapUsd(): number | null {
