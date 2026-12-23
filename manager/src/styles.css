@@ -113,6 +113,7 @@
 }
 body {
   margin: 0;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); /* 눕힌 아이폰의 노치 */
   font-size: 16px;
   line-height: 1.55;
   background: var(--bg);
@@ -238,7 +239,9 @@ ul.plain {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(10px + env(safe-area-inset-top)) 20px 10px;
+  --side: 20px;
+  margin: 0 calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left));
+  padding: calc(10px + env(safe-area-inset-top)) calc(var(--side) + env(safe-area-inset-right)) 10px calc(var(--side) + env(safe-area-inset-left));
   background: var(--glass);
   -webkit-backdrop-filter: saturate(180%) blur(18px);
   backdrop-filter: saturate(180%) blur(18px);
@@ -1484,6 +1487,9 @@ button.stat:active {
 .ai-step:first-child {
   margin-top: 0;
 }
+.alert + .ai-fields {
+  margin-top: 10px;
+}
 .step-no {
   flex: none;
   width: 26px;
@@ -1697,7 +1703,7 @@ button.stat:active {
   align-items: flex-start;
   justify-content: center;
   overflow-y: auto;
-  padding: 40px 16px;
+  padding: max(40px, calc(12px + env(safe-area-inset-top))) calc(16px + env(safe-area-inset-right)) 40px calc(16px + env(safe-area-inset-left));
   animation: fade 0.18s var(--ease);
 }
 .modal {
@@ -1864,8 +1870,7 @@ button.link {
     height: 240px;
   }
   .topbar {
-    padding-left: 14px;
-    padding-right: 14px;
+    --side: 14px;
   }
 }
 
@@ -2079,7 +2084,7 @@ button.link {
 .person-menu {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  left: calc(14px + env(safe-area-inset-left));
   min-width: min(260px, calc(100vw - 80px));
   max-width: calc(100vw - 80px); /* 글자를 크게 해도 화면 안에 */
   background: var(--surface);

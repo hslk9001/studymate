@@ -163,7 +163,7 @@ div.center {
 /* 아이폰: 일정 창이 화면 밖으로 삐져나오거나 저장 버튼이 사파리 아래 막대에 가려지지 않게 */
 .student .modal-bg,
 .modal-bg {
-  padding: 16px 12px calc(110px + env(safe-area-inset-bottom));
+  padding: calc(16px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
