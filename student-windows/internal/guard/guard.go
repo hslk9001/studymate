@@ -997,6 +997,7 @@ type AgentState struct {
 	StudentName      string       `json:"studentName"`
 	ManagerName      string       `json:"managerName"`
 	Locked           bool         `json:"locked"`
+	Watch            bool         `json:"watch"` // 화면을 지켜봐야 하는 때 (잠겼거나, 오락을 막는 집중 시간)
 	Reasons          []ReasonView `json:"reasons"`
 	PinOverrideUntil int64        `json:"pinOverrideUntil"`
 	PinBlockedUntil  int64        `json:"pinBlockedUntil"`
@@ -1030,6 +1031,7 @@ func (g *Guard) State() AgentState {
 	s := g.st.Settings
 	st.DeviceName, st.StudentName, st.ManagerName = g.deviceName(), s.StudentName, s.ManagerName
 	st.Locked = out.Locked
+	st.Watch = out.Locked || (out.Focus != nil && s.PcBlockDuringStudy && g.Mode() != model.ModeTutor)
 	for _, r := range out.Reasons {
 		st.Reasons = append(st.Reasons, ReasonView{Type: r.Type, Text: policy.Describe(r, s), Source: r.Source, Since: r.Since})
 	}
@@ -1158,8 +1160,8 @@ func (s *Silence) Stuck(lastReport int64) bool {
 }
 
 // OnAgentKilled: 화면 쪽 프로그램이 로그아웃이 아닌데 꺼졌다 (작업 관리자 등). 서비스가 바로 다시 켠다.
-// frozen: 꺼진 게 아니라 멈춰 있어서 서비스가 끄고 다시 켰다
-func (g *Guard) OnAgentKilled(user string, frozen bool) {
+// why: frozen(꺼진 게 아니라 멈춰 있어서 서비스가 끄고 다시 켰다) | loop(켜질 때마다 바로 꺼진다) | ""
+func (g *Guard) OnAgentKilled(user, why string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.cfg.Paired() {
@@ -1173,23 +1175,31 @@ func (g *Guard) OnAgentKilled(user string, frozen bool) {
 	g.st.AgentKills++
 	event := "PC 지킴이 화면을 강제로 껐어요"
 	push := pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 강제 종료", Message: "작업 관리자 등으로 지킴이를 끄려고 했어요. 바로 다시 켜졌어요.", Priority: 4}
-	if frozen {
+	switch why {
+	case "frozen":
 		event = "PC 지킴이 화면이 멈춰 있었어요"
 		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이 멈춤", "지킴이를 일시 중단했거나 PC가 아주 느려서 멈췄어요. 다시 켰어요."
+	case "loop":
+		event = "PC 지킴이 화면이 켜지자마자 계속 꺼져요"
+		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이가 안 켜져요", "켜질 때마다 바로 꺼져서 잠금 화면을 띄울 수 없어요. 누가 계속 끄고 있거나 PC에 문제가 있어요."
 	}
-	g.eventLocked("tamper", fmt.Sprintf("💻 %s (%s, 오늘 %d번째) → 다시 켰어요", event, user, g.st.AgentKills), nil)
-	g.tamperPushLocked(push)
+	// 프로그램을 써서 쉬지 않고 끄더라도 기록이 넘치지 않게, 하루 10번 뒤로는 알림을 보낼 때만 남긴다
+	if g.tamperPushLocked(push) || g.st.AgentKills <= 10 {
+		g.eventLocked("tamper", fmt.Sprintf("💻 %s (%s, 오늘 %d번째) → 다시 켰어요", event, user, g.st.AgentKills), nil)
+	}
 	g.saveLocked()
 	go g.Kick()
 }
 
-// tamperPushLocked: 같은 일로 알림이 쏟아지지 않게 10분에 한 번만
-func (g *Guard) tamperPushLocked(push pushMsg) {
+// tamperPushLocked: 같은 일로 알림이 쏟아지지 않게 10분에 한 번만. 보냈으면 true
+func (g *Guard) tamperPushLocked(push pushMsg) bool {
 	now := g.now().UnixMilli()
-	if now-g.st.LastTamperPush > 10*60_000 {
-		g.st.LastTamperPush = now
-		g.pushLocked(push)
+	if now-g.st.LastTamperPush <= 10*60_000 {
+		return false
 	}
+	g.st.LastTamperPush = now
+	g.pushLocked(push)
+	return true
 }
 
 // OnPortTaken: 다른 프로그램이 서비스 자리를 차지하고 있어서 껐다

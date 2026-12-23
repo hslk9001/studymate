@@ -25,6 +25,9 @@ var (
 	iphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	ole32    = windows.NewLazySystemDLL("ole32.dll")
+	wtsapi32 = windows.NewLazySystemDLL("wtsapi32.dll")
+
+	pWTSDisconnectSession = wtsapi32.NewProc("WTSDisconnectSession")
 
 	pSHGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
 	pPropVariantClear            = ole32.NewProc("PropVariantClear")
@@ -68,6 +71,11 @@ var (
 	pLoadCursorW                   = user32.NewProc("LoadCursorW")
 	pPostMessageW                  = user32.NewProc("PostMessageW")
 	pSetWindowDisplayAffinity      = user32.NewProc("SetWindowDisplayAffinity")
+	pOpenInputDesktop              = user32.NewProc("OpenInputDesktop")
+	pOpenDesktopW                  = user32.NewProc("OpenDesktopW")
+	pSwitchDesktop                 = user32.NewProc("SwitchDesktop")
+	pCloseDesktop                  = user32.NewProc("CloseDesktop")
+	pGetUserObjectInformationW     = user32.NewProc("GetUserObjectInformationW")
 
 	pGlobalLock           = kernel32.NewProc("GlobalLock")
 	pGlobalUnlock         = kernel32.NewProc("GlobalUnlock")
@@ -126,6 +134,10 @@ const (
 	wmApp             = 0x8000
 	scClose           = 0xF060
 	scMinimize        = 0xF020
+
+	desktopReadObjects   = 0x0001
+	desktopSwitchDesktop = 0x0100
+	uoiName              = 2
 
 	gwOwner       = 4
 	cfUnicodeText = 13

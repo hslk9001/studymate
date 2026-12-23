@@ -19,7 +19,5 @@ jobs:
         with:
           go-version-file: student-windows/go.mod
           cache: false
-      - run: go test -c -o pip.test.exe .
-      - run: node ../pip.mjs chrome ko
-      - run: node ../pip.mjs msedge ko
-        continue-on-error: true
+      - run: go build -o StudyMatePC.exe . ; go test -c -o svc.test.exe .
+      - run: ../svc.ps1
