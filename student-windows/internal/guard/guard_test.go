@@ -944,3 +944,63 @@ func TestLongPushStillOpensAfterTheServerCut(t *testing.T) {
 		t.Fatalf("너무 길다: %d %d", sealed(op.Strings["t"]), sealed(op.Strings["b"]))
 	}
 }
+
+// 연결 코드를 뜯어낸 학생이 일정을 비우면(명령 번호는 못 올린다) 선생님에게 알리고, 선생님이 고친 것은 알리지 않는다
+func TestScheduleEmptiedBehindTheTeachersBackIsReported(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	cmd := model.Command{Rev: 5}
+	items := g.st.Schedule.Items
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		doc := func(v any) {
+			b, _ := json.Marshal(v)
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "x/y/z", "fields": map[string]any{"data": map[string]string{"stringValue": string(b)}}})
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "config/command"):
+			doc(cmd)
+		case strings.Contains(r.URL.Path, "/schedules/") && down:
+			w.WriteHeader(503)
+		case strings.Contains(r.URL.Path, "/schedules/"):
+			doc(model.Schedule{Date: "2026-03-02", Items: items})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	reports := func(min int) (n int) {
+		now = now.Add(time.Duration(min) * time.Minute)
+		g.fetch(t.Context())
+		for _, o := range g.st.Outbox {
+			if strings.Contains(o.Strings["t"], "다른 곳에서 일정이") {
+				n++
+			}
+		}
+		return n
+	}
+	reports(0)
+	full := items
+	// 선생님이 고침: 쓰고 나서 번호가 오른다. 그 사이에 읽어도, 번호만 받고 끊겨도 알리지 않는다
+	items = nil
+	reports(11)
+	cmd.Rev = 6
+	down = true
+	reports(1)
+	down, items = false, full[:1]
+	if n := reports(11) + reports(3) + reports(11); n != 0 {
+		t.Fatalf("선생님이 고친 것을 알렸다: %d", n)
+	}
+	// 학생이 몰래 비움
+	items = nil
+	if n := reports(11); n != 0 {
+		t.Fatal("바로 알리면 안 된다 (선생님이 쓰는 중일 수 있다)")
+	}
+	if n := reports(3); n != 1 {
+		t.Fatalf("알려야 한다: %d", n)
+	}
+	if n := reports(11); n != 1 {
+		t.Fatalf("한 번만 알린다: %d", n)
+	}
+}

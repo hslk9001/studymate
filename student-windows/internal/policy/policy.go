@@ -59,6 +59,26 @@ func CurrentItem(s *model.Schedule, nowMin int) *model.ScheduleItem {
 	return nil
 }
 
+// Weakened: old 에 있던 집중 시간 일정 가운데 사라지거나(시간·종류가 바뀐 것 포함) 인증이 빠진 것. 「수학 13:00–13:50」 (태블릿 Engine.weakened)
+func Weakened(old, items []model.ScheduleItem) []string {
+	type key struct {
+		start, end   string
+		focus, proof bool
+	}
+	of := func(i model.ScheduleItem) key { return key{i.Start, i.End, i.IsFocus(), i.NeedsProof()} }
+	left := map[key]bool{}
+	for _, i := range items {
+		left[of(i)] = true
+	}
+	var out []string
+	for _, i := range old {
+		if i.IsFocus() && !left[of(i)] {
+			out = append(out, i.Title+" "+i.Start+"–"+i.End)
+		}
+	}
+	return out
+}
+
 // NextItem: 다음에 시작할 일정
 func NextItem(s *model.Schedule, nowMin int) *model.ScheduleItem {
 	if s == nil {
@@ -351,6 +371,9 @@ func Describe(r model.LockReason, s model.Settings) string {
 	return r.Type + src
 }
 
+// MaxPinIter: 이보다 큰 횟수는 지어낸 것이다. 그대로 돌리면 몇 시간씩 멈춰서 잠금도 안 걸린다 (웹은 30만 번)
+const MaxPinIter = 3_000_000
+
 // CheckPin: 웹 util.ts pinFields 와 같은 모양 (p2:횟수:PBKDF2, 예전 것은 sha256(salt+pin))
 func CheckPin(s model.Settings, pin string) bool {
 	if s.PinHash == "" || pin == "" {
@@ -360,8 +383,11 @@ func CheckPin(s model.Settings, pin string) bool {
 	got := hex.EncodeToString(h[:])
 	if p := strings.Split(s.PinHash, ":"); len(p) == 3 && p[0] == "p2" {
 		iter, _ := strconv.Atoi(p[1])
+		if iter < 1 || iter > MaxPinIter {
+			return false
+		}
 		k, err := pbkdf2.Key(sha256.New, pin, []byte(s.PinSalt), iter, 32)
-		if iter < 1 || err != nil {
+		if err != nil {
 			return false
 		}
 		got = "p2:" + p[1] + ":" + hex.EncodeToString(k)

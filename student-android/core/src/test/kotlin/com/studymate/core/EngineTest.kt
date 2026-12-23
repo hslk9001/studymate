@@ -298,6 +298,9 @@ class EngineTest {
         // 웹 util.test.ts, PC policy_test.go 와 같은 값
         val p2 = Settings(pinSalt = "saltX", pinHash = "p2:300000:ff2aeed6c6e4a9cebbb259b670b30fb0ea28a3bd3a55f17350389e50ff4d969c")
         assertTrue(Pin.check(p2, "123456"))
+        // 망가진 기록: 멈추거나 죽지 않고 틀린 것으로 친다
+        for (h in listOf("p2:2000000000:ab", "p2:-1:ab", "p2::ab", "p2:99999999999:ab")) assertFalse(Pin.check(p2.copy(pinHash = h), "123456"))
+        assertFalse(Pin.check(p2.copy(pinSalt = ""), "123456"))
         assertFalse(Pin.check(p2, "123457"))
         for (bad in listOf("", "p2:", "p2:0:aa", "p2:x:aa")) assertFalse(Pin.check(Settings(pinSalt = "s", pinHash = bad), "1234"))
         // 관리 앱(웹)의 예전 sha256(salt + pin) 과 같은 값인지
@@ -385,5 +388,16 @@ class EngineTest {
             Streak.dayResult(date, sch, emptyList(), cmd.reviews, date, num())
             Streak.reward(RewardGoal(num(), word()), 5, "complete")
         }
+    }
+
+    @Test fun `일정이 사라지거나 느슨해지면 알아챈다`() {
+        val math = ScheduleItem("a", "13:00", "13:50", "수학", requirePhoto = true)
+        val rest = ScheduleItem("b", "13:50", "14:00", "휴식", kind = "rest")
+        val old = Schedule("2026-03-02", listOf(math, rest))
+        assertEquals(emptyList<String>(), Engine.weakened(old, old))
+        assertEquals(emptyList<String>(), Engine.weakened(old, old.copy(items = listOf(math.copy(id = "z", title = "수학 쎈"), ScheduleItem("c", "15:00", "16:00", "영어")))))
+        assertEquals(emptyList<String>(), Engine.weakened(null, old))
+        for (bad in listOf(null, old.copy(items = emptyList()), old.copy(items = listOf(math.copy(requirePhoto = false))), old.copy(items = listOf(math.copy(kind = "rest"))), old.copy(items = listOf(math.copy(end = "13:01")))))
+            assertEquals(listOf("수학 13:00–13:50"), Engine.weakened(old, bad))
     }
 }

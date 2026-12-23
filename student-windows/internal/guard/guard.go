@@ -79,8 +79,12 @@ type State struct {
 	LastFetchAt int64                `json:"lastFetchAt"`
 	LastSyncOk  int64                `json:"lastSyncOk"`
 	LastError   string               `json:"lastError"`
-	ClockOffset int64                `json:"clockOffset"`
-	ForgiveSeen int64                `json:"forgiveSeen"`
+	// 선생님이 저장한 흔적(명령 번호) 없이 느슨해진 일정. 잠깐 뒤에도 그대로면 선생님에게 알린다 (oddEditLocked)
+	OddEdit     string `json:"oddEdit"`
+	OddEditAt   int64  `json:"oddEditAt"`
+	ScheduleRev int64  `json:"scheduleRev"` // Schedule 을 받았을 때의 명령 번호 (명령만 받고 끊긴 때와 헷갈리지 않게)
+	ClockOffset int64  `json:"clockOffset"`
+	ForgiveSeen int64  `json:"forgiveSeen"`
 	// 딴짓: key = 날짜_일정id
 	Distractions    map[string]int     `json:"distractions"`
 	LastDistraction map[string]int64   `json:"lastDistraction"`
@@ -350,6 +354,8 @@ func (g *Guard) fetch(ctx context.Context) {
 	}
 	g.mu.Lock()
 	full := cmd.Rev != g.st.Command.Rev || g.st.FetchedDate != date || now.UnixMilli()-g.st.LastFetchAt > 10*60_000 || !g.fetchedOnce
+	sameRev := cmd.Rev == g.st.ScheduleRev
+	g.oddEditLocked(sameRev, now.UnixMilli())
 	g.st.Command = cmd
 	g.st.LastSyncOk = now.UnixMilli()
 	g.st.LastError = ""
@@ -395,6 +401,15 @@ func (g *Guard) fetch(ctx context.Context) {
 		found, err := fs.GetJSON(ctx, "schedules/"+date, &sch)
 		if err == nil {
 			g.mu.Lock()
+			if !found {
+				sch = model.Schedule{}
+			}
+			// 선생님이 저장하면 명령 번호가 꼭 오른다. 번호는 그대로인데 일정만 느슨해졌으면 다른 곳에서 바꾼 것이다
+			if old := g.st.Schedule; sameRev && old != nil && g.st.FetchedDate == date && g.Mode() == model.ModeStrong {
+				if odd := policy.Weakened(old.Items, sch.Items); len(odd) > 0 {
+					g.st.OddEdit, g.st.OddEditAt = strings.Join(odd, "\n"), now.UnixMilli()
+				}
+			}
 			if found {
 				if sch.Date == "" {
 					sch.Date = date
@@ -404,6 +419,7 @@ func (g *Guard) fetch(ctx context.Context) {
 				g.st.Schedule = nil
 			}
 			g.st.FetchedDate = date
+			g.st.ScheduleRev = cmd.Rev
 			if settingsErr == nil {
 				g.st.LastFetchAt = now.UnixMilli()
 			}
@@ -434,6 +450,21 @@ func (g *Guard) fetch(ctx context.Context) {
 			g.mu.Unlock()
 		}
 	}
+}
+
+// oddEditLocked: 연결 코드를 뜯어내서 일정을 몰래 비우는 것을 알린다 (태블릿 Sync.reportOddEdit 와 같다).
+// 선생님 앱은 일정을 쓰고 나서 번호를 올리니, 그 사이에 읽었을 수 있어 2분 기다려 본다
+func (g *Guard) oddEditLocked(sameRev bool, now int64) {
+	if g.st.OddEdit == "" || (sameRev && now-g.st.OddEditAt < 2*60_000) {
+		return
+	}
+	odd := g.st.OddEdit
+	g.st.OddEdit = ""
+	if !sameRev {
+		return
+	}
+	g.eventLocked("tamper", "💻 선생님 앱이 아닌 곳에서 일정이 바뀌었어요: "+strings.ReplaceAll(odd, "\n", ", "), nil)
+	g.pushLocked(pushMsg{Title: "⚠️ " + g.st.Settings.StudentName + ": 다른 곳에서 일정이 바뀌었어요", Message: "없어졌거나 느슨해진 일정\n" + cut(odd, 300) + "\n학생이 앱에서 고친 게 아니면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.", Priority: 4})
 }
 
 func shortErr(err error) string {

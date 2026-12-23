@@ -60,6 +60,13 @@ object Engine {
 
     private const val MIN = 60_000L
 
+    /** 앞 일과표에 있던 집중 시간 일정 가운데 사라지거나(시간·종류가 바뀐 것 포함) 인증이 빠진 것. 「수학 13:00–13:50」 */
+    fun weakened(old: Schedule?, new: Schedule?): List<String> {
+        fun key(i: ScheduleItem) = listOf(i.start, i.end, i.isFocus, i.needsPhoto, i.needsQuiz)
+        val left = new?.items.orEmpty().map(::key).toSet()
+        return old?.items.orEmpty().filter { it.isFocus && key(it) !in left }.map { "${it.title} ${it.start}–${it.end}" }
+    }
+
     fun review(cmd: Command, date: String, itemId: String): Review? = cmd.reviews[progressKey(date, itemId)]
 
     fun evaluate(item: ScheduleItem, p: ItemProgress, review: Review?, s: Settings, nowMin: Int): ItemEval {

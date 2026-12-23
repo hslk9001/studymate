@@ -40,6 +40,9 @@ data class LocalState(
     val lastFetchAt: Long = 0,
     val lastSyncOk: Long = 0,
     val lastError: String = "",
+    /** 선생님이 저장한 흔적(명령 번호) 없이 느슨해진 일정. 잠깐 뒤에도 그대로면 선생님에게 알린다 (Sync.fetch) */
+    val oddEdit: String = "",
+    val oddEditAt: Long = 0,
     // ---- 엔진 상태 ----
     val progress: Map<String, ItemProgress> = emptyMap(),
     val states: Map<String, String> = emptyMap(),

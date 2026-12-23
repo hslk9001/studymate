@@ -211,6 +211,7 @@ object Sync {
         val tk = today.plusDays(1).toString()
         try {
             val cmd = fs.getJson<Command>("config/command") ?: Command()
+            reportOddEdit(st, cmd, now)
             val full = force || cmd.rev != st.command.rev || now - st.lastFetchAt > 10 * MIN || st.fetchedDate != dk
             if (!full) {
                 Store.update { it.copy(command = cmd, lastSyncOk = now, lastError = "") }
@@ -225,8 +226,12 @@ object Sync {
             val secrets = fs.getJson<Secrets>("config/secrets")
             val todaySch = fs.getJson<Schedule>("schedules/$dk")
             val tomorrowSch = fs.getJson<Schedule>("schedules/$tk")
+            // 선생님이 저장하면 명령 번호가 꼭 오른다. 번호는 그대로인데 일정만 느슨해졌으면 다른 곳에서 바꾼 것이다
+            val odd = if (st.strong && cmd.rev == st.command.rev) Engine.weakened(st.schedules[dk], todaySch) + Engine.weakened(st.schedules[tk], tomorrowSch) else emptyList()
             Store.update { s ->
                 s.copy(
+                    oddEdit = if (odd.isEmpty()) s.oddEdit else odd.take(5).joinToString("\n") + if (odd.size > 5) "\n외 ${odd.size - 5}개" else "",
+                    oddEditAt = if (odd.isEmpty()) s.oddEditAt else now,
                     command = cmd,
                     settings = settings ?: s.settings,
                     secrets = secrets ?: s.secrets,
@@ -240,9 +245,20 @@ object Sync {
                     lastError = "",
                 )
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) { // 받은 것이 망가져 있어도 여기서 끝낸다. 밖으로 나가면 잠금 판단까지 건너뛴다
             Store.update { it.copy(lastError = "인터넷 연결 안 됨 (${e.message?.take(60)})") }
         }
+    }
+
+    /** 연결 코드를 뜯어내서 일정을 몰래 비우는 것을 알린다. 선생님 앱은 일정을 쓰고 나서 번호를 올리니, 그 사이에 읽었을 수 있어 2분 기다려 본다 */
+    private fun reportOddEdit(st: LocalState, cmd: Command, now: Long) {
+        if (st.oddEdit.isBlank()) return
+        val byTeacher = cmd.rev != st.command.rev
+        if (!byTeacher && now - st.oddEditAt < 2 * MIN) return
+        Store.update { it.copy(oddEdit = "") }
+        if (byTeacher) return
+        Remote.event("tamper", "선생님 앱이 아닌 곳에서 일정이 바뀌었어요: ${st.oddEdit.replace("\n", ", ")}", now = now)
+        Remote.push("⚠️ ${st.settings.studentName}: 다른 곳에서 일정이 바뀌었어요", "없어졌거나 느슨해진 일정\n${st.oddEdit}\n학생이 앱에서 고친 게 아니면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.", 4)
     }
 
     /** 이 기기가 일정이 끝난 뒤에야 알게 된 경우(늦게 연결, 선생님이 나중에 추가)는 그 일정으로 잠그지 않는다. */

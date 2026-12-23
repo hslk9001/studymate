@@ -46,6 +46,9 @@ object PhotoHash {
 }
 
 object Pin {
+    /** 이보다 큰 횟수는 지어낸 것이다. 그대로 돌리면 앱이 몇 시간씩 멈춘다 (웹은 30만 번) */
+    private const val MAX_ITER = 3_000_000
+
     /** 5번 틀릴 때마다 막는 시간(분): 5 → 15 → 60. 맞으면 처음부터 */
     fun blockMinutes(times: Int): Int = listOf(5, 15, 60)[times.coerceIn(0, 2)]
 
@@ -59,7 +62,8 @@ object Pin {
         val iter = p2.getOrNull(1)?.toIntOrNull()
         val got = when {
             want.isBlank() -> return false
-            p2.size == 3 && p2[0] == "p2" && iter != null && iter > 0 -> {
+            p2.size == 3 && p2[0] == "p2" -> {
+                if (iter == null || iter !in 1..MAX_ITER || settings.pinSalt.isEmpty()) return false
                 val spec = PBEKeySpec(pin.toCharArray(), settings.pinSalt.toByteArray(), iter, 256)
                 "p2:$iter:" + SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
             }
