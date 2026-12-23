@@ -115,7 +115,7 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
                 else -> {
                     Section {
                         Text("어느 날 일과표예요?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             FilterChip(target == today.toString(), { target = today.toString() }, { Text("오늘 (${today.monthValue}/${today.dayOfMonth})") })
                             val tm = today.plusDays(1)
                             FilterChip(target == tm.toString(), { target = tm.toString() }, { Text("내일 (${tm.monthValue}/${tm.dayOfMonth})") })
