@@ -11,7 +11,7 @@ import {
   MODE_LABEL,
   PERSON_KIND_LABEL,
 } from '../types';
-import { copyText, koError, PIN_OK, pinFields, randomId } from '../util';
+import { copyText, easyPassword, koError, PIN_OK, pinFields, randomId } from '../util';
 import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
 import { cleanSecrets, keyFor } from '../ai';
@@ -328,7 +328,7 @@ function Account({ user, busy, onSwitch, onLogout }: { user: User; busy: boolean
   );
 }
 
-export const PW_ERROR = '복구 비밀번호를 두 칸에 똑같이, 10자 이상 넣어 주세요.';
+export const PW_ERROR = '복구 비밀번호를 두 칸에 똑같이, 맞히기 어려운 10자 이상으로 넣어 주세요.';
 
 /** 새 복구 비밀번호: 두 번 넣어서 똑같을 때만 onChange 로 넘긴다 (아니면 '') */
 export function NewPassword({ onChange }: { onChange: (pw: string) => void }) {
@@ -338,18 +338,20 @@ export function NewPassword({ onChange }: { onChange: (pw: string) => void }) {
   const set = (x: string, y: string) => {
     setA(x);
     setB(y);
-    onChange(x.length >= 10 && x === y ? x : '');
+    onChange(x.length >= 10 && !easyPassword(x) && x === y ? x : '');
   };
   // 아직 치는 중일 수 있으니, 앞부분이 맞는 동안에는 틀렸다고 하지 않는다
   const [cls, msg] = !a
     ? ['', '']
     : a.length < 10
       ? ['muted', `${10 - a.length}자 더 넣어 주세요.`]
-      : a === b
-        ? ['ok-text', '비밀번호가 똑같아요.']
-        : a.startsWith(b)
-          ? ['muted', '아래 칸에 한 번 더 넣어 주세요.']
-          : ['danger-text', '두 비밀번호가 달라요.'];
+      : easyPassword(a)
+        ? ['danger-text', '너무 쉬운 비밀번호예요. 글자와 숫자를 섞거나 나만 아는 문장으로 해 주세요.']
+        : a === b
+          ? ['ok-text', '비밀번호가 똑같아요.']
+          : a.startsWith(b)
+            ? ['muted', '아래 칸에 한 번 더 넣어 주세요.']
+            : ['danger-text', '두 비밀번호가 달라요.'];
   return (
     <>
       <label>

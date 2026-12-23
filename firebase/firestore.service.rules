@@ -29,7 +29,7 @@ service cloud.firestore {
     // 이 공간의 선생님: 주인, 또는 매니저 연결 코드를 가진 공동 관리자
     function teaches(fid) {
       return google() && (meta(fid).owner == request.auth.uid
-        || exists(/databases/$(database)/documents/families/$(fid)/managers/$(request.auth.uid)));
+        || (exists(/databases/$(database)/documents/families/$(fid)/managers/$(request.auth.uid)) && !teacherBlocked(request.auth.uid)));
     }
 
     // 구글로 로그인한 사람만 (이메일·익명 가입으로 계정을 마구 만들지 못하게)
@@ -54,7 +54,7 @@ service cloud.firestore {
 
     // 공동 관리자 (보호자 휴대폰처럼 다른 구글 계정). 매니저 연결 코드의 공간 id 를 알아야만 증거를 만들 수 있다
     match /families/{fid}/managers/{uid} {
-      allow create, update: if google() && request.auth.uid == uid && hasMeta(fid) && !blocked(fid)
+      allow create, update: if google() && request.auth.uid == uid && !teacherBlocked(uid) && hasMeta(fid) && !blocked(fid)
         && request.resource.data.keys().hasOnly(['proof', 'at'])
         && hashing.sha256(request.resource.data.proof).toHexString().lower() == meta(fid).hub;
       allow delete: if google() && request.auth.uid == uid;
@@ -97,7 +97,8 @@ service cloud.firestore {
           || resource.data.owner == request.auth.uid);
       // from: 초대한 사람의 진짜 구글 메일. 학생이 연결하기 전에 보고 모르는 사람이면 거절한다
       function mine() {
-        return google() && request.resource.data.owner == request.auth.uid && request.resource.data.from == request.auth.token.email;
+        return google() && !teacherBlocked(request.auth.uid)
+          && request.resource.data.owner == request.auth.uid && request.resource.data.from == request.auth.token.email;
       }
       allow create: if mine();
       allow update: if mine() && resource.data.owner == request.auth.uid;

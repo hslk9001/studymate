@@ -102,6 +102,14 @@ export function randomId(len = 20): string {
   return out;
 }
 
+/** 10자가 넘어도 금방 맞힐 수 있는 비밀번호: 숫자만, 같은 글자 반복, 자판·알파벳 순서 */
+export function easyPassword(pw: string): boolean {
+  const p = pw.toLowerCase();
+  const rows = ['abcdefghijklmnopqrstuvwxyz', 'qwertyuiopasdfghjklzxcvbnm', 'password', 'studymate'];
+  const stem = p.replace(/[^a-z]+$/, ''); // 뒤에 붙인 숫자·기호는 빼고 본다
+  return /^\d+$/.test(p) || new Set(p).size < 5 || (stem.length > 3 && rows.some((r) => r.startsWith(stem)));
+}
+
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const utf8 = (text: string) => new TextEncoder().encode(text);
 

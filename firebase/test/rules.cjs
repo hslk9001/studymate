@@ -67,6 +67,13 @@ async function google() {
   ok((await put(`${P}/config/meta`, { blocked: 'teacher' }, own.h, '?updateMask.fieldPaths=blocked')) === 403, 'teacher can only mark it removed');
   await put(`${P}/pushSubs/s1`, { endpoint: 'https://fcm.googleapis.com/x' }, own.h);
   ok((await get(`${P}/pushSubs/s1`)) === 403 && (await get(`${P}/pushSubs`)) === 403 && (await get(`${P}/pushSubs`, own.h)) === 200, "a device cannot read the teacher's push addresses");
+  // 운영자가 내보낸 계정은 남의 공간의 공동 관리자 자리와 초대로도 못 들어온다
+  const cmd = `${P}/config/command`;
+  ok((await put(cmd, { data: '{}' }, co.h)) === 200, 'co-manager writes');
+  await put(`owners/${co.uid}`, { blocked: 1 }, O);
+  ok((await put(cmd, { data: '{}' }, co.h)) === 403 && (await put(`${P}/managers/${co.uid}`, { proof, at: 2 }, co.h)) === 403, 'expelled co-manager cannot write or register again');
+  ok((await put('invites/new@x.com', { owner: co.uid, from: co.mail, data: '{}' }, co.h)) === 403, 'expelled account cannot send invites');
+  ok((await put(cmd, { data: '{}' }, own.h)) === 200, 'the owner still writes');
   // 막히면 아무도 못 쓴다
   await put(`${P}/config/meta`, { blocked: 1 }, O, '?updateMask.fieldPaths=blocked');
   ok((await put(`${P}/config/command`, { data: '{}' }, own.h)) === 403 && (await put(`${P}/events/b`, { data: '{}' })) === 403, 'blocked space: no writes');

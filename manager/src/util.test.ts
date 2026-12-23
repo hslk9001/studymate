@@ -1,7 +1,7 @@
 // node --test src/*.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { josa, koError, normalizeEnd, normalizeTime, PIN_OK, pinFields, timeInput, toMinutes } from './util.ts';
+import { easyPassword, josa, koError, normalizeEnd, normalizeTime, PIN_OK, pinFields, timeInput, toMinutes } from './util.ts';
 import { looseText } from './notebook.ts';
 
 test('밤 12시까지인 일정은 24:00 으로 남는다', () => {
@@ -33,6 +33,11 @@ test('퀴즈 답 견주기: 문장부호는 무시하고 음수·소수는 구�
   assert.equal(looseText('−2'), looseText('-2'));
   assert.notEqual(looseText('-2'), looseText('2'));
   assert.notEqual(looseText('1.5'), looseText('15'));
+});
+
+test('쉬운 복구 비밀번호는 거절한다', () => {
+  for (const p of ['1234567890', 'aaaaaaaaaa', 'abababab12ab', 'qwertyuiop', 'abcdefghij', 'Password123!', 'studymate2026']) assert.ok(easyPassword(p), p);
+  for (const p of ['correct-horse-1', '우리집고양이는나비예요', 'kim-math-2027']) assert.ok(!easyPassword(p), p);
 });
 
 test('보호자 PIN: 태블릿(EngineTest.kt)·PC(policy_test.go)와 같은 값', async () => {

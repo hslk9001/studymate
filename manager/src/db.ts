@@ -43,13 +43,13 @@ import {
   type SubmissionStatus,
   type Review,
   defaultSettings,
-  emptyQuiz,
   emptyCommand,
 } from './types';
 import { upgradeModels } from './models';
 import { AI_BASE, authAppName, isService, passSecrets } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
+import { DEVICE, QUESTION, SCHEDULE, shape, SUBMISSION, USAGE } from './shape';
 
 export interface LocalConfig {
   projectId: string;
@@ -570,7 +570,7 @@ export class Db {
   /** 한 달(YYYY-MM) 사용량 */
   async readUsage(month: string): Promise<UsageDoc[]> {
     const snap = await getDocs(query(collection(this.fs, `${this.base()}/aiUsage`), where('month', '==', month)));
-    return snap.docs.map((d) => safeJson<UsageDoc | null>(this.g(d, 'data'), null)).filter((x): x is UsageDoc => !!x);
+    return snap.docs.map((d) => shape(safeJson(this.g(d, 'data'), null), USAGE) as UsageDoc);
   }
 
   // ---- 설정 ----
@@ -635,11 +635,7 @@ export class Db {
   // ---- 기기 상태 (기기마다 devices/{id} 에 씀) ----
   watchDevices(cb: (list: DeviceStatus[]) => void) {
     return onSnapshot(collection(this.fs, `${this.base()}/devices`), (snap) => {
-      const list: DeviceStatus[] = [];
-      for (const d of snap.docs) {
-        const v = safeJson<DeviceStatus | null>(this.g(d, 'data'), null);
-        if (v) list.push({ ...v, id: v.id || d.id, kind: v.kind || 'android', name: v.name || '' });
-      }
+      const list = snap.docs.map((d): DeviceStatus => ({ ...shape(safeJson(this.g(d, 'data'), null), DEVICE), id: d.id }));
       // 태블릿 먼저, 그다음 PC. 같은 종류는 이름순
       list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
       cb(list);
@@ -666,10 +662,10 @@ export class Db {
 
   // ---- 일과표 ----
   watchSchedule(date: string, cb: (s: Schedule | null) => void, onErr?: (e: Error) => void) {
-    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(normSchedule(s)), onErr);
+    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(normSchedule(s, date)), onErr);
   }
   async readSchedule(date: string): Promise<Schedule | null> {
-    return normSchedule(await this.readJson<Schedule | null>(`schedules/${date}`, null));
+    return normSchedule(await this.readJson<Schedule | null>(`schedules/${date}`, null), date);
   }
   async saveSchedule(s: Schedule) {
     s.updatedAt = Date.now();
@@ -682,8 +678,8 @@ export class Db {
     for (let i = 0; i < dates.length; i += 30) {
       const snap = await getDocs(query(collection(this.fs, `${this.base()}/schedules`), where('date', 'in', dates.slice(i, i + 30))));
       for (const d of snap.docs) {
-        const s = safeJson<Schedule | null>(this.g(d, 'data'), null);
-        if (s) out.push({ ...s, date: s.date || d.id });
+        const s = normSchedule(safeJson<Schedule | null>(this.g(d, 'data'), null), d.id);
+        if (s) out.push(s);
       }
     }
     return out;
@@ -717,16 +713,7 @@ export class Db {
   watchSubmissions(date: string, cb: (list: Submission[]) => void) {
     const q = query(collection(this.fs, `${this.base()}/submissions`), where('date', '==', date));
     return onSnapshot(q, (snap) => {
-      const list: Submission[] = snap.docs.map((d) => ({
-        id: d.id,
-        date: this.g(d, 'date') ?? date,
-        itemId: this.g(d, 'itemId') ?? '',
-        type: this.g(d, 'type') ?? 'photo',
-        status: this.g(d, 'status') ?? 'submitted',
-        createdAt: Number(this.g(d, 'createdAt') ?? 0),
-        data: safeJson<SubmissionData>(this.g(d, 'data'), { title: '', subject: '', attempt: 1 }),
-        photo: this.g(d, 'photo') ?? '',
-      }));
+      const list: Submission[] = snap.docs.map((d) => ({ ...toSub(d.id, (k) => this.g(d, k), date), photo: str(this.g(d, 'photo')) }));
       list.sort((a, b) => b.createdAt - a.createdAt);
       cb(list);
     });
@@ -800,15 +787,7 @@ export class Db {
   watchEvents(date: string, cb: (list: AppEvent[]) => void) {
     const q = query(collection(this.fs, `${this.base()}/events`), where('date', '==', date));
     return onSnapshot(q, (snap) => {
-      const list: AppEvent[] = snap.docs.map((d) => ({
-        id: d.id,
-        date: this.g(d, 'date') ?? date,
-        at: Number(this.g(d, 'at') ?? 0),
-        type: this.g(d, 'type') ?? '',
-        text: this.g(d, 'text') ?? '',
-        deviceId: this.g(d, 'deviceId') ?? undefined,
-        data: safeJson<Record<string, unknown>>(this.g(d, 'data'), {}),
-      }));
+      const list = snap.docs.map((d) => toEvent(d.id, (k) => this.g(d, k)));
       list.sort((a, b) => b.at - a.at);
       cb(list);
     });
@@ -898,15 +877,6 @@ export class Db {
    */
   async readSubmissionsLite(dates: string[]): Promise<Omit<Submission, 'photo'>[]> {
     if (dates.length === 0) return [];
-    const toSub = (id: string, f: (k: string) => unknown, date: string): Omit<Submission, 'photo'> => ({
-      id,
-      date: String(f('date') ?? date),
-      itemId: String(f('itemId') ?? ''),
-      type: (f('type') as Submission['type']) ?? 'photo',
-      status: (f('status') as SubmissionStatus) ?? 'submitted',
-      createdAt: Number(f('createdAt') ?? 0),
-      data: safeJson<SubmissionData>(f('data'), { title: '', subject: '', attempt: 1 }),
-    });
     try {
       const emu = devFlag('studymate.emulator');
       const root = emu ? `http://${emu}/v1` : 'https://firestore.googleapis.com/v1';
@@ -958,16 +928,7 @@ export class Db {
     const out: AppEvent[] = [];
     for (let i = 0; i < dates.length; i += 30) {
       const snap = await getDocs(query(collection(this.fs, `${this.base()}/events`), where('date', 'in', dates.slice(i, i + 30))));
-      for (const d of snap.docs)
-        out.push({
-          id: d.id,
-          date: this.g(d, 'date') ?? '',
-          at: Number(this.g(d, 'at') ?? 0),
-          type: this.g(d, 'type') ?? '',
-          text: this.g(d, 'text') ?? '',
-          deviceId: this.g(d, 'deviceId') ?? undefined,
-          data: safeJson<Record<string, unknown>>(this.g(d, 'data'), {}),
-        });
+      for (const d of snap.docs) out.push(toEvent(d.id, (k) => this.g(d, k)));
     }
     return out.sort((a, b) => a.at - b.at);
   }
@@ -1032,14 +993,35 @@ export function upcomingDates(from: string, n: number): string[] {
   return Array.from({ length: n }, (_, i) => addDays(from, i));
 }
 
-/** 예전 앱이나 다른 기기가 쓴 일과표도 열리게 빠진 칸을 채운다 */
-function normSchedule(s: Schedule | null): Schedule | null {
-  if (!s) return s;
+// ---- 학생 기기가 쓴 문서 읽기. 칸의 종류가 틀리면 기본값 (shape.ts) ----
+const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
+
+function toSub(id: string, f: (k: string) => unknown, day: string): Omit<Submission, 'photo'> {
+  const date = str(f('date'), day);
+  const data: SubmissionData = shape(safeJson(f('data'), null), SUBMISSION);
+  if (data.schedule && !/^\d{4}-\d{2}-\d{2}$/.test(data.schedule.targetDate)) data.schedule.targetDate = date;
   return {
-    ...s,
-    items: (s.items ?? []).map((it) => ({ ...it, criteria: it.criteria ?? '', detail: it.detail ?? '', subject: it.subject ?? '', quiz: it.quiz ?? emptyQuiz() })),
+    id,
+    date,
+    itemId: str(f('itemId')),
+    type: str(f('type'), 'photo') as Submission['type'],
+    status: str(f('status'), 'submitted') as SubmissionStatus,
+    createdAt: Number(f('createdAt')) || 0,
+    data,
   };
 }
+const toEvent = (id: string, f: (k: string) => unknown): AppEvent => ({
+  id,
+  date: str(f('date')),
+  at: Number(f('at')) || 0,
+  type: str(f('type')),
+  text: str(f('text')),
+  deviceId: str(f('deviceId')) || undefined,
+  data: shape(safeJson(f('data'), null), {}),
+});
+
+/** 예전 앱이나 다른 기기가 쓴 일과표도 열리게 빠진 칸을 채운다 */
+const normSchedule = (s: Schedule | null, date: string): Schedule | null => s && { ...shape(s, SCHEDULE), date };
 
 type RestValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null };
 function restValue(v: RestValue | undefined): unknown {
@@ -1051,17 +1033,4 @@ function restValue(v: RestValue | undefined): unknown {
   return undefined;
 }
 
-function normQuestion(q: Partial<Question> | null, id: string): Question | null {
-  if (!q) return null;
-  return {
-    id: q.id || id,
-    text: q.text ?? '',
-    hasPhoto: !!q.hasPhoto,
-    subject: q.subject ?? '',
-    createdAt: Number(q.createdAt ?? 0),
-    deviceId: q.deviceId ?? '',
-    answers: q.answers ?? [],
-    status: q.status ?? 'open',
-    studentSeenAt: Number(q.studentSeenAt ?? 0),
-  };
-}
+const normQuestion = (q: Partial<Question> | null, id: string): Question | null => q && { ...shape(q, QUESTION), id };

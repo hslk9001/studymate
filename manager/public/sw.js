@@ -63,6 +63,20 @@ self.addEventListener('notificationclick', (e) => {
   );
 });
 
+// 새 버전 파일(이름-해시.js)을 받으면 같은 이름의 예전 버전을 지운다. 안 그러면 업데이트할 때마다 1MB 씩 쌓인다
+const stem = (path) => /^(.*\/assets\/.+)-[\w-]{8}(\.(?:js|css))$/.exec(path)?.slice(1).join('');
+async function dropOld(cache, url) {
+  const name = stem(url.pathname);
+  if (!name) return;
+  // 이름이 같은 파일이 한 버전에 여럿일 수 있어서(node.browser-…) 하루 지난 것만
+  for (const r of await cache.keys()) {
+    const p = new URL(r.url).pathname;
+    if (p === url.pathname || stem(p) !== name) continue;
+    const at = Date.parse((await cache.match(r))?.headers.get('date') ?? '');
+    if (!(at > Date.now() - 86400_000)) await cache.delete(r);
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/version.json')) return;
@@ -72,7 +86,7 @@ self.addEventListener('fetch', (e) => {
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)));
+          e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.put(e.request, copy), dropOld(c, url)])));
         }
         return res;
       })

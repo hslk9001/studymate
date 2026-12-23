@@ -36,7 +36,7 @@ export function fmtMin(min: number): string {
   return m ? `${h}시간 ${m}분` : `${h}시간`;
 }
 function duration(it: ScheduleItem): number {
-  return (toMinutes(it.end) - toMinutes(it.start) + 1440) % 1440;
+  return (toMinutes(it.end) - toMinutes(it.start) + 1440) % 1440 || 0;
 }
 
 export interface WeekData {
