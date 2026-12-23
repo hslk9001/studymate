@@ -52,8 +52,8 @@ object Updater {
 
     fun maybeCheck(ctx: Context, force: Boolean = false) {
         if (!enabled() || running) return
-        val now = System.currentTimeMillis()
-        if (!force && now - Store.current.updateCheckedAt < CHECK_EVERY) return
+        val now = Clock.now()
+        if (!force && now - Store.current.updateCheckedAt in 0 until CHECK_EVERY) return
         running = true
         val app = ctx.applicationContext
         scope.launch {
@@ -61,7 +61,8 @@ object Updater {
                 check(app)
             } catch (e: Exception) {
                 Log.w(TAG, "업데이트 확인 실패", e)
-                Store.update { it.copy(updateError = Flows.friendly(e)) }
+                // 틱(20초)마다 다시 묻지 않게 15분 뒤에
+                Store.update { it.copy(updateError = Flows.friendly(e), updateCheckedAt = maxOf(it.updateCheckedAt, now - CHECK_EVERY + 15 * 60_000)) }
             } finally {
                 running = false
             }
@@ -73,7 +74,7 @@ object Updater {
         val newer = info.versionCode > BuildConfig.VERSION_CODE && info.sha256.length == 64 && info.size > 0
         Store.update {
             it.copy(
-                updateCheckedAt = System.currentTimeMillis(),
+                updateCheckedAt = Clock.now(),
                 updateAvailable = if (newer) info.versionName else "",
                 updateError = "",
             )

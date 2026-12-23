@@ -46,7 +46,7 @@ object Outbox {
     }
 
     fun add(op: OutboxOp) {
-        val f = File(dir, "%013d_%s.json".format(System.currentTimeMillis(), Ids.random(6)))
+        val f = File(dir, "%013d_%s.json".format(Clock.now(), Ids.random(6)))
         // 다 쓴 다음에 이름을 바꿔서, 쓰는 중인 것을 flush 가 읽지 않게
         val tmp = File(f.path + ".tmp")
         tmp.writeText(AppJson.encodeToString(op))
@@ -74,7 +74,7 @@ object Outbox {
             }
             if (!send(fs, op)) {
                 // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
-                if (op.path.startsWith("notify/") && System.currentTimeMillis() - op.createdAt > 24 * 3600_000L) f.delete()
+                if (op.path.startsWith("notify/") && Clock.now() - op.createdAt > 24 * 3600_000L) f.delete()
                 return
             }
             f.delete()

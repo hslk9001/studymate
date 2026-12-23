@@ -26,7 +26,7 @@ object AppJudge {
     private val failedAt = ConcurrentHashMap<String, Long>()
 
     fun request(ctx: Context, pkg: String) {
-        val now = System.currentTimeMillis()
+        val now = Clock.now()
         if (now - (failedAt[pkg] ?: 0L) < RETRY_AFTER_MS) return
         if (!inFlight.add(pkg)) return
         val app = ctx.applicationContext
@@ -52,7 +52,7 @@ object AppJudge {
         }
         if (!allowed) {
             Log.i(TAG, "오늘 AI 판단 횟수를 다 썼어요: $pkg")
-            failedAt[pkg] = System.currentTimeMillis()
+            failedAt[pkg] = Clock.now()
             return
         }
         val label = Policy.appLabel(ctx, pkg)
@@ -60,7 +60,7 @@ object AppJudge {
             claude.classifyApp(pkg, label, Policy.categoryName(ctx, pkg), now)
         } catch (e: AiException) {
             Log.w(TAG, "AI 판단 실패 $pkg: ${e.message}")
-            failedAt[pkg] = System.currentTimeMillis()
+            failedAt[pkg] = Clock.now()
             return
         }
         Log.i(TAG, "$pkg → ${if (verdict.entertainment) "오락" else "괜찮음"} (${verdict.category}) ${verdict.reason}")

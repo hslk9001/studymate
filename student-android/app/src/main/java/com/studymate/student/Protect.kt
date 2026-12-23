@@ -169,7 +169,7 @@ object Policy {
     fun isSettings(pkg: String) = pkg in SETTINGS_PKGS
 
     private fun imePackages(ctx: Context): Set<String> {
-        val now = System.currentTimeMillis()
+        val now = Clock.now()
         if (now - imeAt > 60_000) {
             imePkgs = try {
                 ctx.getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }.toSet()
@@ -199,7 +199,7 @@ object Policy {
 
     /** 아무 웹 주소나 여는 앱 = 브라우저 */
     private fun browsers(ctx: Context): Set<String> {
-        val now = System.currentTimeMillis()
+        val now = Clock.now()
         if (now - browserAt > 60_000) {
             browserPkgs = try {
                 val i = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -250,7 +250,7 @@ object Policy {
     @Volatile private var homeAt = 0L
 
     private fun homePackages(ctx: Context): Set<String> {
-        val now = System.currentTimeMillis()
+        val now = Clock.now()
         if (now - homeAt > 60_000) {
             homePkgs = try {
                 val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
