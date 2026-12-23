@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +74,7 @@ func (s *service) start(ctx context.Context, wg *sync.WaitGroup) {
 	go func() {
 		defer wg.Done()
 		for ctx.Err() == nil {
-			if err := s.g.Serve(ctx, guard.APIAddr, fromOurExe); err != nil {
+			if err := s.g.Serve(ctx, guard.APIAddr, s.ours); err != nil {
 				log.Printf("API 열기 실패: %v", err)
 				if exes := evictPort(guard.APIPort); len(exes) > 0 {
 					log.Printf("API 포트를 차지한 프로그램을 끔: %v", exes)
@@ -170,6 +171,23 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 			return false, 0
 		}
 	}
+}
+
+// ours: 이 서비스가 켠 화면 쪽 프로그램이 건 연결인지. 학생이 우리 실행 파일을 따로 켜서 속을 고쳐도 가짜 보고를 보낼 수 없다.
+// 연결 정보가 없으면(selftest-service) 켜 둔 것도 없으니 실행 파일만 본다
+func (s *service) ours(a net.Addr) bool {
+	pid := ourPid(a)
+	if pid == 0 || !s.g.Config().Paired() {
+		return pid != 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.agents {
+		if p.pid == pid {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *service) poke() {
@@ -325,6 +343,12 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 	if zzOn("limited") {
 		tok = zzLimited(tok)
 	}
+	if t, err := raised(tok); err != nil {
+		log.Printf("화면 쪽 프로그램 수준: %v", err) // 보통 수준으로라도 켠다
+	} else {
+		defer t.Close()
+		tok = t
+	}
 	var env *uint16
 	if err := windows.CreateEnvironmentBlock(&env, tok, false); err != nil {
 		return nil, fmt.Errorf("환경 변수: %w", err)
@@ -356,6 +380,24 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 	windows.CloseHandle(pi.Thread)
 	log.Printf("화면 쪽 프로그램 켬 (세션 %d, %s, pid %d, webview=%v)", sid, user, pi.ProcessId, !noWebview)
 	return &agentProc{h: pi.Process, pid: pi.ProcessId, session: sid, user: user, started: time.Now(), reportMark: s.g.LastReportAt()}, nil
+}
+
+// raised: 같은 계정이지만 한 단계 높은(관리자로 실행한 것과 같은) 무결성 수준. 권한은 그대로다.
+// 윈도우는 낮은 쪽이 높은 쪽 창을 숨기거나 옮기거나 거기에 입력을 보내지 못하게 하고, WebView2 도 끄지 못하게 한다. 관리자로 실행한 게임 창도 내릴 수 있다
+func raised(tok windows.Token) (t windows.Token, err error) {
+	if err = windows.DuplicateTokenEx(tok, windows.MAXIMUM_ALLOWED, nil, windows.SecurityAnonymous, windows.TokenPrimary, &t); err != nil {
+		return 0, err
+	}
+	high, err := windows.CreateWellKnownSid(windows.WinHighLabelSid)
+	if err == nil {
+		l := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: high, Attributes: windows.SE_GROUP_INTEGRITY}}
+		err = windows.SetTokenInformation(t, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&l)), l.Size())
+	}
+	if err != nil {
+		t.Close()
+		return 0, err
+	}
+	return t, nil
 }
 
 // agentSecurity: 화면 쪽 프로그램은 학생 계정으로 돌지만 주인은 SYSTEM 이다. 관리자가 아닌 학생은 끄거나, 멈춰 두거나, 안을 고칠 수 없다

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -70,5 +71,24 @@ func TestDropWebviewEnv(t *testing.T) {
 	}
 	if os.Getenv("SMPC_KEEP") != "1" {
 		t.Error("다른 변수까지 지웠다")
+	}
+}
+
+// 학생이 PATH 나 받은 폴더에 둔 가짜 DLL 을 불러오지 않는다
+func TestPlantedDllIsNotLoaded(t *testing.T) {
+	sys, _ := windows.GetSystemDirectory()
+	b, err := os.ReadFile(filepath.Join(sys, "version.dll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "WebView2Loader.dll"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Chdir(dir)
+	if h, err := windows.LoadLibrary("WebView2Loader.dll"); err == nil {
+		windows.FreeLibrary(h)
+		t.Fatal("PATH 에 있는 가짜를 불러왔다")
 	}
 }

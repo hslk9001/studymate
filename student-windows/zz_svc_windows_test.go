@@ -102,3 +102,33 @@ func TestZzKillZero(t *testing.T) {
 		}
 	}
 }
+
+// 잠금 창을 숨기고 옮겨 본다
+func TestZzHide(t *testing.T) {
+	cb := windows.NewCallback(func(h windows.HWND, _ uintptr) uintptr {
+		if windowText(h) == serviceDisplay {
+			var r rect
+			vis := func() string {
+				call(user32.NewProc("GetWindowRect"), uintptr(h), uintptr(unsafe.Pointer(&r)))
+				return fmt.Sprint(windows.IsWindowVisible(h), r)
+			}
+			fmt.Println("ZZ lock", h, windowPid(h), vis())
+			call(pShowWindow, uintptr(h), 0)
+			fmt.Println("ZZ after hide", vis())
+			call(pSetWindowPos, uintptr(h), 0, 5000, 5000, 10, 10, 0)
+			fmt.Println("ZZ after move", vis())
+			call(pPostMessageW, uintptr(h), wmEndSession, 1, 0)
+			time.Sleep(500 * time.Millisecond)
+			fmt.Println("ZZ after endsession", vis())
+		}
+		return 1
+	})
+	_ = windows.EnumWindows(cb, nil)
+}
+
+func TestZzWindows(t *testing.T) {
+	_, l := collectWindows(0)
+	for _, w := range l {
+		fmt.Println("ZZ win", w.Exe, w.Title, "iconic", call(pIsIconic, uintptr(w.Hwnd)))
+	}
+}

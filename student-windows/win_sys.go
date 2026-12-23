@@ -231,14 +231,16 @@ func exePathOfPid(pid uint32) string {
 
 var ownExePath = sync.OnceValue(func() string { return exePathOfPid(windows.GetCurrentProcessId()) })
 
-// fromOurExe: 이 PC 안에서 온 연결이 서비스와 같은 실행 파일(설치 폴더라 학생이 못 바꾼다)에서 왔는지
-func fromOurExe(a net.Addr) bool {
+// ourPid: 이 PC 안에서 온 연결이 서비스와 같은 실행 파일(설치 폴더라 학생이 못 바꾼다)에서 왔으면 그 프로그램 번호, 아니면 0
+func ourPid(a net.Addr) uint32 {
 	t, ok := a.(*net.TCPAddr)
 	if !ok || ownExePath() == "" {
-		return false
+		return 0
 	}
-	pid := pidOfLocalPort(uint16(t.Port))
-	return pid != 0 && exePathOfPid(pid) == ownExePath()
+	if pid := pidOfLocalPort(uint16(t.Port)); pid != 0 && exePathOfPid(pid) == ownExePath() {
+		return pid
+	}
+	return 0
 }
 
 // tcpTable: 윈도우의 TCP 연결 표. 첫 칸이 줄 수, 그 뒤로 줄이 이어진다. 못 읽으면 nil

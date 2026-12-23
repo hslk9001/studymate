@@ -24,7 +24,15 @@ $old = [Environment]::GetEnvironmentVariable('Path', 'User')
 sc.exe start StudyMatePC | Out-Null; Start-Sleep 15
 Write-Host '=== planted dll'; Get-Process StudyMatePC | ForEach-Object { $_.Modules } | Where-Object FileName -match 'plant|WebView' | ForEach-Object FileName
 UI
-Write-Host '=== kill renderer'; $r = Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object CommandLine -match 'type=renderer' | Select-Object -First 1; $r.ProcessId; Stop-Process -Id $r.ProcessId -Force; Start-Sleep 95; Log 6; UI
-Write-Host '=== kill webview'; runas /trustlevel:0x20000 "taskkill /f /im msedgewebview2.exe"; Start-Sleep 95; Log 6; UI; Show 'after two'
+function Lim($n, $c, $w = 5) { Write-Host "=== $n"; Remove-Item C:\Users\Public\l.txt -ErrorAction SilentlyContinue; runas /trustlevel:0x20000 "cmd /c $c > C:\Users\Public\l.txt 2>&1"; Start-Sleep $w; Get-Content C:\Users\Public\l.txt }
+Log 8
+Lim 'hide' "$t -test.run=TestZzHide"
+Lim 'kill webview' 'taskkill /f /im msedgewebview2.exe'
+Lim 'kill agent' 'taskkill /f /im StudyMatePC.exe'
+Start-Process notepad; runas /trustlevel:0x20000 'charmap'; Start-Sleep 5
+Write-Host '=== windows'; & $t '-test.run=TestZzWindows'
+Write-Host '=== second agent'; $x = Start-Process "$p\StudyMatePC.exe" agent -PassThru; Start-Sleep 8; & $t '-test.run=TestZzHide'
+UI
+Show 'end'; Log 8
 (Get-Content "$d\state.json" -Raw -Encoding utf8 | ConvertFrom-Json).outbox | ForEach-Object { $_.strings.text }
 exit 0
