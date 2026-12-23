@@ -18,7 +18,7 @@ import {
   QNA_GUIDE_MAX,
   QNA_GUIDE_SUBJECTS,
 } from '../types';
-import { agoLabel, clampInt, copyText, randomId, sha256Hex, josa } from '../util';
+import { agoLabel, clampInt, copyText, josa, PIN_OK, pinFields } from '../util';
 import { useUnsaved } from '../unsaved';
 import { QrImage } from '../components';
 import { AiFields } from './AiFields';
@@ -759,9 +759,10 @@ function SecuritySection() {
       setBusy(false);
     }
   };
+  // 아직 새 버전으로 안 바뀐 기기가 있으면 그 기기가 아는 모양으로 저장한다
+  const oldDevice = devices.some((d) => d.kind !== 'web' && !d.pinV);
   const savePin = async () => {
-    const salt = randomId(12);
-    if (await act(async () => ({ pinSalt: salt, pinHash: await sha256Hex(salt + pin) }), `PIN을 ${settings.pinHash ? '바꿨' : '정했'}어요. 잊지 않게 적어 두세요`)) setPin('');
+    if (await act(() => pinFields(pin, oldDevice), `PIN을 ${settings.pinHash ? '바꿨' : '정했'}어요. 잊지 않게 적어 두세요`)) setPin('');
   };
   const strong = devices.some((d) => modeOf(d, command) === 'strong') || person.defaultMode === 'strong';
 
@@ -772,6 +773,7 @@ function SecuritySection() {
           <h3>보호자 긴급 해제 PIN</h3>
           <p class="muted small">
             잠긴 기기의 「보호자 PIN」에 넣으면 정해진 시간 동안 잠금이 풀리고 알림이 와요. 지금: {settings.pinHash ? '설정됨' : <b class="danger-text">없음</b>}
+            {settings.pinHash && !settings.pinHash.startsWith('p2:') && !oldDevice && ' · 6자리 이상으로 한 번 다시 정하면 훨씬 안전하게 저장돼요.'}
           </p>
           <form
             class="row"
@@ -785,12 +787,12 @@ function SecuritySection() {
               inputMode="numeric"
               autocomplete="off"
               maxLength={8}
-              placeholder="새 PIN (숫자 4~8자리)"
+              placeholder="새 PIN (숫자 6~8자리)"
               aria-label="새 PIN"
               value={pin}
               onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))}
             />
-            <button class="btn" disabled={!/^\d{4,8}$/.test(pin) || busy}>
+            <button class="btn" disabled={!PIN_OK.test(pin) || busy}>
               PIN {settings.pinHash ? '바꾸기' : '정하기'}
             </button>
           </form>

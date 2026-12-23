@@ -70,7 +70,7 @@ export interface Settings {
   /** 기능별로 따로 고른 AI (없는 기능은 기본 AI). 고른 회사의 키가 없으면 기본 AI로 한다 */
   aiRoutes: Partial<Record<AiFeature, AiRoute>>;
   pinSalt: string;
-  pinHash: string; // sha256(salt + pin) hex, 보호자용 긴급 해제
+  pinHash: string; // 보호자용 긴급 해제. util.ts pinFields 의 모양
   pinUnlockMinutes: number;
   /** 선생님이 자체 푸시를 켰는지: 켜져 있을 때만 기기가 notify 문서를 쓴다 (서버 함수가 없는 곳에 쌓이지 않게) */
   pushOn: boolean;
@@ -255,6 +255,8 @@ export interface DeviceStatus {
   aiApps?: AiAppVerdict[];
   /** 이 기기가 지금 쓰는 관리 강도 */
   mode?: DeviceMode;
+  /** 2: 느린 PIN 해시(p2:…)를 안다. 예전 버전은 안 보낸다 */
+  pinV?: number;
 }
 
 export interface AiVerdict {

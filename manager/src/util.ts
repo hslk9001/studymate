@@ -102,9 +102,20 @@ export function randomId(len = 20): string {
   return out;
 }
 
-export async function sha256Hex(text: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+export const PIN_OK = /^\d{6,8}$/;
+const PIN_ITER = 300_000;
+/**
+ * 보호자 PIN 을 저장할 모양. 연결 코드를 뜯어본 학생이 설정을 읽어도 PIN 을 맞혀 보기 어렵게 일부러 느린 PBKDF2 를 쓴다.
+ * old: 이 모양을 모르는 예전 버전 기기가 있을 때 쓰는 sha256(salt + pin)
+ */
+export async function pinFields(pin: string, old = false, pinSalt = randomId(12)): Promise<{ pinSalt: string; pinHash: string }> {
+  if (old) return { pinSalt, pinHash: hex(await crypto.subtle.digest('SHA-256', utf8(pinSalt + pin))) };
+  const key = await crypto.subtle.importKey('raw', utf8(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: utf8(pinSalt), iterations: PIN_ITER }, key, 256);
+  return { pinSalt, pinHash: `p2:${PIN_ITER}:${hex(bits)}` };
 }
 
 export function b64urlEncode(text: string): string {

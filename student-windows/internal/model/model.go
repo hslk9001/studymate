@@ -348,6 +348,7 @@ type DeviceStatus struct {
 	Pc               *PcInfo        `json:"pc,omitempty"`
 	AiApps           []AiAppVerdict `json:"aiApps,omitempty"`
 	Mode             string         `json:"mode"`
+	PinV             int            `json:"pinV"` // 2: 느린 PIN 해시(p2:…)를 안다
 }
 
 var hmRe = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*$`)

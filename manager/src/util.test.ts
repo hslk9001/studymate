@@ -1,7 +1,7 @@
 // node --test src/*.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { josa, koError, normalizeEnd, normalizeTime, timeInput, toMinutes } from './util.ts';
+import { josa, koError, normalizeEnd, normalizeTime, PIN_OK, pinFields, timeInput, toMinutes } from './util.ts';
 import { looseText } from './notebook.ts';
 
 test('밤 12시까지인 일정은 24:00 으로 남는다', () => {
@@ -33,4 +33,10 @@ test('퀴즈 답 견주기: 문장부호는 무시하고 음수·소수는 구�
   assert.equal(looseText('−2'), looseText('-2'));
   assert.notEqual(looseText('-2'), looseText('2'));
   assert.notEqual(looseText('1.5'), looseText('15'));
+});
+
+test('보호자 PIN: 태블릿(EngineTest.kt)·PC(policy_test.go)와 같은 값', async () => {
+  assert.equal((await pinFields('123456', false, 'saltX')).pinHash, 'p2:300000:ff2aeed6c6e4a9cebbb259b670b30fb0ea28a3bd3a55f17350389e50ff4d969c');
+  assert.equal((await pinFields('1234', true, 'saltX')).pinHash, 'a8a712ff69ad7bc596ed3becaed415046ad62265113b08194852d2606aa81ca4');
+  assert.ok(PIN_OK.test('123456') && !PIN_OK.test('1234'));
 });

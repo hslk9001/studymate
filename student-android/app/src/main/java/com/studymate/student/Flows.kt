@@ -413,6 +413,7 @@ object Flows {
         data class Error(val message: String) : PinResult()
     }
 
+    @Synchronized // 한꺼번에 여러 번 넣어도 틀린 횟수를 빠뜨리지 않게
     private fun checkPin(pin: String, purpose: String): PinResult {
         val st = Store.current
         val now = Clock.now()
@@ -434,9 +435,9 @@ object Flows {
         return PinResult.Wrong(5 - fails)
     }
 
-    fun pinUnlock(ctx: Context, pin: String): PinResult {
+    suspend fun pinUnlock(ctx: Context, pin: String): PinResult = withContext(Dispatchers.Default) {
         val r = checkPin(pin, "잠금 해제")
-        if (r != PinResult.Ok) return r
+        if (r != PinResult.Ok) return@withContext r
         val now = Clock.now()
         val minutes = Store.current.settings.pinUnlockMinutes.coerceIn(1, 24 * 60)
         val until = now + minutes * MIN
@@ -445,13 +446,13 @@ object Flows {
         Remote.event("pin_unlock", "보호자 PIN으로 ${minutes}분 동안 잠금을 풀었어요 (${Clock.hhmm(until)}까지)", now = now)
         Remote.push("🔑 ${s.studentName} 태블릿: 보호자 PIN 잠금 해제", "${Clock.hhmm(until)}까지 잠금·딴짓 차단이 꺼져요.", 4)
         Sync.kick(ctx)
-        return r
+        r
     }
 
-    fun pinAdmin(pin: String): PinResult {
+    suspend fun pinAdmin(pin: String): PinResult = withContext(Dispatchers.Default) {
         val r = checkPin(pin, "관리자 메뉴")
         if (r == PinResult.Ok) Remote.event("pin_admin", "보호자 PIN으로 태블릿 관리자 메뉴를 열었어요")
-        return r
+        r
     }
 
     /** null = 보냄, 아니면 이유 */

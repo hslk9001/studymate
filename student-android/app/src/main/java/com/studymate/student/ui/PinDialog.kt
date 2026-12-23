@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -18,17 +19,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
 import com.studymate.student.Clock
 import com.studymate.student.Flows
+import kotlinx.coroutines.launch
 
 @Composable
 fun PinDialog(
     title: String,
     desc: String,
     onDismiss: () -> Unit,
-    check: (String) -> Flows.PinResult,
+    check: suspend (String) -> Flows.PinResult,
     onOk: () -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -54,18 +58,23 @@ fun PinDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    when (val r = check(pin)) {
-                        Flows.PinResult.Ok -> onOk()
-                        is Flows.PinResult.Wrong -> {
-                            msg = "PIN이 틀렸어요 (${r.left}번 남음)"
-                            pin = ""
+                    busy = true
+                    msg = ""
+                    scope.launch {
+                        when (val r = check(pin)) {
+                            Flows.PinResult.Ok -> onOk()
+                            is Flows.PinResult.Wrong -> {
+                                msg = "PIN이 틀렸어요 (${r.left}번 남음)"
+                                pin = ""
+                            }
+                            is Flows.PinResult.Blocked -> msg = "너무 많이 틀렸어요. ${Clock.hhmm(r.untilMs)} 이후에 다시 해 주세요."
+                            is Flows.PinResult.Error -> msg = r.message
                         }
-                        is Flows.PinResult.Blocked -> msg = "너무 많이 틀렸어요. ${Clock.hhmm(r.untilMs)} 이후에 다시 해 주세요."
-                        is Flows.PinResult.Error -> msg = r.message
+                        busy = false
                     }
                 },
-                enabled = pin.length >= 4,
-            ) { Text("확인") }
+                enabled = pin.length >= 4 && !busy,
+            ) { Text(if (busy) "확인 중…" else "확인") }
         },
         dismissButton = { TextButton(onDismiss) { Text("취소") } },
     )

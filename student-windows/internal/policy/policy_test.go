@@ -258,6 +258,15 @@ func TestPin(t *testing.T) {
 	if CheckPin(s, "1235") || CheckPin(model.Settings{}, "") {
 		t.Fatal("틀린 PIN")
 	}
+	s.PinHash = "p2:300000:ff2aeed6c6e4a9cebbb259b670b30fb0ea28a3bd3a55f17350389e50ff4d969c"
+	if !CheckPin(s, "123456") || CheckPin(s, "123457") {
+		t.Fatal("웹 util.test.ts, 태블릿 EngineTest.kt 와 같은 값")
+	}
+	for _, bad := range []string{"p2:", "p2:0:aa", "p2:x:aa", "p2:-1:aa"} {
+		if CheckPin(model.Settings{PinSalt: "s", PinHash: bad}, "1234") {
+			t.Fatal("망가진 모양", bad)
+		}
+	}
 }
 
 func TestKSTDates(t *testing.T) {

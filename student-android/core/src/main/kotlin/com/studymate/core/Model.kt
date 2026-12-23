@@ -284,6 +284,8 @@ data class DeviceStatus(
     val aiApps: List<AiAppVerdict> = emptyList(),
     /** 지금 쓰는 관리 강도 */
     val mode: String = Modes.STRONG,
+    /** 느린 PIN 해시(p2:…)를 안다 */
+    val pinV: Int = 2,
 )
 
 // ---- 질문하기 (Q&A). families/{id}/qna/{질문 id}, 사진은 qnaPhotos/{질문 id} ----

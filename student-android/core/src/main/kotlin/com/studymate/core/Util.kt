@@ -1,6 +1,8 @@
 package com.studymate.core
 
 import java.security.MessageDigest
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import java.security.SecureRandom
 
 object Ids {
@@ -50,6 +52,19 @@ object Pin {
     fun hash(salt: String, pin: String): String =
         MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-    fun check(settings: Settings, pin: String): Boolean =
-        settings.pinHash.isNotBlank() && MessageDigest.isEqual(hash(settings.pinSalt, pin).toByteArray(), settings.pinHash.toByteArray())
+    /** 느리다 (일부러 여러 번 돌린 해시, 태블릿에서 1~3초). 화면 스레드에서 부르지 말 것. 모양: 웹 util.ts pinFields */
+    fun check(settings: Settings, pin: String): Boolean {
+        val want = settings.pinHash
+        val p2 = want.split(':')
+        val iter = p2.getOrNull(1)?.toIntOrNull()
+        val got = when {
+            want.isBlank() -> return false
+            p2.size == 3 && p2[0] == "p2" && iter != null && iter > 0 -> {
+                val spec = PBEKeySpec(pin.toCharArray(), settings.pinSalt.toByteArray(), iter, 256)
+                "p2:$iter:" + SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
+            }
+            else -> hash(settings.pinSalt, pin) // 예전 모양
+        }
+        return MessageDigest.isEqual(got.toByteArray(), want.toByteArray())
+    }
 }

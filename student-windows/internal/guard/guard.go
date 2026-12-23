@@ -615,6 +615,7 @@ func (g *Guard) statusLocked() (model.DeviceStatus, string) {
 		ClockSkewSec: g.clock.SkewSec(),
 		AiApps:       g.aiListLocked(),
 		Mode:         g.Mode(),
+		PinV:         2,
 		Pc: &model.PcInfo{
 			Protections: model.PcProtections{
 				Service: true, Agent: agentAlive, AgentKills: g.st.AgentKills, StudentIsAdmin: s.LoggedOn && s.IsAdmin,

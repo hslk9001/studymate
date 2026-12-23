@@ -295,7 +295,12 @@ class EngineTest {
         val s = Settings(pinSalt = "salt", pinHash = Pin.hash("salt", "1234"))
         assertTrue(Pin.check(s, "1234"))
         assertFalse(Pin.check(s, "0000"))
-        // 관리 앱(웹)의 sha256Hex(salt + pin) 과 같은 값인지
+        // 웹 util.test.ts, PC policy_test.go 와 같은 값
+        val p2 = Settings(pinSalt = "saltX", pinHash = "p2:300000:ff2aeed6c6e4a9cebbb259b670b30fb0ea28a3bd3a55f17350389e50ff4d969c")
+        assertTrue(Pin.check(p2, "123456"))
+        assertFalse(Pin.check(p2, "123457"))
+        for (bad in listOf("", "p2:", "p2:0:aa", "p2:x:aa")) assertFalse(Pin.check(Settings(pinSalt = "s", pinHash = bad), "1234"))
+        // 관리 앱(웹)의 예전 sha256(salt + pin) 과 같은 값인지
         assertEquals("ea32961dbd579ef5697c367f9267921ee07f14d77fb2d4fb9500d4221d615695", Pin.hash("salt", "1234"))
     }
 

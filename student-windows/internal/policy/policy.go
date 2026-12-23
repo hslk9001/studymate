@@ -2,11 +2,14 @@
 package policy
 
 import (
+	"crypto/pbkdf2"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -347,13 +350,22 @@ func Describe(r model.LockReason, s model.Settings) string {
 	return r.Type + src
 }
 
-// CheckPin: 매니저와 같은 sha256(salt+pin)
+// CheckPin: 웹 util.ts pinFields 와 같은 모양 (p2:횟수:PBKDF2, 예전 것은 sha256(salt+pin))
 func CheckPin(s model.Settings, pin string) bool {
 	if s.PinHash == "" || pin == "" {
 		return false
 	}
 	h := sha256.Sum256([]byte(s.PinSalt + pin))
-	return hex.EncodeToString(h[:]) == strings.ToLower(s.PinHash)
+	got := hex.EncodeToString(h[:])
+	if p := strings.Split(s.PinHash, ":"); len(p) == 3 && p[0] == "p2" {
+		iter, _ := strconv.Atoi(p[1])
+		k, err := pbkdf2.Key(sha256.New, pin, []byte(s.PinSalt), iter, 32)
+		if iter < 1 || err != nil {
+			return false
+		}
+		got = "p2:" + p[1] + ":" + hex.EncodeToString(k)
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(strings.ToLower(s.PinHash))) == 1
 }
 
 // ---- 보기 좋은 프로그램 이름 ----

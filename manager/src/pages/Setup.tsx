@@ -11,7 +11,7 @@ import {
   MODE_LABEL,
   PERSON_KIND_LABEL,
 } from '../types';
-import { copyText, koError, randomId, sha256Hex } from '../util';
+import { copyText, koError, PIN_OK, pinFields, randomId } from '../util';
 import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
 import { cleanSecrets, keyFor } from '../ai';
@@ -501,15 +501,14 @@ export function PersonForm({
 
   async function add() {
     if (!name.trim()) return toast('이름을 넣어 주세요', 'err');
-    if (pin && !/^\d{4,8}$/.test(pin)) return toast('PIN은 숫자 4~8자리예요', 'err');
+    if (pin && !PIN_OK.test(pin)) return toast('PIN은 숫자 6~8자리예요', 'err');
     setBusy(true);
     try {
       const p = await hub.addPerson(name, kind, mode);
       if (pin) {
         const d = hub.person(p.id);
-        const salt = randomId(12);
         const s = await d.readJson<Record<string, unknown>>('config/settings', {});
-        await d.writeJson('config/settings', { ...s, pinSalt: salt, pinHash: await sha256Hex(salt + pin) });
+        await d.writeJson('config/settings', { ...s, ...(await pinFields(pin)) });
         await d.bump((c) => c);
       }
       toast(`${p.name} 추가했어요`);
@@ -565,7 +564,7 @@ export function PersonForm({
       </div>
       {mode === 'strong' && (
         <label>
-          보호자 긴급 해제 PIN <span class="muted small">(숫자 4~8자리 · 잠긴 기기에서 이 PIN을 넣으면 잠시 풀려요 · 나중에 넣어도 돼요)</span>
+          보호자 긴급 해제 PIN <span class="muted small">(숫자 6~8자리 · 잠긴 기기에서 이 PIN을 넣으면 잠시 풀려요 · 나중에 넣어도 돼요)</span>
           <input inputMode="numeric" autocomplete="off" maxLength={8} value={pin} onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))} />
         </label>
       )}
