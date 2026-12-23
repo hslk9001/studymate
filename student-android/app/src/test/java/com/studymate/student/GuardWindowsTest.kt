@@ -68,11 +68,19 @@ class GuardWindowsTest {
     fun start() {
         Clock.onServerTime(1_800_000_000_000L) // 2027-01-15 17:00. 이제 시각이 시험용 시계를 따라 흐른다
         Store.init(RuntimeEnvironment.getApplication())
+        listOf(youtube, book).forEach { install(it) }
         installBrowser() // 앱이 브라우저 목록을 1분 동안 기억하므로 모든 시험에 깔아 둔다
         val day = Clock.today().toString()
         key = progressKey(day, "a")
         study()
         guard = Robolectric.buildService(GuardAccessibilityService::class.java).create().get()
+    }
+
+    /** here = false: 보안 폴더에만 깔린 앱 */
+    private fun install(pkg: String, here: Boolean = true) {
+        val pm = shadowOf(RuntimeEnvironment.getApplication().packageManager)
+        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg })
+        if (!here) pm.getInternalMutablePackageInfo(pkg).applicationInfo!!.flags = 0
     }
 
     private fun installBrowser() {
@@ -131,6 +139,22 @@ class GuardWindowsTest {
         assertEquals("안 닫혀도 1분에 한 번만 센다", 1, count())
         later(40_000)
         assertEquals(2, count())
+    }
+
+    @Test
+    fun appOnlyInSecureFolderIsBlockedUnlessAllowed() {
+        val hidden = "com.example.hidden"
+        install(hidden, here = false)
+        later(1_000)
+        show(hidden, window(hidden))
+        assertEquals(1, count())
+        assertEquals(hidden, shadowOf(guard).nextStartedActivity?.getStringExtra(MainActivity.EXTRA_BLOCKED))
+        Store.update { it.copy(progress = emptyMap(), settings = it.settings.copy(allowedApps = listOf(hidden))) }
+        later(5_000)
+        show(hidden, window(hidden))
+        assertEquals(0, count())
+        show("com.example.nowhere", window("com.example.nowhere"))
+        assertEquals("찾을 수도 없는 앱도 마찬가지", 1, count())
     }
 
     @Test

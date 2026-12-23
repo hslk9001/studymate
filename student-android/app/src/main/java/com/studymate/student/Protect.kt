@@ -181,14 +181,25 @@ object Policy {
         return imePkgs
     }
 
-    fun isGame(ctx: Context, pkg: String): Boolean = gameCache.getOrPut(pkg) {
-        try {
-            val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
-            @Suppress("DEPRECATION")
-            ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-        } catch (e: PackageManager.NameNotFoundException) {
-            false
-        }
+    /** 앱 정보. 보안 폴더처럼 다른 공간에만 깔린 앱도 찾는다 */
+    private fun info(ctx: Context, pkg: String): ApplicationInfo? = try {
+        ctx.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    fun isGame(ctx: Context, pkg: String): Boolean = gameCache[pkg] ?: info(ctx, pkg)?.let { ai ->
+        @Suppress("DEPRECATION")
+        (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0).also { gameCache[pkg] = it }
+    } ?: false
+
+    /**
+     * 보안 폴더·프라이빗 스페이스 같은 숨긴 공간에만 깔린 앱인지. 창은 보이지만 브라우저인지 무엇인지 물어볼 수 없어서
+     * 집중 시간에는 선생님이 허용한 것 말고 모두 딴짓으로 본다. 양쪽에 다 깔린 앱은 여느 앱처럼 따진다.
+     */
+    fun elsewhere(ctx: Context, pkg: String): Boolean {
+        val ai = info(ctx, pkg) ?: return ctx.getSystemService(UserManager::class.java).isSystemUser
+        return ai.flags and (ApplicationInfo.FLAG_INSTALLED or ApplicationInfo.FLAG_SYSTEM) == 0
     }
 
     fun distractingList(st: LocalState) = st.settings.distractingApps.ifEmpty { DEFAULT_DISTRACTING }
@@ -218,14 +229,15 @@ object Policy {
         return pkg in list || (list.any { it in MAIN_BROWSERS } && pkg in browsers(ctx))
     }
 
-    /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 선생님이 허용한 앱 > 선생님이 막은 앱 > 게임 분류 > AI 판단 순서 */
-    enum class Why { LIST, GAME, AI }
+    /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 선생님이 허용한 앱 > 선생님이 막은 앱 > 게임 분류 > 숨긴 공간의 앱 > AI 판단 순서 */
+    enum class Why { LIST, GAME, HIDDEN, AI }
 
     fun distractingWhy(ctx: Context, st: LocalState, pkg: String): Why? {
         val s = st.settings
         if (!s.blockDistractions || pkg in s.allowedApps) return null
         if (listed(ctx, st, pkg)) return Why.LIST
         if (s.blockGames && isGame(ctx, pkg)) return Why.GAME
+        if (elsewhere(ctx, pkg)) return Why.HIDDEN
         if (s.aiAppCheck && st.aiApps[pkg]?.entertainment == true) return Why.AI
         return null
     }
@@ -264,21 +276,16 @@ object Policy {
     }
 
     /** 플레이 스토어 분류 (AI에게 힌트로 준다) */
-    fun categoryName(ctx: Context, pkg: String): String = try {
-        val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
-        when (ai.category) {
-            ApplicationInfo.CATEGORY_GAME -> "game"
-            ApplicationInfo.CATEGORY_AUDIO -> "audio"
-            ApplicationInfo.CATEGORY_VIDEO -> "video"
-            ApplicationInfo.CATEGORY_IMAGE -> "image"
-            ApplicationInfo.CATEGORY_SOCIAL -> "social"
-            ApplicationInfo.CATEGORY_NEWS -> "news"
-            ApplicationInfo.CATEGORY_MAPS -> "maps"
-            ApplicationInfo.CATEGORY_PRODUCTIVITY -> "productivity"
-            else -> ""
-        }
-    } catch (e: PackageManager.NameNotFoundException) {
-        ""
+    fun categoryName(ctx: Context, pkg: String): String = when (info(ctx, pkg)?.category) {
+        ApplicationInfo.CATEGORY_GAME -> "game"
+        ApplicationInfo.CATEGORY_AUDIO -> "audio"
+        ApplicationInfo.CATEGORY_VIDEO -> "video"
+        ApplicationInfo.CATEGORY_IMAGE -> "image"
+        ApplicationInfo.CATEGORY_SOCIAL -> "social"
+        ApplicationInfo.CATEGORY_NEWS -> "news"
+        ApplicationInfo.CATEGORY_MAPS -> "maps"
+        ApplicationInfo.CATEGORY_PRODUCTIVITY -> "productivity"
+        else -> ""
     }
 
     fun locked(st: LocalState, now: Long = Clock.now()) = st.pairing != null && st.lockReasons.isNotEmpty() && now >= st.pinOverrideUntil
@@ -299,11 +306,7 @@ object Policy {
             .firstOrNull { Engine.review(st.command, date, it.id)?.status != "exempt" }
     }
 
-    fun appLabel(ctx: Context, pkg: String): String = try {
-        ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: PackageManager.NameNotFoundException) {
-        pkg
-    }
+    fun appLabel(ctx: Context, pkg: String): String = info(ctx, pkg)?.let { ctx.packageManager.getApplicationLabel(it).toString() } ?: pkg
 
     /** 기기 소유자 모드에서 정지할 앱: 설정된 딴짓 앱 + (게임 차단이면) 설치된 게임 */
     fun suspendTargets(ctx: Context, st: LocalState): List<String> {

@@ -445,6 +445,7 @@ object Sync {
             val ai = when (why) {
                 Policy.Why.AI -> Store.current.aiApps[pkg]?.let { " · AI 판단: ${it.reason}" } ?: " · AI 판단"
                 Policy.Why.GAME -> " · 게임"
+                Policy.Why.HIDDEN -> " · 보안 폴더 같은 숨긴 공간의 앱"
                 Policy.Why.LIST -> ""
             }
             Remote.event(

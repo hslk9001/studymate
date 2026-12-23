@@ -56,7 +56,10 @@ fun WarnDialog(st: LocalState, now: Long, nav: Nav) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("${josa(label, "은", "는")} 쉬는 시간에 써요.", fontSize = 17.sp)
-                if (ai != null) {
+                if (remember(nav.blocked) { Policy.elsewhere(ctx, nav.blocked) }) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("보안 폴더 같은 숨긴 공간에만 있는 앱은 집중 시간에 열 수 없어요.", fontSize = 14.sp, color = C.Muted)
+                } else if (ai != null) {
                     Spacer(Modifier.height(4.dp))
                     Text("AI가 오락 앱으로 판단했어요: ${ai.reason}", fontSize = 14.sp, color = C.Muted)
                 }
