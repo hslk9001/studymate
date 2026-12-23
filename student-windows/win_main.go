@@ -42,6 +42,10 @@ func run(cmd string, args []string) int {
 		attachConsole()
 		fmt.Println(version)
 		return 0
+	case "licenses":
+		attachConsole()
+		fmt.Print(licenses)
+		return 0
 	default:
 		msgBox("모르는 명령이에요: "+cmd+"\n\n그냥 더블클릭하면 설치 화면이 나와요.", mbIconWarning)
 		return 2

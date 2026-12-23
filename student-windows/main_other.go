@@ -24,6 +24,9 @@ func run(cmd string, args []string) int {
 	case "version":
 		fmt.Println(version)
 		return 0
+	case "licenses":
+		fmt.Print(licenses)
+		return 0
 	case "dev":
 		return devServer(args)
 	default:

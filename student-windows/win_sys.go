@@ -23,6 +23,11 @@ var (
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	iphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	ole32    = windows.NewLazySystemDLL("ole32.dll")
+
+	pSHGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
+	pPropVariantClear            = ole32.NewProc("PropVariantClear")
 
 	pGetExtendedTcpTable = iphlpapi.NewProc("GetExtendedTcpTable")
 
@@ -62,6 +67,7 @@ var (
 	pInvalidateRect                = user32.NewProc("InvalidateRect")
 	pLoadCursorW                   = user32.NewProc("LoadCursorW")
 	pPostMessageW                  = user32.NewProc("PostMessageW")
+	pSetWindowDisplayAffinity      = user32.NewProc("SetWindowDisplayAffinity")
 
 	pGlobalLock           = kernel32.NewProc("GlobalLock")
 	pGlobalUnlock         = kernel32.NewProc("GlobalUnlock")
@@ -153,6 +159,40 @@ func className(h windows.HWND) string {
 	return windows.UTF16ToString(buf[:n])
 }
 
+var (
+	iidPropertyStore = windows.GUID{Data1: 0x886d8eeb, Data2: 0x8cf2, Data3: 0x4446, Data4: [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
+	// PKEY_AppUserModel_ID
+	pkeyAppID = struct {
+		id  windows.GUID
+		pid uint32
+	}{windows.GUID{Data1: 0x9f4c2855, Data2: 0x9f79, Data3: 0x4b39, Data4: [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}}, 5}
+)
+
+// windowAppID: 작업 표시줄이 창을 묶을 때 쓰는 앱 번호 (크롬은 "Chrome.…", 설치한 앱 창은 "Chrome._crx_…"). 없으면 빈칸
+func windowAppID(h windows.HWND) string {
+	var store *struct{ vtbl *[8]uintptr } // IPropertyStore: 2 = Release, 5 = GetValue
+	if hr := call(pSHGetPropertyStoreForWindow, uintptr(h), uintptr(unsafe.Pointer(&iidPropertyStore)), uintptr(unsafe.Pointer(&store))); int32(hr) < 0 || store == nil {
+		return ""
+	}
+	defer syscall.SyscallN(store.vtbl[2], uintptr(unsafe.Pointer(store)))
+	var v struct { // PROPVARIANT
+		vt  uint16
+		_   [6]byte
+		str *uint16
+		_   uintptr
+	}
+	hr, _, _ := syscall.SyscallN(store.vtbl[5], uintptr(unsafe.Pointer(store)), uintptr(unsafe.Pointer(&pkeyAppID)), uintptr(unsafe.Pointer(&v)))
+	if int32(hr) < 0 {
+		return ""
+	}
+	defer call(pPropVariantClear, uintptr(unsafe.Pointer(&v)))
+	const vtLPWSTR = 31
+	if v.vt != vtLPWSTR {
+		return ""
+	}
+	return windows.UTF16PtrToString(v.str)
+}
+
 func windowPid(h windows.HWND) uint32 {
 	var pid uint32
 	_, _ = windows.GetWindowThreadProcessId(h, &pid)
@@ -192,28 +232,74 @@ func fromOurExe(a net.Addr) bool {
 	return pid != 0 && exePathOfPid(pid) == ownExePath()
 }
 
-// pidOfLocalPort: 127.0.0.1 의 그 포트로 연결을 건 프로세스 번호. 모르면 0
-func pidOfLocalPort(port uint16) uint32 {
-	const afInet, ownerPidConnections = 2, 4
+// tcpTable: 윈도우의 TCP 연결 표. 첫 칸이 줄 수, 그 뒤로 줄이 이어진다. 못 읽으면 nil
+func tcpTable(family, class uintptr) []uint32 {
 	size := uint32(64 << 10)
 	for range 5 {
 		buf := make([]uint32, size/4+1)
-		r := call(pGetExtendedTcpTable, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPidConnections, 0)
+		r := call(pGetExtendedTcpTable, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
 		if r == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
 			continue // size 에 필요한 크기가 들어 있다
 		}
 		if r != 0 {
-			return 0
+			return nil
 		}
-		// 줄마다 상태, 이쪽 주소, 이쪽 포트, 저쪽 주소, 저쪽 포트, 프로세스 번호. 포트는 네트워크 바이트 순서
-		for i, n := 1, int(buf[0]); n > 0 && i+6 <= len(buf); i, n = i+6, n-1 {
-			if p := uint16(buf[i+2]); p<<8|p>>8 == port && buf[i+1] == 0x0100007F {
-				return buf[i+5]
-			}
-		}
+		return buf
+	}
+	return nil
+}
+
+func hostPort(v uint32) uint16 { p := uint16(v); return p<<8 | p>>8 } // 표의 포트는 네트워크 바이트 순서
+
+// pidOfLocalPort: 127.0.0.1 의 그 포트로 연결을 건 프로세스 번호. 모르면 0
+func pidOfLocalPort(port uint16) uint32 {
+	const ownerPidConnections = 4
+	buf := tcpTable(windows.AF_INET, ownerPidConnections)
+	if buf == nil {
 		return 0
 	}
+	// 줄마다 상태, 이쪽 주소, 이쪽 포트, 저쪽 주소, 저쪽 포트, 프로세스 번호
+	for i, n := 1, int(buf[0]); n > 0 && i+6 <= len(buf); i, n = i+6, n-1 {
+		if hostPort(buf[i+2]) == port && buf[i+1] == 0x0100007F {
+			return buf[i+5]
+		}
+	}
 	return 0
+}
+
+// evictPort: 그 포트를 열고 기다리는 다른 프로그램을 끈다. 끈 프로그램 이름들을 돌려준다.
+// 서비스가 다시 켜지는 틈에 학생이 만든 프로그램이 포트를 먼저 차지하면, 화면 쪽 프로그램이 가짜 서비스와 이야기하게 되어서다.
+func evictPort(port uint16) []string {
+	const ownerPidListener = 3
+	var killed []string
+	// 줄의 칸 수, 포트 칸, 프로세스 번호 칸 (IPv6 줄은 주소가 길다)
+	for _, t := range []struct {
+		family         uintptr
+		row, port, pid int
+	}{{windows.AF_INET, 6, 2, 5}, {windows.AF_INET6, 14, 5, 13}} {
+		buf := tcpTable(t.family, ownerPidListener)
+		if buf == nil {
+			continue
+		}
+		for i, n := 1, int(buf[0]); n > 0 && i+t.row <= len(buf); i, n = i+t.row, n-1 {
+			pid := buf[i+t.pid]
+			var sid uint32
+			// 세션 0 은 윈도우 서비스들이다. 학생 프로그램은 거기서 돌 수 없다
+			if hostPort(buf[i+t.port]) != port || pid == windows.GetCurrentProcessId() || windows.ProcessIdToSessionId(pid, &sid) != nil || sid == 0 {
+				continue
+			}
+			exe := exeOfPid(pid)
+			h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+			if err != nil {
+				continue
+			}
+			if windows.TerminateProcess(h, 1) == nil {
+				killed = append(killed, exe)
+			}
+			windows.CloseHandle(h)
+		}
+	}
+	return killed
 }
 
 func isIconic(h windows.HWND) bool { return call(pIsIconic, uintptr(h)) != 0 }
@@ -284,6 +370,9 @@ func battery() (int, bool) {
 	}
 	return int(s.Percent), s.ACLine == 1
 }
+
+// safeMode: 윈도우를 안전 모드로 켰는지 (SM_CLEANBOOT)
+func safeMode() bool { return call(pGetSystemMetrics, 67) != 0 }
 
 // osName: "Windows 11 Home 24H2 (26100)"
 func osName() string {

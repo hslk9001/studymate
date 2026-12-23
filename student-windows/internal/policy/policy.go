@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +58,26 @@ func CurrentItem(s *model.Schedule, nowMin int) *model.ScheduleItem {
 		}
 	}
 	return nil
+}
+
+// Weakened: old 에 있던 집중 시간 일정 가운데 사라지거나 바뀐 것. 「수학 13:00–13:50」 (태블릿 Engine.weakened)
+// 번호(id)도 본다: 면제받은 일정의 번호를 붙이면 면제된 것이 된다
+func Weakened(old, items []model.ScheduleItem) []string {
+	same := func(l []model.ScheduleItem, id string) (out []model.ScheduleItem) {
+		for _, i := range l {
+			if i.ID == id {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	var out []string
+	for _, i := range old {
+		if i.IsFocus() && !slices.Equal(same(items, i.ID), same(old, i.ID)) {
+			out = append(out, i.Title+" "+i.Start+"–"+i.End)
+		}
+	}
+	return out
 }
 
 // NextItem: 다음에 시작할 일정
@@ -350,6 +372,9 @@ func Describe(r model.LockReason, s model.Settings) string {
 	return r.Type + src
 }
 
+// MaxPinIter: 이보다 큰 횟수는 지어낸 것이다. 그대로 돌리면 몇 시간씩 멈춰서 잠금도 안 걸린다 (웹은 30만 번)
+const MaxPinIter = 3_000_000
+
 // CheckPin: 웹 util.ts pinFields 와 같은 모양 (p2:횟수:PBKDF2, 예전 것은 sha256(salt+pin))
 func CheckPin(s model.Settings, pin string) bool {
 	if s.PinHash == "" || pin == "" {
@@ -359,8 +384,11 @@ func CheckPin(s model.Settings, pin string) bool {
 	got := hex.EncodeToString(h[:])
 	if p := strings.Split(s.PinHash, ":"); len(p) == 3 && p[0] == "p2" {
 		iter, _ := strconv.Atoi(p[1])
+		if iter < 1 || iter > MaxPinIter {
+			return false
+		}
 		k, err := pbkdf2.Key(sha256.New, pin, []byte(s.PinSalt), iter, 32)
-		if iter < 1 || err != nil {
+		if err != nil {
 			return false
 		}
 		got = "p2:" + p[1] + ":" + hex.EncodeToString(k)
@@ -390,6 +418,7 @@ var labels = map[string]string{
 var browsers = map[string]bool{
 	"chrome.exe": true, "msedge.exe": true, "firefox.exe": true, "whale.exe": true, "opera.exe": true,
 	"brave.exe": true, "iexplore.exe": true, "vivaldi.exe": true, "naverwhale.exe": true,
+	"chromium.exe": true, "arc.exe": true, "duckduckgo.exe": true, "zen.exe": true, "librewolf.exe": true, "waterfox.exe": true,
 }
 
 func IsBrowser(exe string) bool { return browsers[NormExe(exe)] }
@@ -403,6 +432,9 @@ var blankPages = map[string]bool{
 	"": true, "새 탭": true, "new tab": true, "새 탭 - 개인": true, "about:blank": true, "시작 페이지": true,
 	"google": true, "naver": true, "네이버": true, "daum": true, "다음": true, "start page": true,
 }
+
+// 엣지는 제목과 브라우저 이름 사이에 프로필 이름을 넣는다. 남겨 두면 AI가 이걸 사이트 이름으로 보고 엣지의 모든 페이지에 같은 판단을 쓸 수 있다
+var edgeProfile = regexp.MustCompile(`(?i) - (개인|회사|personal|work|(프로필|profile) \d+|\[inprivate\])$`)
 
 // PageTitle: 브라우저 창 제목에서 브라우저 이름과 알림 수를 떼어 낸 페이지 제목.
 // 빈 탭이나 검색 첫 화면이면 "" (AI에게 묻지 않는다)
@@ -427,7 +459,7 @@ func PageTitle(title string) string {
 			t = t[:i]
 		}
 	}
-	t = strings.TrimSuffix(strings.TrimSpace(t), " - 개인")
+	t = edgeProfile.ReplaceAllString(strings.TrimSpace(t), "")
 	if blankPages[strings.ToLower(t)] || len([]rune(t)) < 2 {
 		return ""
 	}
@@ -442,6 +474,21 @@ func IsPip(exe, title string) bool {
 	t := strings.ToLower(strings.TrimSpace(title))
 	return IsBrowser(exe) && (t == "pip" || strings.HasPrefix(t, "pip 모드") || strings.HasPrefix(t, "화면 속 화면") ||
 		strings.HasPrefix(t, "picture in picture") || strings.HasPrefix(t, "picture-in-picture"))
+}
+
+// NamedWindow: 크롬·엣지의 「창 이름 지정」으로 페이지 제목을 가린 창인지. 이름을 정하면 창 제목이 그 이름만 남아서 끝의 「- Chrome」도 사라진다.
+// 설치한 앱(PWA), 주소로 연 앱 창, 개발자 도구, 프로필 고르는 창도 「- Chrome」이 없지만 창의 앱 번호(appID)로 구별된다
+func NamedWindow(exe, title string, appID func() string) bool {
+	if e := NormExe(exe); (e != "chrome.exe" && e != "msedge.exe") || strings.TrimSpace(title) == "" {
+		return false
+	}
+	low := strings.NewReplacer("–", "-", "—", "-").Replace(strings.ToLower(title)) // 언어에 따라 줄표 모양이 다르다
+	last := low[strings.LastIndex(low, " - ")+1:]
+	if strings.HasPrefix(last, "- ") && (strings.Contains(last, "chrome") || strings.HasSuffix(last, "edge")) {
+		return false
+	}
+	id := appID()
+	return id != "" && !strings.Contains(id, "/") && !strings.Contains(id, "_crx_") && !strings.Contains(id, "DevTools") && !strings.Contains(id, "SystemProfile")
 }
 
 func AppLabel(exe string) string {

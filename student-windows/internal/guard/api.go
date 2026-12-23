@@ -14,7 +14,10 @@ import (
 )
 
 // APIAddr: 서비스가 여는 주소. 이 PC 안에서만 접속된다.
-const APIAddr = "127.0.0.1:47391"
+const (
+	APIAddr = "127.0.0.1:47391"
+	APIPort = 47391
+)
 
 // HeaderName: 웹페이지가 몰래 부르지 못하게 하는 머리글 (브라우저는 이런 머리글을 붙이면 먼저 허락을 묻는데, 허락하지 않는다)
 const HeaderName = "X-StudyMate"

@@ -65,6 +65,31 @@ func runService() int {
 	return 0
 }
 
+// start: 보통으로 켰을 때 하는 일들
+func (s *service) start(ctx context.Context, wg *sync.WaitGroup) {
+	wg.Add(4)
+	go func() { defer wg.Done(); s.updater(ctx) }()
+	go func() { defer wg.Done(); s.g.Run(ctx) }()
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			if err := s.g.Serve(ctx, guard.APIAddr, fromOurExe); err != nil {
+				log.Printf("API 열기 실패: %v", err)
+				if exes := evictPort(guard.APIPort); len(exes) > 0 {
+					log.Printf("API 포트를 차지한 프로그램을 끔: %v", exes)
+					s.g.OnPortTaken(strings.Join(exes, ", "))
+					continue
+				}
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+	go func() { defer wg.Done(); s.supervise(ctx) }()
+}
+
 func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
 	st <- svc.Status{State: svc.StartPending}
 	dir := dataDir()
@@ -80,22 +105,14 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	wg.Add(4)
-	go func() { defer wg.Done(); s.updater(ctx) }()
-	go func() { defer wg.Done(); s.g.Run(ctx) }()
-	go func() {
-		defer wg.Done()
-		for ctx.Err() == nil {
-			if err := s.g.Serve(ctx, guard.APIAddr, fromOurExe); err != nil {
-				log.Printf("API 열기 실패: %v", err)
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(5 * time.Second):
-			}
+	if safeMode() {
+		wg.Go(func() { s.g.OnSafeMode(ctx) })
+	} else {
+		if s.g.State().Paired {
+			registerSafeMode()
 		}
-	}()
-	go func() { defer wg.Done(); s.supervise(ctx) }()
+		s.start(ctx, &wg)
+	}
 
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
 	for {

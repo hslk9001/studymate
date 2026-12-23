@@ -38,8 +38,14 @@ func TestWrongKeyOrField(t *testing.T) {
 	if _, ok := Open(nil, "data", vector); ok {
 		t.Fatal("키 없이 풀렸다")
 	}
-	if v, ok := Open(testKey(), "data", "plain"); !ok || v != "plain" {
-		t.Fatal("안 잠긴 값은 그대로여야 한다")
+	if _, ok := Open(testKey(), "data", "plain"); ok {
+		t.Fatal("잠그는 공간인데 지어낸 맨 글자를 받았다")
+	}
+	if v, ok := Open(testKey(), "date", "2026-12-24"); !ok || v != "2026-12-24" {
+		t.Fatal("잠그지 않는 필드는 그대로여야 한다")
+	}
+	if v, ok := Open(nil, "data", "plain"); !ok || v != "plain" {
+		t.Fatal("키가 없는 공간은 그대로여야 한다")
 	}
 }
 

@@ -38,6 +38,9 @@ func (i ScheduleItem) NeedsProof() bool {
 	return (i.RequirePhoto && i.Kind != "quiz") || i.Kind == "quiz"
 }
 
+// MaxItems: 하루 일정은 여기까지만 읽는다 (태블릿 Schedule.bounded 와 같다)
+const MaxItems = 100
+
 type Schedule struct {
 	Date  string         `json:"date"`
 	Items []ScheduleItem `json:"items"`

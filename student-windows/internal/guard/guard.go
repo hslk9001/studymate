@@ -14,8 +14,10 @@ import (
 	"maps"
 	"math/big"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -78,8 +80,12 @@ type State struct {
 	LastFetchAt int64                `json:"lastFetchAt"`
 	LastSyncOk  int64                `json:"lastSyncOk"`
 	LastError   string               `json:"lastError"`
-	ClockOffset int64                `json:"clockOffset"`
-	ForgiveSeen int64                `json:"forgiveSeen"`
+	// 선생님이 저장한 흔적(명령 번호) 없이 느슨해진 일정. 잠깐 뒤에도 그대로면 선생님에게 알린다 (oddEditLocked)
+	OddEdit     string `json:"oddEdit"`
+	OddEditAt   int64  `json:"oddEditAt"`
+	ScheduleRev int64  `json:"scheduleRev"` // Schedule 을 받았을 때의 명령 번호 (명령만 받고 끊긴 때와 헷갈리지 않게)
+	ClockOffset int64  `json:"clockOffset"`
+	ForgiveSeen int64  `json:"forgiveSeen"`
 	// 딴짓: key = 날짜_일정id
 	Distractions    map[string]int     `json:"distractions"`
 	LastDistraction map[string]int64   `json:"lastDistraction"`
@@ -251,19 +257,29 @@ func (g *Guard) Kick() {
 
 // Run: 서비스 본체. ctx 가 끝날 때까지 돈다.
 func (g *Guard) Run(ctx context.Context) {
-	syncT := time.NewTicker(15 * time.Second)
+	// 인터넷이 먹통이면 Sync 한 번이 40초까지 걸린다. 그동안에도 3초마다 막아야 하니 따로 돌린다
+	synced := make(chan struct{})
+	go func() {
+		defer close(synced)
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			g.Sync(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			case <-g.kick:
+			}
+		}
+	}()
 	local := time.NewTicker(3 * time.Second)
-	defer syncT.Stop()
 	defer local.Stop()
-	g.Sync(ctx)
 	for {
 		select {
 		case <-ctx.Done():
+			<-synced
 			return
-		case <-syncT.C:
-			g.Sync(ctx)
-		case <-g.kick:
-			g.Sync(ctx)
 		case <-local.C:
 			g.Enforce()
 		}
@@ -344,11 +360,13 @@ func (g *Guard) fetch(ctx context.Context) {
 		g.mu.Unlock()
 		return
 	}
-	if !ok {
-		cmd = model.Command{}
-	}
 	g.mu.Lock()
+	if !ok {
+		cmd = g.st.Command // 망가졌거나 사라졌으면 마지막 것을 지킨다. 빈 명령으로 보면 선생님이 건 잠금이 풀린다
+	}
 	full := cmd.Rev != g.st.Command.Rev || g.st.FetchedDate != date || now.UnixMilli()-g.st.LastFetchAt > 10*60_000 || !g.fetchedOnce
+	sameRev := cmd.Rev == g.st.ScheduleRev
+	g.oddEditLocked(sameRev, now.UnixMilli())
 	g.st.Command = cmd
 	g.st.LastSyncOk = now.UnixMilli()
 	g.st.LastError = ""
@@ -394,15 +412,26 @@ func (g *Guard) fetch(ctx context.Context) {
 		found, err := fs.GetJSON(ctx, "schedules/"+date, &sch)
 		if err == nil {
 			g.mu.Lock()
-			if found {
-				if sch.Date == "" {
-					sch.Date = date
+			if !found {
+				sch = model.Schedule{}
+			}
+			if len(sch.Items) > model.MaxItems { // 지어낸 일정 수천 줄로 화면이 굳지 않게
+				sch.Items = sch.Items[:model.MaxItems]
+			}
+			// 선생님이 저장하면 명령 번호가 꼭 오른다. 번호는 그대로인데 일정만 느슨해졌으면 다른 곳에서 바꾼 것이다
+			if old := g.st.Schedule; sameRev && old != nil && g.st.FetchedDate == date && g.Mode() == model.ModeStrong {
+				if odd := policy.Weakened(old.Items, sch.Items); len(odd) > 0 {
+					g.st.OddEdit, g.st.OddEditAt = strings.Join(odd, "\n"), now.UnixMilli()
 				}
+			}
+			if found {
+				sch.Date = date // 문서 이름을 믿는다. 안에 적힌 날짜만 바꿔서 일정이 없는 날처럼 만들지 못하게
 				g.st.Schedule = &sch
 			} else {
 				g.st.Schedule = nil
 			}
 			g.st.FetchedDate = date
+			g.st.ScheduleRev = cmd.Rev
 			if settingsErr == nil {
 				g.st.LastFetchAt = now.UnixMilli()
 			}
@@ -417,9 +446,7 @@ func (g *Guard) fetch(ctx context.Context) {
 			for _, d := range docs {
 				var ds model.DeviceStatus
 				if json.Unmarshal([]byte(d.Data()), &ds) == nil {
-					if ds.ID == "" {
-						ds.ID = d.ID
-					}
+					ds.ID = d.ID // 안에 이 PC 의 번호를 적어 두면 태블릿 잠금을 따라가지 않게 되므로 문서 이름을 믿는다
 					if ds.Kind == "" {
 						ds.Kind = "android"
 					}
@@ -435,12 +462,32 @@ func (g *Guard) fetch(ctx context.Context) {
 	}
 }
 
-func shortErr(err error) string {
-	s := err.Error()
-	if len(s) > 80 {
-		s = s[:80]
+// oddEditLocked: 연결 코드를 뜯어내서 일정을 몰래 비우는 것을 알린다 (태블릿 Sync.reportOddEdit 와 같다).
+// 선생님 앱은 일정을 쓰고 나서 번호를 올리니, 그 사이에 읽었을 수 있어 2분 기다려 본다
+func (g *Guard) oddEditLocked(sameRev bool, now int64) {
+	if g.st.OddEdit == "" || (sameRev && now-g.st.OddEditAt < 2*60_000) {
+		return
 	}
-	return s
+	odd := g.st.OddEdit
+	g.st.OddEdit = ""
+	if !sameRev {
+		return
+	}
+	g.eventLocked("tamper", "💻 선생님 앱이 아닌 곳에서 일정이 바뀌었어요: "+strings.ReplaceAll(odd, "\n", ", "), nil)
+	g.pushLocked(pushMsg{Title: "⚠️ " + g.st.Settings.StudentName + ": 다른 곳에서 일정이 바뀌었어요", Message: "없어졌거나 느슨해진 일정\n" + cut(odd, 300) + "\n학생이 앱에서 고친 게 아니면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.", Priority: 4})
+}
+
+// shortErr: 화면에 보일 이유만. url.Error 는 주소(공간 번호가 들어 있다)로 80자를 다 채우므로 속 이유를 꺼낸다
+func shortErr(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	r := []rune(err.Error())
+	if len(r) > 80 {
+		r = r[:80]
+	}
+	return string(r)
 }
 
 func (g *Guard) deviceName() string {
@@ -745,7 +792,7 @@ func studyHint(it model.ScheduleItem, s model.Settings, mode string) string {
 
 // distractionLocked: 집중 시간 오락 1번 (30초 안에 또 하면 같은 걸로 친다).
 // 먼저 PC 화면에 경고를 띄우고(선생님한테는 기록만), 경고를 다 쓰고 또 하면 잠근다 — 잠길 때 decideLocked 가 선생님한테 알린다.
-// why: list(선생님이 정한 목록) | ai(AI 판단)
+// why: list(선생님이 정한 목록) | ai(AI 판단) | named(창 이름으로 제목을 가림)
 func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	now := g.now()
 	key := policy.DateKey(now) + "_" + item.ID
@@ -810,6 +857,9 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 			nt.Text = fmt.Sprintf("%s 쉬는 시간에 해요. 앞으로 %d번 더 하면 %s.", it, left, then)
 		}
 	}
+	if why == "named" {
+		nt.Text = "브라우저에서 창 이름을 지우면 다시 쓸 수 있어요. " + nt.Text
+	}
 	g.notice = nt
 }
 
@@ -826,6 +876,7 @@ type WindowInfo struct {
 	Hwnd  uint64 `json:"hwnd"`
 	Exe   string `json:"exe"`
 	Title string `json:"title"`
+	Named bool   `json:"named,omitempty"` // 학생이 붙인 창 이름에 페이지 제목이 가려진 창
 }
 
 type Report struct {
@@ -854,6 +905,10 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 	s := g.st.Settings
 	res := ReportResult{Minimize: []uint64{}}
 	fgBlocked := false
+	// 제목이 없거나 다른 창에 딸린 창은 목록에 없다. 맨 앞에 있으면 그것도 본다
+	if f := r.Foreground; f != nil && !slices.ContainsFunc(r.Windows, func(w WindowInfo) bool { return w.Hwnd == f.Hwnd }) {
+		r.Windows = append(r.Windows, *f)
+	}
 	if g.Mode() != model.ModeTutor {
 		g.notePipLocked(r)
 	}
@@ -1016,7 +1071,7 @@ func (g *Guard) Pin(pin string) Result {
 	}
 	if !policy.CheckPin(s, strings.TrimSpace(pin)) {
 		g.st.PinFailures++
-		msg := "PIN이 틀렸어요"
+		msg := fmt.Sprintf("PIN이 틀렸어요 (%d번 남음)", 5-g.st.PinFailures)
 		if g.st.PinFailures >= 5 {
 			block := []int64{5, 15, 60}[min(g.st.PinBlocks, 2)]
 			g.st.PinFailures = 0
@@ -1057,10 +1112,7 @@ func (g *Guard) UnlockRequest(text string) Result {
 	if now-g.st.UnlockReqAt < 3*60_000 {
 		return Result{false, "조금 전에 보냈어요. 3분 뒤에 다시 보낼 수 있어요."}
 	}
-	text = strings.TrimSpace(text)
-	if r := []rune(text); len(r) > 200 {
-		text = string(r[:200])
-	}
+	text = cut(strings.TrimSpace(text), 200)
 	if text == "" {
 		text = "잠금을 풀어 주세요"
 	}
@@ -1126,13 +1178,52 @@ func (g *Guard) OnAgentKilled(user string, frozen bool) {
 		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이 멈춤", "지킴이를 일시 중단했거나 PC가 아주 느려서 멈췄어요. 다시 켰어요."
 	}
 	g.eventLocked("tamper", fmt.Sprintf("💻 %s (%s, 오늘 %d번째) → 다시 켰어요", event, user, g.st.AgentKills), nil)
+	g.tamperPushLocked(push)
+	g.saveLocked()
+	go g.Kick()
+}
+
+// tamperPushLocked: 같은 일로 알림이 쏟아지지 않게 10분에 한 번만
+func (g *Guard) tamperPushLocked(push pushMsg) {
 	now := g.now().UnixMilli()
 	if now-g.st.LastTamperPush > 10*60_000 {
 		g.st.LastTamperPush = now
 		g.pushLocked(push)
 	}
+}
+
+// OnPortTaken: 다른 프로그램이 서비스 자리를 차지하고 있어서 껐다
+func (g *Guard) OnPortTaken(exe string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.cfg.Paired() {
+		return
+	}
+	g.eventLocked("tamper", "💻 "+exe+" 프로그램이 지킴이 자리를 차지하고 있어서 껐어요", nil)
+	g.tamperPushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 방해", Message: exe + " 프로그램이 지킴이인 척하려고 했어요. 바로 껐어요.", Priority: 4})
 	g.saveLocked()
 	go g.Kick()
+}
+
+// OnSafeMode: 윈도우를 안전 모드로 켰다. 알리기만 하고 잠그거나 막지 않는다: 지킴이가 고장 났을 때 PC 를 고칠 길이다.
+// 인터넷이 없는 안전 모드면 다음에 보통으로 켰을 때 보낸다.
+func (g *Guard) OnSafeMode(ctx context.Context) {
+	g.mu.Lock()
+	if g.cfg.Paired() {
+		g.eventLocked("tamper", "💻 PC를 안전 모드로 켰어요 (안전 모드에서는 잠금과 차단이 안 돼요)", nil)
+		g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 안전 모드", Message: "PC를 안전 모드로 켰어요. 안전 모드에서는 잠금과 차단이 안 돼요.", Priority: 4})
+		g.saveLocked()
+	}
+	g.mu.Unlock()
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		g.flushOutbox(ctx)
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
 }
 
 // OnServiceStopping: 관리자가 서비스를 멈출 때 (학생 계정은 못 한다)
@@ -1184,9 +1275,12 @@ func (g *Guard) eventLocked(typ, text string, data map[string]any) {
 		data = map[string]any{}
 	}
 	b, _ := json.Marshal(data)
+	if len(b) > 8000 { // 서비스 규칙이 큰 기록을 거절한다 (firestore.service.rules small)
+		b = []byte("{}")
+	}
 	g.st.Outbox = append(g.st.Outbox, outOp{
 		Kind: "fs", Path: "events/" + randomID(20),
-		Strings: map[string]string{"date": policy.DateKey(now), "type": typ, "text": text, "data": string(b), "deviceId": g.cfg.DeviceID},
+		Strings: map[string]string{"date": policy.DateKey(now), "type": typ, "text": cut(text, 2000), "data": string(b), "deviceId": g.cfg.DeviceID},
 		Ints:    map[string]int64{"at": now.UnixMilli()},
 		At:      now.UnixMilli(),
 	})
@@ -1206,26 +1300,39 @@ func (g *Guard) usageLocked(u ai.Usage) {
 	g.trimOutbox()
 }
 
+// cut: 앞에서부터 n글자
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
 func (g *Guard) pushLocked(m pushMsg) {
 	if !g.st.Settings.PushOn {
 		return
 	}
-	// Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양)
+	// Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양). 잠긴 글이 서버에서 잘리면 못 풀어서 먼저 줄인다
 	now := g.now().UnixMilli()
 	g.st.Outbox = append(g.st.Outbox, outOp{
 		Kind: "fs", Path: "notify/" + randomID(20),
-		Strings: map[string]string{"t": m.Title, "b": m.Message},
+		Strings: map[string]string{"t": cut(m.Title, 100), "b": cut(m.Message, 500)},
 		Ints:    map[string]int64{"p": int64(m.Priority), "at": now},
 		At:      now,
 	})
 	g.trimOutbox()
 }
 
+// trimOutbox: 오래 끊겨 있으면 오래된 것부터 버린다. 「보호 기능 꺼짐」(tamper)은 맨 나중에: 다른 기록을 쌓아서 밀어내지 못하게
 func (g *Guard) trimOutbox() {
-	if len(g.st.Outbox) > 300 {
-		g.st.Outbox = g.st.Outbox[len(g.st.Outbox)-300:]
+	for len(g.st.Outbox) > 300 {
+		i := max(0, slices.IndexFunc(g.st.Outbox, func(o outOp) bool { return o.Strings["type"] != "tamper" }))
+		g.st.Outbox = slices.Delete(g.st.Outbox, i, i+1)
 	}
 }
+
+// refusedMax: 잇따라 이만큼 거절되면 기록 하나가 아니라 공간이 막힌 것으로 본다
+const refusedMax = 20
 
 func (g *Guard) flushOutbox(ctx context.Context) {
 	g.mu.Lock()
@@ -1238,22 +1345,34 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 	g.mu.Lock()
 	fs := g.firestore()
 	g.mu.Unlock()
-	done := 0
+	done := map[string]bool{}
+	var refused []string
 	for _, op := range ops {
 		var err error
 		stale := strings.HasPrefix(op.Path, "notify/") && g.now().UnixMilli()-op.At > 24*3600_000 // 하루 지난 알림은 버린다
 		if op.Kind == "fs" && !stale {
 			err = fs.Set(ctx, op.Path, op.Strings, op.Ints)
 		}
+		if remote.Refused(err) {
+			if refused = append(refused, op.Path); len(refused) >= refusedMax {
+				break
+			}
+			continue
+		}
 		if err != nil && remote.Retryable(err) {
 			break // 인터넷이 끊겼으면 다음에 순서대로 다시
 		}
-		done++
+		done[op.Path] = true
+		if err == nil && !stale {
+			// 이것은 받으면서 앞의 것만 거절했다. 두면 뒤에 쌓인 기록까지 영영 막는다
+			for _, p := range refused {
+				done[p] = true
+			}
+			refused = nil
+		}
 	}
 	g.mu.Lock()
-	// 보내는 동안 새로 쌓인 것은 남긴다
-	if done > 0 && len(g.st.Outbox) >= done {
-		g.st.Outbox = g.st.Outbox[done:]
-	}
+	// 보내는 동안 새로 쌓인 것은 남긴다 (다른 곳에서 동시에 보내거나 앞이 잘렸을 수 있어서 개수로 세지 않는다)
+	g.st.Outbox = slices.DeleteFunc(g.st.Outbox, func(o outOp) bool { return done[o.Path] })
 	g.mu.Unlock()
 }

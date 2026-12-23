@@ -81,6 +81,12 @@ func Retryable(err error) bool {
 	return true
 }
 
+// Refused: 서버 규칙이 거절했다 (공간이 막혔거나, 그 기록이 규칙에 안 맞거나)
+func Refused(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Code == 403
+}
+
 // Doc: 문자열/정수 필드만 쓴다. 큰 구조는 data(JSON 문자열)에 들어 있다.
 type Doc struct {
 	ID      string
@@ -252,11 +258,20 @@ func (f *Firestore) Set(ctx context.Context, path string, strs map[string]string
 	if err != nil {
 		return err
 	}
+	if code == 403 && appendOnly[strings.SplitN(path, "/", 2)[0]] {
+		// 갔는데 답만 못 받아 다시 보낸 기록이면 다 된 것이다
+		if d, err := f.Get(ctx, path); err == nil && d != nil {
+			return nil
+		}
+	}
 	if code/100 != 2 {
 		return &HTTPError{code, trim(b)}
 	}
 	return nil
 }
+
+// 서비스 규칙이 남기기만 하고 고치지는 못하게 하는 기록 (firestore.service.rules)
+var appendOnly = map[string]bool{"events": true, "aiUsage": true, "notify": true}
 
 func (f *Firestore) SetJSON(ctx context.Context, path string, v any, now int64) error {
 	b, err := json.Marshal(v)

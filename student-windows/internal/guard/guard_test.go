@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -453,6 +454,122 @@ func TestFetchRetriesWhenCutHalfway(t *testing.T) {
 	}
 }
 
+// 보내는 동안 새로 쌓인 기록과, 다른 곳에서 같은 것을 동시에 보낸 뒤에 쌓인 기록은 남아야 한다
+func TestFlushKeepsWhatWasNotSent(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	depth := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if depth++; depth == 1 { // 첫 기록을 보내는 중에 다른 곳에서 먼저 다 보내고, 새 기록이 쌓였다
+			g.flushOutbox(context.Background())
+			g.mu.Lock()
+			for range 3 {
+				g.eventLocked("note", "새 기록", nil)
+			}
+			g.mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Outbox = nil
+	g.mu.Lock()
+	g.eventLocked("note", "하나", nil)
+	g.eventLocked("note", "둘", nil)
+	g.mu.Unlock()
+	g.flushOutbox(t.Context())
+	if len(g.st.Outbox) != 3 || g.st.Outbox[0].Strings["text"] != "새 기록" {
+		t.Fatalf("%+v", g.st.Outbox)
+	}
+}
+
+// 서버가 거절한 기록 하나가 뒤에 쌓인 것까지 막지 않는다. 공간이 통째로 막혔을 때는 아무것도 버리지 않는다
+func TestOneRefusedRecordDoesNotBlockTheQueue(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	closed, sent := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if closed || strings.HasSuffix(r.URL.Path, "/bad") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		sent++
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Outbox = nil
+	for _, id := range []string{"bad", "a", "b"} {
+		g.st.Outbox = append(g.st.Outbox, outOp{Kind: "fs", Path: "status/" + id, Strings: map[string]string{"data": "{}"}})
+	}
+	g.flushOutbox(t.Context())
+	if len(g.st.Outbox) != 3 {
+		t.Fatalf("막힌 동안 버렸다: %+v", g.st.Outbox)
+	}
+	closed = false
+	g.flushOutbox(t.Context())
+	if sent != 2 || len(g.st.Outbox) != 0 {
+		t.Fatalf("보낸 것 %d, 남은 것 %+v", sent, g.st.Outbox)
+	}
+}
+
+// 붙기만 하고 답이 없는 인터넷을 기다리는 동안에도 3초마다 막는다
+func TestDeadNetworkDoesNotStopBlocking(t *testing.T) {
+	now := at(9, 10)
+	g, p := newTestGuard(t, &now)
+	p.running = []string{"steam.exe"}
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	g.BaseURL = srv.URL
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { g.Run(ctx); close(ended) }()
+	time.Sleep(4 * time.Second)
+	p.mu.Lock()
+	killed := slices.Clone(p.killed)
+	p.mu.Unlock()
+	if len(killed) != 1 {
+		t.Errorf("막아야 할 프로그램이 그대로 있다: %v", killed)
+	}
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Error("서비스를 멈추면 바로 끝나야 한다")
+	}
+}
+
+func TestFloodCannotPushOutTamperRecord(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.st.Outbox = nil
+	g.eventLocked("tamper", "보호 끔", nil)
+	for range 1000 {
+		g.eventLocked("distraction", "딴짓", nil)
+	}
+	if len(g.st.Outbox) != 300 || g.st.Outbox[0].Strings["type"] != "tamper" {
+		t.Fatalf("%d %+v", len(g.st.Outbox), g.st.Outbox[0])
+	}
+}
+
+// 서버에서 명령이 사라져도(누가 지웠거나 망가졌거나) 선생님이 건 잠금이 풀리면 안 된다
+func TestMissingCommandKeepsLock(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Command = model.Command{Rev: 5, ManualLock: model.ManualLock{Locked: true}}
+	g.fetch(t.Context())
+	if !g.st.Command.ManualLock.Locked || g.st.LastSyncOk != now.UnixMilli() {
+		t.Fatalf("%+v", g.st.Command)
+	}
+}
+
 // ---------------------------------------------------------------- Firestore 에뮬레이터 통합 테스트
 // FIRESTORE_EMULATOR_URL=http://127.0.0.1:8080 go test ./...
 
@@ -601,6 +718,20 @@ func TestUninstallNotifiesOnceAndStopIsQuiet(t *testing.T) {
 	g.OnServiceStopping(ctx, false)
 	if count("events", "멈췄어요") != 1 {
 		t.Fatal("다시 설치한 뒤 멈추면 알려야 함")
+	}
+}
+
+// 안전 모드: 선생님에게 알리고, 못 보냈으면 남겨 둔다. 잠그지는 않는다 (고칠 길)
+func TestSafeModeIsReportedAndKeptWhenOffline(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.BaseURL = "http://127.0.0.1:1"
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	g.OnSafeMode(ctx)
+	b, _ := json.Marshal(g.st.Outbox)
+	if n := strings.Count(string(b), "안전 모드로 켰어요"); n < 2 {
+		t.Fatalf("기록과 알림이 있어야 함: %s", b)
 	}
 }
 
@@ -866,6 +997,15 @@ func TestTutorModeDoesNotWatch(t *testing.T) {
 	}
 }
 
+func TestFrontWindowOutsideTheListIsSeen(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	res := g.HandleReport(Report{Foreground: &WindowInfo{Hwnd: 5, Exe: policy.NormExe(g.st.Settings.PcBlockedApps[0])}, Windows: []WindowInfo{{Hwnd: 2, Exe: "hwp.exe", Title: "숙제"}}})
+	if len(res.Minimize) != 1 || res.Minimize[0] != 5 {
+		t.Fatalf("제목 없는 맨 앞 창도 내린다: %v", res.Minimize)
+	}
+}
+
 // 쉬는 시간에 유튜브를 작은 창(PIP)으로 띄우고 탭을 바꿔 두면 제목이 「PIP 모드」뿐이라 어떤 영상인지 기억해 두고 판단한다
 func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
 	const pip = "PIP 모드"
@@ -900,5 +1040,149 @@ func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
 	}
 	if policy.IsPip("hwp.exe", pip) || policy.IsPip("chrome.exe", "PIP 설치하는 법 - 블로그 - Chrome") {
 		t.Fatal("작은 창이 아니다")
+	}
+}
+
+// 크롬·엣지의 「창 이름 지정」을 쓰면 창 제목이 그 이름만 남는다 (제목과 앱 번호는 진짜 윈도우의 크롬·엣지에서 본 것)
+func TestRenamedBrowserWindowIsBlocked(t *testing.T) {
+	for _, c := range []struct {
+		exe, title, id string
+		want           bool
+	}{
+		{"chrome.exe", "공부", "Chrome.chrome.Default", true},
+		{"msedge.exe", "공부 - 영어", "MSEdge", true},
+		{"chrome.exe", "PIP 모드", "Chrome", true},
+		{"chrome.exe", "재밌는 영상 - YouTube - Chrome", "Chrome", false},
+		{"chrome.exe", "재밌는 영상 - YouTube - Google Chrome", "Chrome", false},
+		{"msedge.exe", "재밌는 영상 - YouTube - 프로필 1 - Microsoft\u200b Edge", "MSEdge.msedge.Default", false},
+		{"msedge.exe", "재밌는 영상 - YouTube - [InPrivate] - Microsoft\u200b Edge", "MSEdge", false},
+		{"chrome.exe", "EBSi", "Chrome._crx_agimnkijcaahngcdmfeangaknmldooml", false},
+		{"chrome.exe", "EBSi", "Chrome.www.ebsi.co.kr_/", false},
+		{"chrome.exe", "DevTools - localhost", "Chrome.DevToolsApp", false},
+		{"chrome.exe", "Chrome", "Chrome.UserData.SystemProfile", false},
+		{"chrome.exe", "업데이트 중", "", false},
+		{"chrome.exe", "", "Chrome", false},
+		{"hwp.exe", "공부", "Hwp", false},
+	} {
+		if got := policy.NamedWindow(c.exe, c.title, func() string { return c.id }); got != c.want {
+			t.Errorf("%q %q %q → %v", c.exe, c.title, c.id, got)
+		}
+	}
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	w := WindowInfo{Hwnd: 3, Exe: "chrome.exe", Title: "공부", Named: true}
+	if res := g.HandleReport(Report{Foreground: &w, Windows: []WindowInfo{w}}); len(res.Minimize) != 1 {
+		t.Fatalf("내리지 않았다: %v", res.Minimize)
+	}
+	if g.st.Distractions["2026-03-02_m"] != 1 || !strings.Contains(g.notice.Text, "창 이름을 지우면") {
+		t.Fatalf("경고: %v %+v", g.st.Distractions, g.notice)
+	}
+	if got := policy.PageTitle("수학 - [InPrivate] - Microsoft\u200b Edge"); got != "수학" {
+		t.Fatal(got)
+	}
+}
+
+func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.st.Settings.PushOn = true
+	g.OnPortTaken("fake.exe")
+	g.OnPortTaken("fake.exe")
+	events, pushes := 0, 0
+	for _, op := range g.st.Outbox {
+		if strings.HasPrefix(op.Path, "events/") && op.Strings["type"] == "tamper" {
+			events++
+		}
+		if strings.HasPrefix(op.Path, "notify/") {
+			pushes++
+		}
+	}
+	if events != 2 || pushes != 1 {
+		t.Fatalf("기록은 두 번, 알림은 한 번: %d %d", events, pushes)
+	}
+}
+
+// 서버(push.js payloadOf)는 제목 600자, 내용 2400자에서 자른다. 잠긴 글이 거기서 잘리면 선생님 기기가 못 푼다
+func TestLongPushStillOpensAfterTheServerCut(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.st.Settings.PushOn = true
+	g.pushLocked(pushMsg{Title: strings.Repeat("가", 900), Message: strings.Repeat("나", 9000)})
+	op := g.st.Outbox[len(g.st.Outbox)-1]
+	sealed := func(s string) int { return 3 + (len(s)+28)*4/3 + 1 }
+	if sealed(op.Strings["t"]) > 600 || sealed(op.Strings["b"]) > 2400 {
+		t.Fatalf("너무 길다: %d %d", sealed(op.Strings["t"]), sealed(op.Strings["b"]))
+	}
+}
+
+// 연결 코드를 뜯어낸 학생이 일정을 비우면(명령 번호는 못 올린다) 선생님에게 알리고, 선생님이 고친 것은 알리지 않는다
+func TestScheduleEmptiedBehindTheTeachersBackIsReported(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	cmd := model.Command{Rev: 5}
+	items, date := g.st.Schedule.Items, "2026-03-02"
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		doc := func(v any) {
+			b, _ := json.Marshal(v)
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "x/y/z", "fields": map[string]any{"data": map[string]string{"stringValue": string(b)}}})
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "config/command"):
+			doc(cmd)
+		case strings.Contains(r.URL.Path, "/schedules/") && down:
+			w.WriteHeader(503)
+		case strings.Contains(r.URL.Path, "/schedules/"):
+			doc(model.Schedule{Date: date, Items: items})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	reports := func(min int) (n int) {
+		now = now.Add(time.Duration(min) * time.Minute)
+		g.fetch(t.Context())
+		for _, o := range g.st.Outbox {
+			if strings.Contains(o.Strings["t"], "다른 곳에서 일정이") {
+				n++
+			}
+		}
+		return n
+	}
+	reports(0)
+	full := items
+	// 선생님이 고침: 쓰고 나서 번호가 오른다. 그 사이에 읽어도, 번호만 받고 끊겨도 알리지 않는다
+	items = nil
+	reports(11)
+	cmd.Rev = 6
+	down = true
+	reports(1)
+	down, items = false, full[:1]
+	if n := reports(11) + reports(3) + reports(11); n != 0 {
+		t.Fatalf("선생님이 고친 것을 알렸다: %d", n)
+	}
+	// 학생이 몰래 비움
+	items = nil
+	if n := reports(11); n != 0 {
+		t.Fatal("바로 알리면 안 된다 (선생님이 쓰는 중일 수 있다)")
+	}
+	if n := reports(3); n != 1 {
+		t.Fatalf("알려야 한다: %d", n)
+	}
+	if n := reports(11); n != 1 {
+		t.Fatalf("한 번만 알린다: %d", n)
+	}
+	// 날짜만 바꿔 적어도 오늘 일정이다
+	items, date = full, "2020-01-01"
+	reports(11)
+	if s := g.st.Schedule; s == nil || s.Date != "2026-03-02" {
+		t.Fatalf("안에 적힌 날짜를 믿었다: %+v", s)
+	}
+	// 번호만 바꿔도 알아챈다 (면제받은 일정의 번호를 붙이는 것)
+	items = slices.Clone(full)
+	items[0].ID = "x"
+	if n := reports(11) + reports(3); n != 3 {
+		t.Fatalf("번호를 바꾼 것을 알려야 한다: %d", n)
 	}
 }
