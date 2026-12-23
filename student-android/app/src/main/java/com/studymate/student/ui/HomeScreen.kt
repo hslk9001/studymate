@@ -138,7 +138,7 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
     if (pinFor) {
         PinDialog(
             title = "관리자 메뉴",
-            desc = "엄마 PIN을 넣으면 설정과 연결 관리를 할 수 있어요.",
+            desc = "보호자 PIN을 넣으면 설정과 연결 관리를 할 수 있어요.",
             onDismiss = { pinFor = false },
             check = { Flows.pinAdmin(it) },
             onOk = {
@@ -175,7 +175,7 @@ private fun Header(st: LocalState, now: Long, nav: Nav, showNav: Boolean, onAdmi
             }
             Spacer(Modifier.width(8.dp))
         }
-        // 관리자 메뉴 (엄마 PIN)
+        // 관리자 메뉴 (보호자 PIN)
         Box(
             Modifier
                 .size(48.dp)
@@ -323,7 +323,7 @@ private fun MainColumn(st: LocalState, now: Long, nav: Nav, items: List<Schedule
         }
     }
     if (now < st.pinOverrideUntil) {
-        Alert("엄마 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
+        Alert("보호자 PIN으로 ${Clock.hhmm(st.pinOverrideUntil)}까지 잠금·딴짓 차단이 꺼져 있어요.", fg = C.PrimaryDeep, bg = C.PrimarySoft)
     }
 
     // ---- 오늘 메모 (선생님이 일정 편집에서 쓴 것, 또는 종이 일과표에서 읽은 것): 어두운 공지 카드 ----

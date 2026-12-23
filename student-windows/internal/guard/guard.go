@@ -86,6 +86,7 @@ type State struct {
 	PinOverride     int64              `json:"pinOverrideUntil"`
 	PinFailures     int                `json:"pinFailures"`
 	PinBlockedUntil int64              `json:"pinBlockedUntil"`
+	PinBlocks       int                `json:"pinBlocks"` // 연달아 막힌 횟수 (막는 시간이 길어진다)
 	Reasons         []model.LockReason `json:"reasons"`
 	SoftReasons     []model.LockReason `json:"softReasons"`
 	AppliedMode     string             `json:"appliedMode"`
@@ -944,7 +945,7 @@ type Result struct {
 
 var errNotPaired = errors.New("not paired")
 
-// Pin: 엄마 PIN. 맞으면 정해진 시간 동안 잠금과 차단을 끈다. 5번 틀리면 5분 동안 못 넣는다.
+// Pin: 보호자 PIN. 맞으면 정해진 시간 동안 잠금과 차단을 끈다. 5번 틀리면 5분, 또 틀리면 15분, 60분 동안 못 넣는다.
 func (g *Guard) Pin(pin string) Result {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -963,16 +964,18 @@ func (g *Guard) Pin(pin string) Result {
 		g.st.PinFailures++
 		msg := "PIN이 틀렸어요"
 		if g.st.PinFailures >= 5 {
+			block := []int64{5, 15, 60}[min(g.st.PinBlocks, 2)]
 			g.st.PinFailures = 0
-			g.st.PinBlockedUntil = now + 5*60_000
-			msg = "5번 틀려서 5분 동안 못 넣어요"
-			g.eventLocked("tamper", "💻 엄마 PIN을 5번 틀렸어요", nil)
-			g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " PIN 5번 틀림", Message: "누군가 PC에서 엄마 PIN을 맞혀 보고 있어요", Priority: 4})
+			g.st.PinBlocks++
+			g.st.PinBlockedUntil = now + block*60_000
+			msg = fmt.Sprintf("5번 틀려서 %d분 동안 못 넣어요", block)
+			g.eventLocked("tamper", "💻 보호자 PIN을 5번 틀렸어요", nil)
+			g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " PIN 5번 틀림", Message: "누군가 PC에서 보호자 PIN을 맞혀 보고 있어요", Priority: 4})
 		}
 		g.saveLocked()
 		return Result{false, msg}
 	}
-	g.st.PinFailures = 0
+	g.st.PinFailures, g.st.PinBlocks = 0, 0
 	g.st.PinOverride = now + int64(s.PinUnlockMinutes)*60_000
 	date := policy.DateKey(g.now())
 	for k := range g.st.Distractions {
@@ -981,8 +984,8 @@ func (g *Guard) Pin(pin string) Result {
 		}
 	}
 	until := time.UnixMilli(g.st.PinOverride).In(policy.KST).Format("15:04")
-	g.eventLocked("pin_unlock", fmt.Sprintf("💻 엄마 PIN으로 PC 잠금 해제 (%s까지)", until), nil)
-	g.pushLocked(pushMsg{Title: "🔑 " + g.deviceName() + " 엄마 PIN 해제", Message: until + "까지 잠금과 차단이 꺼져요", Priority: 3})
+	g.eventLocked("pin_unlock", fmt.Sprintf("💻 보호자 PIN으로 PC 잠금 해제 (%s까지)", until), nil)
+	g.pushLocked(pushMsg{Title: "🔑 " + g.deviceName() + " 보호자 PIN 해제", Message: until + "까지 잠금과 차단이 꺼져요", Priority: 3})
 	g.decideLocked()
 	g.saveLocked()
 	go g.Kick()

@@ -51,10 +51,12 @@ data class LocalState(
     /** 일정마다 이 기기가 처음 본 시각. 이미 끝난 뒤에 알게 된 일정으로는 잠그지 않는다 */
     val seen: Map<String, Long> = emptyMap(),
     val lastForgiveRev: Long = -1,
-    // ---- 엄마 PIN ----
+    // ---- 보호자 PIN ----
     val pinOverrideUntil: Long = 0,
     val pinFailures: Int = 0,
     val pinBlockedUntil: Long = 0,
+    /** 연달아 막힌 횟수 (막는 시간이 길어진다) */
+    val pinBlocks: Int = 0,
     // ---- 기타 ----
     val hashes: List<HashRec> = emptyList(),
     val protections: Protections = Protections(),
@@ -154,6 +156,7 @@ object Store {
     fun wipe() = synchronized(lock) {
         _state.value = LocalState()
         file.delete()
+        File(filesDir, "state.broken.json").delete()
         photosDir.deleteRecursively()
         Outbox.clear()
     }

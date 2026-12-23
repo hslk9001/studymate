@@ -314,7 +314,7 @@ object Sync {
         }
         if (before.lockReasons.isNotEmpty() && after.lockReasons.isEmpty()) {
             val byPin = now < after.pinOverrideUntil
-            val why = if (byPin) "엄마 PIN" else "할 일을 끝냈거나 ${s.managerName}이(가) 풀어줌"
+            val why = if (byPin) "보호자 PIN" else "할 일을 끝냈거나 ${s.managerName}이(가) 풀어줌"
             Remote.event("unlock", "잠금이 풀렸어요 ($why)", now = now)
             if (!byPin) Remote.push("🔓 ${s.studentName} 태블릿 잠금 풀림", why, priority = 2)
         }

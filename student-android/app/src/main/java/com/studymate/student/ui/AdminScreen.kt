@@ -43,7 +43,7 @@ import com.studymate.student.Store
 import com.studymate.student.Sync
 import kotlinx.coroutines.launch
 
-/** 엄마 PIN 을 넣어야 들어오는 관리자 메뉴 */
+/** 보호자 PIN 을 넣어야 들어오는 관리자 메뉴 */
 @Composable
 fun AdminScreen(nav: Nav) {
     val ctx = LocalContext.current
@@ -96,7 +96,7 @@ fun AdminScreen(nav: Nav) {
                     Text("꺼져 있어요. 켜는 방법은 설명서(README)의 「강력 잠금」을 보세요. (컴퓨터와 USB 케이블 필요)", fontSize = 15.sp)
                 }
             }
-            Section(title = "엄마 PIN 잠금 해제 상태") {
+            Section(title = "보호자 PIN 잠금 해제 상태") {
                 Text(
                     if (Clock.now() < st.pinOverrideUntil) "${Clock.hhmm(st.pinOverrideUntil)}까지 풀려 있어요" else "사용 중 아님",
                     fontSize = 15.sp,

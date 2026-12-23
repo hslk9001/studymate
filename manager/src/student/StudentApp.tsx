@@ -131,6 +131,8 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
         setErr(`${user.email ?? '이 계정'} 으로 온 초대가 없어요. 선생님에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요.`);
         return;
       }
+      // 누구나 남의 메일로 초대를 만들 수 있으니, 아는 선생님인지 학생이 확인한다
+      if (!confirm(`「${inv.managerName}」${inv.from ? ` (${inv.from})` : ''} 의 초대예요. 아는 선생님이 맞나요?\n\n연결하면 이 선생님이 내 일정, 인증 사진, 질문을 볼 수 있어요.`)) return;
       onDone({ cfg: { projectId: fb.projectId, apiKey: fb.apiKey, fid: inv.fid }, deviceId: randomId(16), name: inv.name, at: Date.now() });
     } catch (e) {
       setErr(friendly(e));

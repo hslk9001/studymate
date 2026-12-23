@@ -61,7 +61,7 @@ object Flows {
     fun googleReady() = BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
     /** 구글로 로그인 → 선생님이 이 메일로 만든 초대를 찾아 연결. 반환: 오류 문구 또는 null */
-    suspend fun googleSignIn(activity: Context): String? {
+    suspend fun googleSignIn(activity: Context, confirm: suspend (com.studymate.core.Invite) -> Boolean): String? {
         val token = try {
             val cm = androidx.credentials.CredentialManager.create(activity)
             val option = com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
@@ -85,7 +85,8 @@ object Flows {
                 val g = com.studymate.core.GoogleLogin(BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_API_KEY, Remote.http)
                 val s = g.signIn(token)
                 val inv = g.invite(s) ?: return@withContext "${s.email} 로 온 초대가 없어요. 선생님에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요."
-                pairWith(activity, g.pairing(inv))
+                // 누구나 남의 메일로 초대를 만들 수 있으니, 아는 선생님인지 학생이 확인한다
+                if (!confirm(inv)) null else pairWith(activity, g.pairing(inv))
             } catch (e: IOException) {
                 e.message ?: "인터넷 연결을 확인해 주세요."
             }
@@ -113,7 +114,7 @@ object Flows {
     suspend fun unpair(ctx: Context) = withContext(Dispatchers.IO) {
         val st = Store.current
         st.pairing?.let { p ->
-            Remote.event("unpaired", "태블릿 앱 연결을 끊었어요 (엄마 PIN 확인)")
+            Remote.event("unpaired", "태블릿 앱 연결을 끊었어요 (보호자 PIN 확인)")
             try {
                 Outbox.flush(p)
             } catch (_: Exception) {
@@ -398,7 +399,7 @@ object Flows {
         return true
     }
 
-    // ------------------------------------------------------------------ 엄마 PIN / 잠금 해제 요청
+    // ------------------------------------------------------------------ 보호자 PIN / 잠금 해제 요청
 
     sealed class PinResult {
         data object Ok : PinResult()
@@ -411,17 +412,18 @@ object Flows {
         val st = Store.current
         val now = Clock.now()
         if (now < st.pinBlockedUntil) return PinResult.Blocked(st.pinBlockedUntil)
-        if (st.settings.pinHash.isBlank()) return PinResult.Error("엄마 PIN이 아직 설정되지 않았어요 (선생님 앱 → 설정)")
+        if (st.settings.pinHash.isBlank()) return PinResult.Error("보호자 PIN이 아직 설정되지 않았어요 (선생님 앱 → 설정)")
         if (Pin.check(st.settings, pin)) {
-            Store.update { it.copy(pinFailures = 0) }
+            Store.update { it.copy(pinFailures = 0, pinBlocks = 0) }
             return PinResult.Ok
         }
         val fails = st.pinFailures + 1
         if (fails >= 5) {
-            Store.update { it.copy(pinFailures = 0, pinBlockedUntil = now + 5 * MIN) }
-            Remote.event("pin_failed", "엄마 PIN을 5번 틀렸어요 ($purpose)", now = now)
-            Remote.push("🔑 ${st.settings.studentName} 태블릿: 엄마 PIN 5번 틀림", "5분 동안 PIN 입력이 막혀요.", 4)
-            return PinResult.Blocked(now + 5 * MIN)
+            val block = Pin.blockMinutes(st.pinBlocks)
+            Store.update { it.copy(pinFailures = 0, pinBlockedUntil = now + block * MIN, pinBlocks = it.pinBlocks + 1) }
+            Remote.event("pin_failed", "보호자 PIN을 5번 틀렸어요 ($purpose)", now = now)
+            Remote.push("🔑 ${st.settings.studentName} 태블릿: 보호자 PIN 5번 틀림", "${block}분 동안 PIN 입력이 막혀요.", 4)
+            return PinResult.Blocked(now + block * MIN)
         }
         Store.update { it.copy(pinFailures = fails) }
         return PinResult.Wrong(5 - fails)
@@ -435,15 +437,15 @@ object Flows {
         val until = now + minutes * MIN
         Store.update { s -> s.copy(progress = Engine.forgive(Sync.inputNow(s, now)), pinOverrideUntil = until) }
         val s = Store.current.settings
-        Remote.event("pin_unlock", "엄마 PIN으로 ${minutes}분 동안 잠금을 풀었어요 (${Clock.hhmm(until)}까지)", now = now)
-        Remote.push("🔑 ${s.studentName} 태블릿: 엄마 PIN 잠금 해제", "${Clock.hhmm(until)}까지 잠금·딴짓 차단이 꺼져요.", 4)
+        Remote.event("pin_unlock", "보호자 PIN으로 ${minutes}분 동안 잠금을 풀었어요 (${Clock.hhmm(until)}까지)", now = now)
+        Remote.push("🔑 ${s.studentName} 태블릿: 보호자 PIN 잠금 해제", "${Clock.hhmm(until)}까지 잠금·딴짓 차단이 꺼져요.", 4)
         Sync.kick(ctx)
         return r
     }
 
     fun pinAdmin(pin: String): PinResult {
         val r = checkPin(pin, "관리자 메뉴")
-        if (r == PinResult.Ok) Remote.event("pin_admin", "엄마 PIN으로 태블릿 관리자 메뉴를 열었어요")
+        if (r == PinResult.Ok) Remote.event("pin_admin", "보호자 PIN으로 태블릿 관리자 메뉴를 열었어요")
         return r
     }
 

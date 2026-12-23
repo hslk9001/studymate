@@ -44,9 +44,12 @@ object PhotoHash {
 }
 
 object Pin {
+    /** 5번 틀릴 때마다 막는 시간(분): 5 → 15 → 60. 맞으면 처음부터 */
+    fun blockMinutes(times: Int): Int = listOf(5, 15, 60)[times.coerceIn(0, 2)]
+
     fun hash(salt: String, pin: String): String =
         MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     fun check(settings: Settings, pin: String): Boolean =
-        settings.pinHash.isNotBlank() && hash(settings.pinSalt, pin) == settings.pinHash
+        settings.pinHash.isNotBlank() && MessageDigest.isEqual(hash(settings.pinSalt, pin).toByteArray(), settings.pinHash.toByteArray())
 }

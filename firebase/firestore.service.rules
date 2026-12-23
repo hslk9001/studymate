@@ -90,10 +90,13 @@ service cloud.firestore {
       allow get: if google()
         && ((request.auth.token.email_verified == true && request.auth.token.email.lower() == email)
           || resource.data.owner == request.auth.uid);
-      allow create: if google() && request.resource.data.owner == request.auth.uid;
-      allow update: if request.auth != null && resource.data.owner == request.auth.uid
-        && request.resource.data.owner == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      // from: 초대한 사람의 진짜 구글 메일. 학생이 연결하기 전에 보고 모르는 사람이면 거절한다
+      function mine() {
+        return google() && request.resource.data.owner == request.auth.uid && request.resource.data.from == request.auth.token.email;
+      }
+      allow create: if mine();
+      allow update: if mine() && resource.data.owner == request.auth.uid;
+      allow delete: if google() && resource.data.owner == request.auth.uid;
     }
   }
 }

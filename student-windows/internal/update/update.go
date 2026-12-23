@@ -3,13 +3,20 @@ package update
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -59,23 +66,39 @@ func parse(v string) ([]int, bool) {
 	return out, true
 }
 
-// Fetch: version.json 을 받는다
-func Fetch(ctx context.Context, hc *http.Client, url string) (Info, error) {
+//go:embed key.pem
+var keyPEM []byte
+
+// Key: version.json 서명을 확인하는 공개키 (태블릿 앱을 서명하는 키와 짝). 비밀키는 저장소 Secrets 에만 있다.
+func Key() *rsa.PublicKey {
+	b, _ := pem.Decode(keyPEM)
+	k, err := x509.ParsePKIXPublicKey(b.Bytes)
+	if err != nil {
+		panic(err)
+	}
+	return k.(*rsa.PublicKey)
+}
+
+// Fetch: version.json 과 서명(version.json.sig)을 받아 확인한다. 서비스가 SYSTEM 으로 켤 파일이라, 릴리스가 바꿔치기돼도 서명이 없으면 안 쓴다.
+func Fetch(ctx context.Context, hc *http.Client, url string, key *rsa.PublicKey) (Info, error) {
 	var info Info
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := get(ctx, hc, url)
 	if err != nil {
 		return info, err
 	}
-	req.Header.Set("Cache-Control", "no-cache")
-	res, err := hc.Do(req)
+	b64, err := get(ctx, hc, url+".sig")
 	if err != nil {
 		return info, err
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return info, fmt.Errorf("version.json: HTTP %d", res.StatusCode)
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b64)))
+	if err != nil {
+		return info, fmt.Errorf("서명이 이상해요: %w", err)
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&info); err != nil {
+	sum := sha256.Sum256(body)
+	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], sig); err != nil {
+		return info, fmt.Errorf("서명이 안 맞아요: %w", err)
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
 		return info, fmt.Errorf("version.json: %w", err)
 	}
 	info.SHA256 = strings.ToLower(strings.TrimSpace(info.SHA256))
@@ -83,6 +106,23 @@ func Fetch(ctx context.Context, hc *http.Client, url string) (Info, error) {
 		return info, fmt.Errorf("version.json 내용이 이상해요")
 	}
 	return info, nil
+}
+
+func get(ctx context.Context, hc *http.Client, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Cache-Control", "no-cache")
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: HTTP %d", path.Base(url), res.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, 64<<10))
 }
 
 // Download: url 을 dst 로 받고 크기와 SHA-256 이 맞을 때만 남긴다

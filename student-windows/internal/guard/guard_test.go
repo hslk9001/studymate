@@ -184,6 +184,13 @@ func TestPinUnlockAndLimit(t *testing.T) {
 		t.Fatal("막혀 있는 동안엔 맞아도 안 됨")
 	}
 	now = now.Add(6 * time.Minute)
+	for i := 0; i < 4; i++ {
+		g.Pin("0000")
+	}
+	if r := g.Pin("0000"); !strings.Contains(r.Message, "15분") {
+		t.Fatalf("또 5번 틀리면 15분: %+v", r)
+	}
+	now = now.Add(16 * time.Minute)
 	if r := g.Pin("1234"); !r.OK {
 		t.Fatalf("맞는 PIN: %+v", r)
 	}

@@ -120,7 +120,7 @@
       <button class="btn-primary" id="l-req-btn">보내기</button>
       <div class="msg" id="l-req-msg"></div>
       <div class="divider"></div>
-      <h3>엄마 PIN</h3>
+      <h3>보호자 PIN</h3>
       <div class="pin-dots" id="l-dots"></div>
       <div class="keypad" id="l-pad"></div>
       <div class="msg" id="l-pin-msg"></div>
@@ -165,7 +165,7 @@
     <b>꼭 해 주세요</b>
     <ol class="steps">
       <li><b>학생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (학생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
-      <li>선생님·엄마 관리자 계정 비밀번호는 학생이 모르게 해 주세요.</li>
+      <li>선생님·보호자 관리자 계정 비밀번호는 학생이 모르게 해 주세요.</li>
       <li>학생 계정으로 로그인하면 지킴이가 자동으로 켜져요. 따로 실행할 필요 없어요.</li>
     </ol>
     <div id="s-warn"></div>
@@ -225,6 +225,11 @@
     } catch (e) { setMsg('l-pin-msg', '지킴이와 연결이 안 돼요', false); }
     pin = ''; drawDots();
   }
+  // 브라우저 단축키(인쇄·파일 열기·새로 고침·찾기 등)로 잠금 화면을 빠져나가지 못하게. 글자 편집 단축키만 남긴다
+  addEventListener('keydown', (e) => {
+    if (/^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !/^[acvxz]$/i.test(e.key)) || (e.altKey && /^Arrow/.test(e.key))) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  for (const t of ['dragover', 'drop', 'contextmenu']) addEventListener(t, (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if ($('lock').classList.contains('hide') || document.activeElement === $('l-req')) return;
     if (/^[0-9]$/.test(e.key)) key(e.key);
@@ -275,7 +280,7 @@
       case 'quiz': return '태블릿에서 복습 퀴즈를 풀면 풀려요';
       case 'rejected': return '다시 하고 태블릿으로 인증해요';
       case 'escalated': return m + '이(가) 사진을 확인하면 풀려요';
-      default: return m + '이(가) 풀어 주거나 엄마 PIN으로 풀 수 있어요';
+      default: return m + '이(가) 풀어 주거나 보호자 PIN으로 풀 수 있어요';
     }
   }
   setInterval(() => { if (clockBase) $('l-clock').textContent = hm(clockBase + (Date.now() - clockAt)); }, 1000);

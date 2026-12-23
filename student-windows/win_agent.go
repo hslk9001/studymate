@@ -543,7 +543,7 @@ func (g *gdiUI) Render(mode string, st guard.AgentState) {
 			mgr = "선생님"
 		}
 		lines = append(lines, "", "태블릿 스터디메이트에서 인증하거나 "+mgr+"이(가) 풀어 주면 자동으로 풀려요.",
-			"", "(이 PC에 Microsoft Edge WebView2 가 없어서 간단한 화면이에요. 설치하면 엄마 PIN 으로도 풀 수 있어요.)")
+			"", "(이 PC에 Microsoft Edge WebView2 가 없어서 간단한 화면이에요. 설치하면 보호자 PIN 으로도 풀 수 있어요.)")
 		body = strings.Join(lines, "\n")
 	case "notice":
 		if st.Notice != nil {

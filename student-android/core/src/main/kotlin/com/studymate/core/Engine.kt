@@ -245,7 +245,7 @@ object Engine {
         return Output(progress, states, finalReasons, actions, nextWake, current, activeStudy, pinOverride, soft)
     }
 
-    /** 선생님이 「잠금 모두 풀기」를 누르거나 엄마 PIN이 들어왔을 때: 이미 지난 미인증 일정과 딴짓 기록을 용서한다. */
+    /** 선생님이 「잠금 모두 풀기」를 누르거나 보호자 PIN이 들어왔을 때: 이미 지난 미인증 일정과 딴짓 기록을 용서한다. */
     fun forgive(inp: Input): Map<String, ItemProgress> {
         val nowMin = ((inp.now - inp.dayStart) / MIN).toInt()
         val out = inp.progress.toMutableMap()

@@ -38,7 +38,7 @@ func runSetup() int {
 	if !isElevated() {
 		if err := runElevated("setup"); err != nil {
 			if isCancelled(err) {
-				msgBox("설치하려면 관리자 권한이 필요해요.\n엄마(또는 선생님) 관리자 계정으로 「예」를 눌러 주세요.", mbIconWarning)
+				msgBox("설치하려면 관리자 권한이 필요해요.\n보호자(또는 선생님) 관리자 계정으로 「예」를 눌러 주세요.", mbIconWarning)
 			} else {
 				msgBox("관리자 권한으로 다시 켜지 못했어요: "+err.Error(), mbIconError)
 			}
@@ -118,7 +118,7 @@ func setupFallback() int {
 		return 1
 	}
 	text := "설치했어요! 매니저 앱에 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
-		"\n\nWebView2 를 설치하면 잠금 화면에서 엄마 PIN 도 쓸 수 있어요: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+		"\n\nWebView2 를 설치하면 잠금 화면에서 보호자 PIN 도 쓸 수 있어요: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 	if msg != "" {
 		text += "\n\n" + msg
 	}
@@ -210,7 +210,7 @@ func doInstall(code, name string) (string, error) {
 		return "", fmt.Errorf("폴더를 만들지 못했어요: %v", err)
 	}
 	if err := lockDownDir(dir); err != nil {
-		warn = append(warn, "설정 폴더 권한을 못 바꿨어요: "+err.Error())
+		return "", fmt.Errorf("설정 폴더 권한을 못 바꿨어요: %v", err)
 	}
 	_ = stopService(15 * time.Second)
 	killProcesses(func(exe string) bool { return strings.EqualFold(exe, exeName) }, windows.GetCurrentProcessId())
@@ -238,17 +238,31 @@ func doInstall(code, name string) (string, error) {
 		return "", fmt.Errorf("서비스를 켜지 못했어요: %v", err)
 	}
 	if settings.PinHash == "" {
-		warn = append(warn, "엄마 PIN이 아직 없어요. 매니저 앱 설정에서 정해 두면 잠겼을 때 엄마가 PC에서 바로 풀 수 있어요.")
+		warn = append(warn, "보호자 PIN이 아직 없어요. 매니저 앱 설정에서 정해 두면 잠겼을 때 보호자가 PC에서 바로 풀 수 있어요.")
 	}
 	return strings.Join(warn, "\n"), nil
 }
 
-// lockDownDir: SYSTEM 과 관리자만 읽고 쓰게 (연결 정보가 들어 있다)
+// lockDownDir: SYSTEM 과 관리자만 읽고 쓰게 (연결 정보와 SYSTEM 이 켤 업데이트 파일이 들어 있다).
+// ProgramData 에는 학생도 폴더를 미리 만들어 둘 수 있어서, 주인과 예전 권한까지 전부 새로 정한다.
 func lockDownDir(dir string) error {
-	cmd := exec.Command("icacls.exe", dir, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q")
-	cmd.SysProcAttr = hideConsoleAttr()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%v %s", err, strings.TrimSpace(string(out)))
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		return fmt.Errorf("진짜 폴더가 아니에요: %s", dir) // 다른 곳을 가리키는 연결(정션)
+	}
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	for _, args := range [][]string{
+		{"/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"},
+		{"/reset", "/T", "/C", "/Q"},
+		{"/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"},
+	} {
+		cmd := exec.Command(filepath.Join(sys, "icacls.exe"), append([]string{dir}, args...)...)
+		cmd.SysProcAttr = hideConsoleAttr()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("%v %s", err, strings.TrimSpace(string(out)))
+		}
 	}
 	return nil
 }

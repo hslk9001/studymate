@@ -195,6 +195,8 @@ export interface Invite {
   mode: DeviceMode;
   managerName: string;
   at: number;
+  /** 초대한 사람의 구글 메일 (규칙이 진짜인지 확인한다) */
+  from?: string;
 }
 
 export const normEmail = (e: string) => e.trim().toLowerCase();
@@ -203,7 +205,7 @@ export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.tri
 /** 선생님(로그인 필요)이 학생 메일로 초대를 만든다. 그 메일로 로그인한 기기는 이 사람 공간에 연결된다 */
 export async function putInvite(c: FbConfig, owner: User, email: string, inv: Invite) {
   try {
-    await setDoc(doc(handle(c).fs, `invites/${normEmail(email)}`), { owner: owner.uid, data: JSON.stringify(inv), updatedAt: Date.now() });
+    await setDoc(doc(handle(c).fs, `invites/${normEmail(email)}`), { owner: owner.uid, from: owner.email ?? '', data: JSON.stringify(inv), updatedAt: Date.now() });
   } catch (e) {
     explain(e);
   }
@@ -222,7 +224,8 @@ export async function myInvite(c: FbConfig, user: User): Promise<Invite | null> 
   if (!user.email) return null;
   try {
     const snap = await getDoc(doc(handle(c).fs, `invites/${normEmail(user.email)}`));
-    return snap.exists() ? safeJson<Invite | null>(snap.get('data'), null) : null;
+    const inv = snap.exists() ? safeJson<Invite | null>(snap.get('data'), null) : null;
+    return inv && { ...inv, from: String(snap.get('from') ?? '') };
   } catch (e) {
     explain(e);
   }

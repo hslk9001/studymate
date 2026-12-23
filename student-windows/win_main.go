@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/jchv/go-webview2/webviewloader"
@@ -75,7 +77,21 @@ func runSelftest() int {
 		st := guard.New(dir, &winPlatform{}).State()
 		r["guardPaired"] = st.Paired
 	}
-	ok := seen > 0 && r["blocksSteam"] == true && r["neverBlocksExplorer"] == true
+	// 학생이 미리 열어 둔 폴더(모두에게 권한)도 잠그면 SYSTEM 과 관리자만 남는지
+	r["dirLocked"] = "관리자 아님"
+	if isElevated() {
+		_ = exec.Command("icacls.exe", dir, "/grant", "*S-1-1-0:(OI)(CI)F", "/Q").Run()
+		err := lockDownDir(dir)
+		sd, sdErr := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+		if err != nil || sdErr != nil {
+			r["dirLocked"] = fmt.Sprint(err, sdErr)
+		} else {
+			sddl := sd.String()
+			r["dirAcl"] = sddl
+			r["dirLocked"] = strings.HasPrefix(sddl, "O:BA") && strings.Count(sddl, "(A;") == 2 && strings.Contains(sddl, ";SY)") && strings.Contains(sddl, ";BA)")
+		}
+	}
+	ok := seen > 0 && r["blocksSteam"] == true && r["neverBlocksExplorer"] == true && (!isElevated() || r["dirLocked"] == true)
 	r["ok"] = ok
 	b, _ := json.MarshalIndent(r, "", "  ")
 	fmt.Println(string(b))

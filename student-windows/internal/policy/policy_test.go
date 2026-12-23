@@ -192,7 +192,7 @@ func TestFollowTablet(t *testing.T) {
 	pin.PinOverrideUntil = at(11, 0).UnixMilli()
 	in.Others = []model.DeviceStatus{pin}
 	if Decide(in).Locked {
-		t.Fatal("태블릿이 엄마 PIN으로 풀려 있으면 따라가지 않는다")
+		t.Fatal("태블릿이 보호자 PIN으로 풀려 있으면 따라가지 않는다")
 	}
 	other := tab
 	other.Kind = "windows"
@@ -224,7 +224,7 @@ func TestDistractionThresholdAndPin(t *testing.T) {
 	in.PinOverrideUntil = at(10, 30).UnixMilli()
 	o = Decide(in)
 	if o.Locked || !o.PinOverride || o.Focus != nil {
-		t.Fatalf("엄마 PIN이면 잠금도 차단도 없음: %+v", o)
+		t.Fatalf("보호자 PIN이면 잠금도 차단도 없음: %+v", o)
 	}
 }
 

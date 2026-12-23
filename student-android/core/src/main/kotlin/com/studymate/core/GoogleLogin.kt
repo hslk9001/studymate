@@ -14,7 +14,11 @@ import java.io.IOException
 
 /** 선생님이 매니저에서 학생 구글 메일로 만든 초대. manager/src/auth.ts 의 Invite */
 @Serializable
-data class Invite(val fid: String = "", val name: String = "", val mode: String = "", val managerName: String = "", val at: Long = 0)
+data class Invite(
+    val fid: String = "", val name: String = "", val mode: String = "", val managerName: String = "", val at: Long = 0,
+    /** 초대한 사람의 구글 메일 (Firestore 규칙이 진짜인지 확인한다) */
+    val from: String = "",
+)
 
 class LoginException(message: String) : IOException(message)
 
@@ -80,7 +84,7 @@ class GoogleLogin(
             } catch (e: Exception) {
                 return null
             }
-            return inv.takeIf { it.fid.length >= 24 }
+            return inv.takeIf { it.fid.length >= 24 }?.copy(from = fields["from"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "")
         }
     }
 

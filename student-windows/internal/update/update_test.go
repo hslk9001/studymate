@@ -2,13 +2,18 @@ package update
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,10 +40,20 @@ func TestFetchAndDownload(t *testing.T) {
 	body := []byte("new exe bytes")
 	sum := sha256.Sum256(body)
 	info := Info{Version: "1.0.7", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body))}
+	priv, _ := rsa.GenerateKey(rand.Reader, 2048)
+	js := fmt.Sprintf(`{"version":%q,"sha256":%q,"size":%d}`, info.Version, info.SHA256, info.Size)
+	jsSum := sha256.Sum256([]byte(js))
+	sig, _ := rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA256, jsSum[:])
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/version.json":
-			fmt.Fprintf(w, `{"version":%q,"sha256":%q,"size":%d}`, info.Version, info.SHA256, info.Size)
+			fmt.Fprint(w, js)
+		case "/version.json.sig", "/forged.json.sig":
+			fmt.Fprintln(w, base64.StdEncoding.EncodeToString(sig))
+		case "/forged.json":
+			fmt.Fprint(w, strings.Replace(js, "1.0.7", "9.9.9", 1))
+		case "/unsigned.json":
+			fmt.Fprint(w, js)
 		case "/app.exe":
 			w.Write(body)
 		case "/bad.exe":
@@ -47,9 +62,17 @@ func TestFetchAndDownload(t *testing.T) {
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	got, err := Fetch(ctx, srv.Client(), srv.URL+"/version.json")
+	got, err := Fetch(ctx, srv.Client(), srv.URL+"/version.json", &priv.PublicKey)
 	if err != nil || got != info {
 		t.Fatalf("Fetch = %+v, %v", got, err)
+	}
+	for _, bad := range []string{"/forged.json", "/unsigned.json"} {
+		if _, err := Fetch(ctx, srv.Client(), srv.URL+bad, &priv.PublicKey); err == nil {
+			t.Fatalf("%s 는 거절해야 함", bad)
+		}
+	}
+	if _, err := Fetch(ctx, srv.Client(), srv.URL+"/version.json", Key()); err == nil {
+		t.Fatal("다른 키로 서명하면 거절해야 함")
 	}
 	dir := t.TempDir()
 	dst := filepath.Join(dir, "new.exe")

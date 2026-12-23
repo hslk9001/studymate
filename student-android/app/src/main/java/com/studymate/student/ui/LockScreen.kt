@@ -97,7 +97,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
             if (next != null) Text("다음 일정: ${next.start} ${next.title}", color = C.LockMuted, fontSize = 16.sp)
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton({ showPin = true }) { Text("엄마 PIN", color = Color.White, fontSize = 16.sp) }
+                TextButton({ showPin = true }) { Text("보호자 PIN", color = Color.White, fontSize = 16.sp) }
                 TextButton({
                     try {
                         ctx.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -118,7 +118,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
 
     if (showPin) {
         PinDialog(
-            title = "엄마 PIN으로 풀기",
+            title = "보호자 PIN으로 풀기",
             desc = "${s.pinUnlockMinutes}분 동안 잠금과 딴짓 차단이 꺼지고, 지금까지 밀린 인증은 넘어가요. ${s.managerName}에게 알림이 가요.",
             onDismiss = { showPin = false },
             check = { Flows.pinUnlock(ctx, it) },
@@ -146,7 +146,7 @@ private fun ReasonCard(r: LockReason, st: LocalState, nav: Nav) {
                 Text(Sync.describe(r, s), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 if (r.since > 0) Text("${Clock.hhmm(r.since)}부터", fontSize = 13.sp, color = C.LockMuted)
                 when (r.type) {
-                    "distraction", "manual" -> Text("${s.managerName}이(가) 풀어 주거나 엄마 PIN으로만 풀 수 있어요.", fontSize = 14.sp, color = C.LockMuted)
+                    "distraction", "manual" -> Text("${s.managerName}이(가) 풀어 주거나 보호자 PIN으로만 풀 수 있어요.", fontSize = 14.sp, color = C.LockMuted)
                     "escalated" -> Text("${s.managerName}이(가) 사진을 승인하면 풀려요. 더 잘 보이게 다시 찍어서 AI를 통과해도 풀려요.", fontSize = 14.sp, color = C.LockMuted)
                 }
             }

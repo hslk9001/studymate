@@ -54,6 +54,11 @@ object Qna {
         }
     }
 
+    /** 서버에 있는 지금 것 (그 사이 선생님이 단 답을 덮어쓰지 않게). 못 읽으면 태블릿에 있는 것 */
+    private fun latest(q: Question): Question =
+        runCatching { Store.current.pairing?.let { Remote.fs(it).getJson<Question>("qna/${q.id}") } }.getOrNull()
+            ?: Store.current.questions.firstOrNull { it.id == q.id } ?: q
+
     /** 질문 보내기. 사진은 선택. AI 자동 답이 켜져 있으면 바로 AI가 먼저 답해 본다. */
     suspend fun ask(ctx: Context, text: String, subject: String, rawPhoto: File?): Question = withContext(Dispatchers.IO) {
         val st = Store.current
@@ -109,8 +114,7 @@ object Qna {
         }
         if (text.isBlank()) return
         val now = Clock.now()
-        // 그 사이 선생님이 먼저 답했으면 그 답을 지우지 않게 지금 알고 있는 것에 붙인다
-        val cur = Store.current.questions.firstOrNull { it.id == q.id } ?: q
+        val cur = latest(q)
         val nq = cur.copy(answers = cur.answers + QnaAnswer(text, now, "ai"), status = if (cur.status == "closed") "closed" else "answered")
         write(nq, now)
         upsertLocal(nq)
@@ -121,10 +125,14 @@ object Qna {
     /** 질문 닫기 (이해했어요) */
     fun close(q: Question) {
         val now = Clock.now()
-        val nq = q.copy(status = "closed", studentSeenAt = now)
-        write(nq, now)
-        upsertLocal(nq)
-        markSeen(nq)
+        fun closed(x: Question) = x.copy(status = "closed", studentSeenAt = now)
+        upsertLocal(closed(q))
+        markSeen(q)
+        scope.launch {
+            val nq = closed(latest(q))
+            write(nq, now)
+            upsertLocal(nq)
+        }
     }
 
     /** 틱마다: 몇 분에 한 번 서버에서 내 질문들을 받아 오고, 새 답이 오면 알린다 */

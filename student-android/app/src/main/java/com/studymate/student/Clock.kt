@@ -23,6 +23,8 @@ object Clock {
     @Volatile private var anchorBoot = -1
     private var prefs: android.content.SharedPreferences? = null
     private var bootCount = -2
+    /** 껐다 켠 뒤 아직 서버 시간을 못 받았을 때: 끄기 전에 마지막으로 본 서버 시각. 지금은 그보다 뒤일 수밖에 없다 */
+    private var floor = 0L
 
     fun restore(ctx: Context) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -37,6 +39,8 @@ object Clock {
             anchorServer = p.getLong("server", 0)
             anchorElapsed = p.getLong("elapsed", 0)
             anchorBoot = boot
+        } else {
+            floor = p.getLong("server", 0)
         }
     }
 
@@ -55,7 +59,7 @@ object Clock {
     /** 지금 시각(epoch ms). 기기 시계가 2분 넘게 틀리면 서버 기준 시각을 쓴다. */
     fun now(): Long {
         val sys = System.currentTimeMillis()
-        if (anchorServer == 0L) return sys
+        if (anchorServer == 0L) return maxOf(sys, floor + SystemClock.elapsedRealtime())
         val est = estimate(SystemClock.elapsedRealtime())
         return if (abs(est - sys) > 120_000) est else sys
     }

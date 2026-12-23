@@ -71,7 +71,7 @@ func (s *service) updater(ctx context.Context) {
 
 // prepareUpdate: 새 버전이 있으면 받아서 검사한 파일 경로를 돌려준다. 없으면 ""
 func prepareUpdate(ctx context.Context, hc *http.Client, base string) (string, error) {
-	info, err := update.Fetch(ctx, hc, base+"version.json")
+	info, err := update.Fetch(ctx, hc, base+"version.json", update.Key())
 	if err != nil {
 		return "", err
 	}

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studymate.core.Invite
 import com.studymate.student.Flows
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 @Composable
@@ -35,13 +39,25 @@ fun PairScreen() {
     var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var invite by remember { mutableStateOf<Pair<Invite, CompletableDeferred<Boolean>>?>(null) }
+
+    invite?.let { (inv, answer) ->
+        val reply = { ok: Boolean -> invite = null; answer.complete(ok); Unit }
+        AlertDialog(
+            onDismissRequest = { reply(false) },
+            title = { Text("아는 선생님이 맞나요?") },
+            text = { Text("「${inv.managerName}」${if (inv.from.isBlank()) "" else " (${inv.from})"} 의 초대예요.\n\n연결하면 이 선생님이 내 일정, 인증 사진, 질문, 앱 사용을 볼 수 있어요.") },
+            confirmButton = { TextButton({ reply(true) }) { Text("맞아요, 연결") } },
+            dismissButton = { TextButton({ reply(false) }) { Text("취소") } },
+        )
+    }
 
     fun google() {
         if (busy) return
         busy = true
         error = ""
         scope.launch {
-            val err = Flows.googleSignIn(ctx)
+            val err = Flows.googleSignIn(ctx) { inv -> CompletableDeferred<Boolean>().also { invite = inv to it }.await() }
             busy = false
             if (err != null) error = err
         }

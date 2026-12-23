@@ -17,7 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -166,29 +168,23 @@ object Updater {
         return c
     }
 
-    private fun get(url: String, limit: Int): ByteArray {
-        val c = open(url)
-        try {
-            return c.inputStream.use { s -> s.readBytes() }.also { require(it.size <= limit) { "version.json 이 너무 커요" } }
-        } finally {
-            c.disconnect()
-        }
-    }
+    private fun get(url: String, limit: Int): ByteArray =
+        ByteArrayOutputStream().also { fetch(url, it, limit.toLong()) }.toByteArray()
 
-    private fun download(url: String, dst: File, size: Long) {
+    private fun download(url: String, dst: File, size: Long) = dst.outputStream().use { fetch(url, it, size) }
+
+    private fun fetch(url: String, out: OutputStream, size: Long) {
         val c = open(url)
         try {
             c.inputStream.use { inp ->
-                dst.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > size) throw IllegalStateException("파일이 너무 커요")
-                        out.write(buf, 0, n)
-                    }
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > size) throw IllegalStateException("파일이 너무 커요")
+                    out.write(buf, 0, n)
                 }
             }
         } finally {

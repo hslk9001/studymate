@@ -93,7 +93,7 @@ object Protect {
         }
     }
 
-    /** 기기 소유자 해제 (엄마 PIN 확인 후에만 부른다) */
+    /** 기기 소유자 해제 (보호자 PIN 확인 후에만 부른다) */
     fun releaseOwner(ctx: Context) {
         if (!isDeviceOwner(ctx)) return
         val d = dpm(ctx)
@@ -258,7 +258,7 @@ object Policy {
 
     /**
      * 지금 진행 중인 집중 시간 일정: 쉬는 시간 계열(휴식·식사·취침·아픔)이 아닌 모든 일정.
-     * 일정이 없는 빈 시간, 면제된 일정, 엄마 PIN 으로 푼 동안은 null. 틱을 기다리지 않고 시계로 바로 계산한다.
+     * 일정이 없는 빈 시간, 면제된 일정, 보호자 PIN 으로 푼 동안은 null. 틱을 기다리지 않고 시계로 바로 계산한다.
      * 시간이 겹치면 공부·퀴즈 일정을 먼저 고른다.
      */
     fun activeFocus(st: LocalState, now: Long = Clock.now()): ScheduleItem? {

@@ -39,7 +39,7 @@ fun PinDialog(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { v -> pin = v.filter { it.isDigit() }.take(8) },
-                    label = { Text("엄마 PIN") },
+                    label = { Text("보호자 PIN") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
