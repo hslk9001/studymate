@@ -788,8 +788,9 @@ export class Db {
   }
 
   /** 선생님 기기로 푸시 (서버 함수 notifyPush 가 보내고 지운다). 제목·내용은 공간 키로 잠긴다 — 태블릿·PC 도 같은 모양 */
+  /** 푸시는 4KB 까지라 서버가 자르는데, 잠긴 글이 잘리면 못 푼다. 그래서 잠그기 전에 줄인다 (firebase/functions/push.js payloadOf) */
   async notify(title: string, body: string, priority = 3) {
-    await setDoc(this.ref(`notify/${randomId(20)}`), this.s({ t: title, b: body, p: priority, at: Date.now() }));
+    await setDoc(this.ref(`notify/${randomId(20)}`), this.s({ t: title.slice(0, 100), b: body.slice(0, 500), p: priority, at: Date.now() }));
   }
   /** 이 공간의 푸시 받을 기기. 서버가 읽어야 해서 잠그지 않는다 (주소만 있고 내용은 없다) */
   async savePushSub(id: string, s: { endpoint: string; p256dh: string; auth: string; origin: string }) {

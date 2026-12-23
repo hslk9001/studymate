@@ -1062,10 +1062,7 @@ func (g *Guard) UnlockRequest(text string) Result {
 	if now-g.st.UnlockReqAt < 3*60_000 {
 		return Result{false, "조금 전에 보냈어요. 3분 뒤에 다시 보낼 수 있어요."}
 	}
-	text = strings.TrimSpace(text)
-	if r := []rune(text); len(r) > 200 {
-		text = string(r[:200])
-	}
+	text = cut(strings.TrimSpace(text), 200)
 	if text == "" {
 		text = "잠금을 풀어 주세요"
 	}
@@ -1229,15 +1226,23 @@ func (g *Guard) usageLocked(u ai.Usage) {
 	g.trimOutbox()
 }
 
+// cut: 앞에서부터 n글자
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
 func (g *Guard) pushLocked(m pushMsg) {
 	if !g.st.Settings.PushOn {
 		return
 	}
-	// Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양)
+	// Set 이 제목·내용을 공간 키로 잠근다 (웹 db.notify, 태블릿 Remote.push 와 같은 모양). 잠긴 글이 서버에서 잘리면 못 풀어서 먼저 줄인다
 	now := g.now().UnixMilli()
 	g.st.Outbox = append(g.st.Outbox, outOp{
 		Kind: "fs", Path: "notify/" + randomID(20),
-		Strings: map[string]string{"t": m.Title, "b": m.Message},
+		Strings: map[string]string{"t": cut(m.Title, 100), "b": cut(m.Message, 500)},
 		Ints:    map[string]int64{"p": int64(m.Priority), "at": now},
 		At:      now,
 	})

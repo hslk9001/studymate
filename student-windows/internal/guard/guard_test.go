@@ -931,3 +931,16 @@ func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
 		t.Fatalf("기록은 두 번, 알림은 한 번: %d %d", events, pushes)
 	}
 }
+
+// 서버(push.js payloadOf)는 제목 600자, 내용 2400자에서 자른다. 잠긴 글이 거기서 잘리면 선생님 기기가 못 푼다
+func TestLongPushStillOpensAfterTheServerCut(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.st.Settings.PushOn = true
+	g.pushLocked(pushMsg{Title: strings.Repeat("가", 900), Message: strings.Repeat("나", 9000)})
+	op := g.st.Outbox[len(g.st.Outbox)-1]
+	sealed := func(s string) int { return 3 + (len(s)+28)*4/3 + 1 }
+	if sealed(op.Strings["t"]) > 600 || sealed(op.Strings["b"]) > 2400 {
+		t.Fatalf("너무 길다: %d %d", sealed(op.Strings["t"]), sealed(op.Strings["b"]))
+	}
+}

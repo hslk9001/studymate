@@ -182,14 +182,14 @@ object Remote {
     }
 
     fun push(title: String, message: String, priority: Int = 3) {
-        // 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양)
+        // 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양). 잠긴 글이 서버에서 잘리면 못 풀어서 먼저 줄인다
         if (!Store.current.settings.pushOn) return
         val now = Clock.now()
         Outbox.add(
             OutboxOp(
                 kind = "fs",
                 path = "notify/${Ids.random(20)}",
-                strings = mapOf("t" to title, "b" to message),
+                strings = mapOf("t" to title.take(100), "b" to message.take(500)),
                 ints = mapOf("p" to priority.toLong(), "at" to now),
                 createdAt = now,
             ),
