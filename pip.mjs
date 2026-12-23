@@ -31,5 +31,5 @@ try {
   console.log('page launch', JSON.stringify(await Promise.race([bc('PWA.launch', { manifestId: u }), sleep(10000)])));
   await sleep(5000);
 } catch (e) { console.log('page pwa error', String(e)); }
-console.log(execFileSync('./pip.test.exe', ['-test.run', 'TestZzList', '-test.v'], { encoding: 'utf8' }));
+console.log(execFileSync('./pip.test.exe', ['-test.run', 'TestZz', '-test.v'], { encoding: 'utf8' }));
 process.exit(0);
