@@ -53,31 +53,46 @@ const totalCap = () => dollars(TOTAL_CAP, 30);
 
 const totalRef = (now) => db.doc(`service/usage_${monthKey(now)}`);
 
-/** 선생님 사용액과 전체 합계를 같이 고친다. detail: 총괄 페이지에 보일 모델·학생·날짜별 기록 */
-function charge(owner, now, usd, detail = {}) {
-  const add = { usd: FieldValue.increment(usd), updatedAt: now };
+/** 선생님 사용액(이번 달·오늘·학생별)과 전체 합계를 같이 고친다. done: 끝난 부름의 { model, inTok, outTok } */
+function charge(owner, fid, now, usd, done) {
+  const add = { usd: FieldValue.increment(usd), calls: FieldValue.increment(done ? 1 : 0) };
   const b = db.batch();
-  b.set(db.doc(`usage/${owner}_${monthKey(now)}`), { owner, month: monthKey(now), ...add, ...detail }, { merge: true });
-  b.set(totalRef(now), add, { merge: true });
+  b.set(
+    db.doc(`usage/${owner}_${monthKey(now)}`),
+    {
+      owner,
+      month: monthKey(now),
+      updatedAt: now,
+      ...add,
+      byFid: { [fid]: add },
+      byDay: { [dayKey(now)]: { ...add, fids: { [fid]: FieldValue.increment(usd) } } },
+      ...(done && {
+        byModel: { [done.model.slice(0, 80) || '?']: { usd: FieldValue.increment(done.usd), calls: add.calls, inTok: FieldValue.increment(done.inTok), outTok: FieldValue.increment(done.outTok) } },
+      }),
+    },
+    { merge: true },
+  );
+  b.set(totalRef(now), { usd: add.usd, updatedAt: now }, { merge: true });
   return b.commit();
 }
 
 /**
  * 부르기 전에 「가장 비쌀 때」 값(usd)을 먼저 적은 다음 한도를 본다. 끝나면 실제 값으로 고친다.
- * 먼저 적고 나서 읽으므로 한꺼번에 몰아 불러도 한도를 넘지 않고, 답을 못 받아 얼마인지 모를 때는 비싼 쪽으로 남는다.
+ * 먼저 적고 나서 읽으므로 한꺼번에 몰아 불러도 한도를 넘지 않고, 답을 못 받아 얼마인지 모를 때는 비싼 쪽으로 남는다
+ * (이번 달뿐 아니라 하루·학생별 한도에도: 일부러 답이 끊기게 길게 시켜 하루 한도를 피하지 못하게).
  * shortcut: 전체 합계를 문서 하나에 적는다. 1초에 여러 번씩 계속 부를 만큼 커지면 나눠 적기
  */
 async function reserve(owner, fid, now, usd) {
-  await charge(owner, now, usd);
+  await charge(owner, fid, now, usd);
   const [o, used, total] = await db.getAll(db.doc(`owners/${owner}`), db.doc(`usage/${owner}_${monthKey(now)}`), totalRef(now));
   const spent = {
     month: Number(used.get('usd') || 0) - usd,
-    today: Number(used.get('byDay')?.[dayKey(now)]?.usd || 0),
-    here: Number(used.get('byDay')?.[dayKey(now)]?.fids?.[fid] || 0),
+    today: Number(used.get('byDay')?.[dayKey(now)]?.usd || 0) - usd,
+    here: Number(used.get('byDay')?.[dayKey(now)]?.fids?.[fid] || 0) - usd,
     all: Number(total.get('usd') || 0) - usd,
   };
   const no = refusal(o.data(), spent, { cap: defaultCap(), total: totalCap() });
-  if (no) await charge(owner, now, -usd);
+  if (no) await charge(owner, fid, now, -usd);
   return no;
 }
 
@@ -156,7 +171,7 @@ async function relay(req, res) {
     if (no) return send(...no);
   }
   // 실제 값으로 고친다
-  const settle = (usd, detail) => charge(owner, now, usd - held, detail).catch((e) => logger.error('usage write failed', { err: String(e) }));
+  const settle = (usd, done) => charge(owner, fid, now, usd - held, done).catch((e) => logger.error('usage write failed', { err: String(e) }));
 
   let upstream = go.upstream;
   const base = UPSTREAM_BASE.value().trim();
@@ -188,13 +203,7 @@ async function relay(req, res) {
   } else if (r.billable) {
     const u = usageOf(r.provider, text, go.model);
     const usd = u.inTok || u.outTok ? costUsd(u.model || go.model, u.inTok, u.outTok) : held;
-    const add = { usd: FieldValue.increment(usd), calls: FieldValue.increment(1) };
-    await settle(usd, {
-      calls: FieldValue.increment(1),
-      byModel: { [go.model.slice(0, 80) || '?']: { ...add, inTok: FieldValue.increment(u.inTok), outTok: FieldValue.increment(u.outTok) } },
-      byFid: { [fid]: add },
-      byDay: { [dayKey(now)]: { ...add, fids: { [fid]: FieldValue.increment(usd) } } },
-    });
+    await settle(usd, { model: go.model, usd, inTok: u.inTok, outTok: u.outTok });
   }
   res.status(up.status).type('application/json').send(text);
 }
