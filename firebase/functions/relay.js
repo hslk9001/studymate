@@ -296,6 +296,15 @@ function count(key, now, add = 1) {
   return n;
 }
 export const tooFast = (fid, now) => count(fid, now) > PER_MINUTE;
+/** 한 공간이 서버 한 대에서 한꺼번에 기다릴 수 있는 답의 수. 오래 걸리는 요청으로 자리(index.js concurrency)를 다 차지해 다른 선생님까지 막지 못하게 */
+const AT_ONCE = 4;
+const waiting = new Map();
+export const enter = (fid) => (waiting.get(fid) || 0) < AT_ONCE && !!waiting.set(fid, (waiting.get(fid) || 0) + 1);
+export function leave(fid) {
+  const n = waiting.get(fid) - 1;
+  if (n > 0) waiting.set(fid, n);
+  else waiting.delete(fid);
+}
 /** 한 공간이 1분에 보낼 수 있는 알림 */
 const PUSH_PER_MINUTE = 20;
 export const noisy = (fid, now) => count(`push ${fid}`, now) > PUSH_PER_MINUTE;

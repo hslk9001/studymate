@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
-import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking, logText, noisy, refusal } from '../relay.js';
+import { PER_MINUTE, PRICES, cleanBody, costUsd, enter, familyFromRequest, leave, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking, logText, noisy, refusal } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -128,6 +128,14 @@ test('odd shapes never crash the filter', () => {
             const out = cleanBody(provider, raw(j));
             assert.ok(out === null || typeof out.body === 'object');
           }
+});
+
+test('one space cannot hold every seat while it waits for answers', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => enter('a')), [true, true, true, true, false]);
+  assert.ok(enter('b'));
+  leave('a');
+  assert.ok(enter('a'));
+  assert.ok(!enter('a'));
 });
 
 test('company errors never carry our key or account to a device', () => {

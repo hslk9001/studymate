@@ -14,7 +14,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { adminApi, ApiError, enforceModel, isOperator } from './admin.js';
-import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, logText, monthKey, noisy, refusal, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
+import { cleanBody, clientIp, costUsd, dayKey, enter, errorBody, familyFromRequest, knocked, knocking, leave, logText, monthKey, noisy, refusal, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
 
 initializeApp();
 const db = getFirestore();
@@ -108,6 +108,8 @@ export const ai = onRequest(
     } catch (e) {
       logger.error('relay failed', { path: req.path, err: String(e?.stack || e) });
       if (!res.headersSent) res.status(503).type('application/json').send(errorBody('api_error', '서버가 잠깐 바빠요. 조금 뒤에 다시 해 주세요.'));
+    } finally {
+      if (req.slot) leave(req.slot);
     }
   },
 );
@@ -137,6 +139,9 @@ async function relay(req, res) {
   if (meta.blocked) return send(403, 'permission_error', meta.blocked === 'removed' ? '선생님이 지운 공간이에요.' : '운영자가 이용을 중지한 공간이에요.');
   const key = secretValue(r.provider);
   if (!key) return send(503, 'not_configured', `이 서비스는 ${PROVIDER_NAME[r.provider]}를 제공하지 않아요. 선생님이 매니저 앱을 한 번 열면 맞춰져요.`);
+
+  if (!enter(fid)) return send(429, 'rate_limit_error', '앞에 부른 AI 답을 아직 기다리고 있어요. 조금 뒤에 다시 해 주세요.');
+  req.slot = fid; // 끝나면 자리를 비운다 (ai 의 finally)
 
   const now = Date.now();
   let go = { upstream: r.upstream, headers: req.headers, model: '' };
