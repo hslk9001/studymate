@@ -105,7 +105,7 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 	t := ai.Target{Exe: exe, Label: policy.AppLabel(exe), Title: strings.TrimSpace(fg.Title)}
 	if policy.IsBrowser(exe) {
 		page := policy.PageTitle(fg.Title)
-		if page == "" || policy.AllowedTitle(s, fg.Title) {
+		if page == "" || policy.IsPip(exe, fg.Title) || policy.AllowedTitle(s, fg.Title) {
 			g.fgKey = ""
 			return
 		}

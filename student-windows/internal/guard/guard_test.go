@@ -865,3 +865,40 @@ func TestTutorModeDoesNotWatch(t *testing.T) {
 		t.Fatalf("과외용은 활동을 보내지 않는다: %+v", st.Pc.Activity)
 	}
 }
+
+// 쉬는 시간에 유튜브를 작은 창(PIP)으로 띄우고 탭을 바꿔 두면 제목이 「PIP 모드」뿐이라 어떤 영상인지 기억해 두고 판단한다
+func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
+	const pip = "PIP 모드"
+	rep := func(front string, wins ...WindowInfo) Report {
+		return Report{Foreground: &WindowInfo{Hwnd: 1, Exe: "chrome.exe", Title: front}, Windows: append([]WindowInfo{{Hwnd: 1, Exe: "chrome.exe", Title: front}}, wins...)}
+	}
+	small := WindowInfo{Hwnd: 7, Exe: "chrome.exe", Title: pip}
+	for _, c := range []struct {
+		from string
+		want int
+	}{{"재밌는 영상 - YouTube - Chrome", 1}, {"수학 개념 강의 - EBSi - Chrome", 0}} {
+		now := at(8, 50) // 공부 시간 전
+		g, _ := newTestGuard(t, &now)
+		g.HandleReport(rep(c.from))
+		g.HandleReport(rep("수능특강 답지 - Chrome", small)) // 작은 창이 뜨면서 탭도 바꿨다
+		now = at(9, 10)
+		for i := 0; i < 2; i++ { // 내렸던 창을 다시 올려도
+			res := g.HandleReport(rep("수능특강 답지 - Chrome", small))
+			if len(res.Minimize) != c.want {
+				t.Fatalf("%s → %v", c.from, res.Minimize)
+			}
+			g.HandleReport(rep("수능특강 답지 - Chrome"))
+		}
+		if g.st.Distractions["2026-03-02_m"] != c.want {
+			t.Fatalf("%s: 센 횟수 %v", c.from, g.st.Distractions)
+		}
+	}
+	for _, title := range []string{"Picture in picture", "화면 속 화면", "Picture-in-Picture"} {
+		if !policy.IsPip("msedge.exe", title) {
+			t.Fatal(title)
+		}
+	}
+	if policy.IsPip("hwp.exe", pip) || policy.IsPip("chrome.exe", "PIP 설치하는 법 - 블로그 - Chrome") {
+		t.Fatal("작은 창이 아니다")
+	}
+}

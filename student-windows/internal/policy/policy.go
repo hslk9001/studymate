@@ -437,6 +437,13 @@ func PageTitle(title string) string {
 	return t
 }
 
+// IsPip: 브라우저가 동영상을 따로 띄운 작은 창인지. 제목이 이것뿐이라 어느 사이트의 영상인지는 알 수 없다 (크롬 · 파이어폭스 · 엣지)
+func IsPip(exe, title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	return IsBrowser(exe) && (t == "pip" || strings.HasPrefix(t, "pip 모드") || strings.HasPrefix(t, "화면 속 화면") ||
+		strings.HasPrefix(t, "picture in picture") || strings.HasPrefix(t, "picture-in-picture"))
+}
+
 func AppLabel(exe string) string {
 	e := NormExe(exe)
 	if l, ok := labels[e]; ok {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math/big"
 	"net/http"
 	"os"
@@ -151,11 +152,15 @@ type Guard struct {
 	aiWG        sync.WaitGroup
 	fgKey       string
 	fgSince     time.Time
+
+	// 브라우저마다 마지막으로 맨 앞에 있던 페이지 제목, 작은 창(PIP)마다 그 창이 처음 보였을 때의 페이지 제목
+	lastPage map[string]string
+	pipPages map[uint64][]string
 }
 
 func New(dir string, plat Platform) *Guard {
 	g := &Guard{dir: dir, plat: plat, hc: &http.Client{Timeout: 20 * time.Second}, kick: make(chan struct{}, 1), agentWebview: true,
-		aiInFlight: map[string]bool{}, aiFailedAt: map[string]time.Time{}}
+		aiInFlight: map[string]bool{}, aiFailedAt: map[string]time.Time{}, lastPage: map[string]string{}, pipPages: map[uint64][]string{}}
 	g.loadFiles()
 	g.clock = NewClock(g.st.ClockOffset)
 	g.now = g.clock.Now
@@ -849,9 +854,18 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 	s := g.st.Settings
 	res := ReportResult{Minimize: []uint64{}}
 	fgBlocked := false
+	if g.Mode() != model.ModeTutor {
+		g.notePipLocked(r)
+	}
 	if out.Focus != nil && s.PcBlockDuringStudy && !out.Locked {
 		for _, w := range r.Windows {
 			what, why := g.distractingWindowLocked(s, w)
+			for _, page := range g.pipPages[w.Hwnd] {
+				if what == "" && policy.IsPip(w.Exe, w.Title) {
+					w.Title = page
+					what, why = g.distractingWindowLocked(s, w)
+				}
+			}
 			if what == "" {
 				continue
 			}
@@ -877,6 +891,32 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 		g.st.Activity.Observe(now, "", "", r.IdleSec, false)
 	}
 	return res
+}
+
+// notePipLocked: 쉬는 시간에 유튜브를 작은 창으로 띄우고 탭을 바꿔 두면 창 제목만으로는 알 수 없다. 작은 창은 맨 앞 탭에서만 띄울 수
+// 있으므로, 그 창이 처음 보일 때(와 바로 앞 보고 때) 같은 브라우저의 맨 앞 페이지를 기억해 두고 그 제목으로 판단한다
+func (g *Guard) notePipLocked(r Report) {
+	page := map[string]string{}
+	if f := r.Foreground; f != nil && policy.IsBrowser(f.Exe) && !policy.IsPip(f.Exe, f.Title) {
+		page[policy.NormExe(f.Exe)] = f.Title
+	}
+	for _, w := range r.Windows {
+		if _, ok := g.pipPages[w.Hwnd]; ok || !policy.IsPip(w.Exe, w.Title) {
+			continue
+		}
+		if len(g.pipPages) > 100 {
+			clear(g.pipPages)
+		}
+		e := policy.NormExe(w.Exe)
+		pages := []string{}
+		for _, t := range []string{g.lastPage[e], page[e]} {
+			if t != "" {
+				pages = append(pages, t)
+			}
+		}
+		g.pipPages[w.Hwnd] = pages
+	}
+	maps.Copy(g.lastPage, page)
 }
 
 type ItemView struct {
