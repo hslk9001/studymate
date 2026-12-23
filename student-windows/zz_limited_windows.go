@@ -27,6 +27,13 @@ func zzLimited(tok windows.Token) windows.Token {
 	if zzOn("high") {
 		return out
 	}
+	u, _ := tok.GetTokenUser()
+	owner := struct{ sid *windows.SID }{u.User.Sid}
+	log.Printf("ZZ owner %v", windows.SetTokenInformation(out, windows.TokenOwner, (*byte)(unsafe.Pointer(&owner)), uint32(unsafe.Sizeof(owner))))
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;SY)(A;;GA;;;" + u.User.Sid.String() + ")")
+	dacl, _, _ := sd.DACL()
+	dd := struct{ acl *windows.ACL }{dacl}
+	log.Printf("ZZ dacl %v %v", err, windows.SetTokenInformation(out, windows.TokenDefaultDacl, (*byte)(unsafe.Pointer(&dd)), uint32(unsafe.Sizeof(dd))))
 	sid, _ := windows.StringToSid("S-1-16-8192")
 	l := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid, Attributes: windows.SE_GROUP_INTEGRITY}}
 	if err := windows.SetTokenInformation(out, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&l)), l.Size()); err != nil {

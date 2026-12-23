@@ -231,7 +231,8 @@ func (s *service) superviseOnce() {
 				go s.g.OnAgentKilled(a.user, "loop")
 				if s.g.State().Locked {
 					// 잠금 화면을 못 띄우니 윈도우 로그인 화면으로 내보낸다. 열어 둔 것은 그대로 남는다
-					call(pWTSDisconnectSession, 0, uintptr(sid), 0)
+					r, _, err := pWTSDisconnectSession.Call(0, uintptr(sid), 0)
+					log.Printf("ZZ disconnect %v %v", r, err)
 				}
 			}
 		default:
