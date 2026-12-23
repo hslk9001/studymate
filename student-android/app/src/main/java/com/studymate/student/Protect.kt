@@ -193,13 +193,38 @@ object Policy {
 
     fun distractingList(st: LocalState) = st.settings.distractingApps.ifEmpty { DEFAULT_DISTRACTING }
 
+    private val MAIN_BROWSERS = setOf("com.android.chrome", "com.sec.android.app.sbrowser")
+    @Volatile private var browserPkgs: Set<String> = emptySet()
+    @Volatile private var browserAt = 0L
+
+    /** 아무 웹 주소나 여는 앱 = 브라우저 */
+    private fun browsers(ctx: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        if (now - browserAt > 60_000) {
+            browserPkgs = try {
+                val i = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+                ctx.packageManager.queryIntentActivities(i, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet()
+            } catch (e: Exception) {
+                browserPkgs
+            }
+            browserAt = now
+        }
+        return browserPkgs
+    }
+
+    /** 막을 목록에 있는지. 크롬이나 삼성 인터넷을 막아 두었으면 다른 브라우저도 막는다 (새로 깔아서 유튜브를 보는 길을 막으려고) */
+    private fun listed(ctx: Context, st: LocalState, pkg: String): Boolean {
+        val list = distractingList(st)
+        return pkg in list || (list.any { it in MAIN_BROWSERS } && pkg in browsers(ctx))
+    }
+
     /** 왜 딴짓으로 보는지. null 이면 딴짓 아님. 선생님이 허용한 앱 > 선생님이 막은 앱 > 게임 분류 > AI 판단 순서 */
     enum class Why { LIST, GAME, AI }
 
     fun distractingWhy(ctx: Context, st: LocalState, pkg: String): Why? {
         val s = st.settings
         if (!s.blockDistractions || pkg in s.allowedApps) return null
-        if (pkg in distractingList(st)) return Why.LIST
+        if (listed(ctx, st, pkg)) return Why.LIST
         if (s.blockGames && isGame(ctx, pkg)) return Why.GAME
         if (s.aiAppCheck && st.aiApps[pkg]?.entertainment == true) return Why.AI
         return null
@@ -211,7 +236,7 @@ object Policy {
     fun needsAiCheck(ctx: Context, st: LocalState, pkg: String): Boolean {
         val s = st.settings
         if (!s.blockDistractions || !s.aiAppCheck || !Remote.hasAi(st, AiFeatures.APPS)) return false
-        if (pkg in st.aiApps || pkg in s.allowedApps || pkg in distractingList(st)) return false
+        if (pkg in st.aiApps || pkg in s.allowedApps || listed(ctx, st, pkg)) return false
         if (isAlwaysAllowed(ctx, pkg) || isSettings(pkg) || pkg in homePackages(ctx)) return false
         // 아이콘이 있는(직접 여는) 앱만. 시스템 창·위젯·알림 패널 같은 건 묻지 않는다
         return try {
@@ -288,12 +313,11 @@ object Policy {
         } catch (e: Exception) {
             emptyList()
         }
-        val list = distractingList(st).toSet()
         val allowed = st.settings.allowedApps.toSet()
         val byAi = if (st.settings.aiAppCheck) st.aiApps.values.filter { it.entertainment }.map { it.app }.toSet() else emptySet()
         return installed.filter { ai ->
             val p = ai.packageName
-            p != ctx.packageName && p !in allowed && !isAlwaysAllowed(ctx, p) && (p in list || p in byAi ||
+            p != ctx.packageName && p !in allowed && !isAlwaysAllowed(ctx, p) && (listed(ctx, st, p) || p in byAi ||
                 (st.settings.blockGames && (ai.category == ApplicationInfo.CATEGORY_GAME)))
         }.map { it.packageName }.sorted()
     }

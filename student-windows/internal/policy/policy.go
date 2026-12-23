@@ -391,6 +391,7 @@ var labels = map[string]string{
 var browsers = map[string]bool{
 	"chrome.exe": true, "msedge.exe": true, "firefox.exe": true, "whale.exe": true, "opera.exe": true,
 	"brave.exe": true, "iexplore.exe": true, "vivaldi.exe": true, "naverwhale.exe": true,
+	"chromium.exe": true, "arc.exe": true, "duckduckgo.exe": true, "zen.exe": true, "librewolf.exe": true, "waterfox.exe": true,
 }
 
 func IsBrowser(exe string) bool { return browsers[NormExe(exe)] }

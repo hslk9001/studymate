@@ -549,6 +549,7 @@ function RulesSection() {
                 <button type="button" class="btn ghost small" onClick={() => set({ distractingApps: [...DEFAULT_DISTRACTING_APPS] })}>
                   기본 목록으로
                 </button>
+                <span class="muted small">크롬이나 삼성 인터넷을 막으면 태블릿에 깔린 다른 브라우저도 같이 막아요.</span>
               </label>
               <label>
                 언제나 허용할 앱 (게임 분류·AI 판단보다 우선)

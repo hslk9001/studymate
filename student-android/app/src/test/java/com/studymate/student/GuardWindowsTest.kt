@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit
 class GuardWindowsTest {
     private val youtube = "com.google.android.youtube"
     private val book = "com.example.book"
+    private val whale = "com.naver.whale"
     private lateinit var guard: GuardAccessibilityService
     private lateinit var key: String
 
@@ -39,10 +40,23 @@ class GuardWindowsTest {
     fun start() {
         Clock.onServerTime(1_800_000_000_000L) // 2027-01-15 17:00. 이제 시각이 시험용 시계를 따라 흐른다
         Store.init(RuntimeEnvironment.getApplication())
+        installBrowser() // 앱이 브라우저 목록을 1분 동안 기억하므로 모든 시험에 깔아 둔다
         val day = Clock.today().toString()
         key = progressKey(day, "a")
         study()
         guard = Robolectric.buildService(GuardAccessibilityService::class.java).create().get()
+    }
+
+    private fun installBrowser() {
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply {
+            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            addCategory(android.content.Intent.CATEGORY_DEFAULT)
+            addDataScheme("http")
+        }
+        val pm = shadowOf(RuntimeEnvironment.getApplication().packageManager)
+        val name = android.content.ComponentName(whale, "$whale.Main")
+        pm.addActivityIfNotPresent(name)
+        pm.addIntentFilterForActivity(name, filter)
     }
 
     private fun study(kind: String = "study", mode: String = Modes.STRONG, locked: Boolean = false) {
@@ -157,6 +171,20 @@ class GuardWindowsTest {
             assertEquals(0, count())
             assertNull(shadowOf(guard).nextStartedActivity)
         }
+    }
+
+    @Test
+    fun anotherBrowserIsBlockedLikeChrome() {
+        show(whale, window(whale))
+        assertEquals(1, count())
+        study()
+        Store.update { it.copy(settings = it.settings.copy(allowedApps = listOf(whale))) }
+        show(whale, window(whale))
+        assertEquals("선생님이 허용하면 그대로 둔다", 0, count())
+        study()
+        Store.update { it.copy(settings = it.settings.copy(distractingApps = listOf(youtube))) }
+        show(whale, window(whale))
+        assertEquals("크롬을 안 막았으면 다른 브라우저도 안 막는다", 0, count())
     }
 
     @Test
