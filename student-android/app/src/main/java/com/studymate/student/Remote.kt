@@ -143,8 +143,9 @@ object Remote {
                 strings = mapOf(
                     "date" to Clock.today(now).toString(),
                     "type" to type,
-                    "text" to text,
-                    "data" to AppJson.encodeToString(data),
+                    // 서비스 규칙이 큰 기록을 거절하고, 거절당하면 뒤 기록까지 못 간다 (firestore.service.rules small)
+                    "text" to text.take(2000),
+                    "data" to (AppJson.encodeToString(data).takeIf { it.length <= 8000 } ?: "{}"),
                     "deviceId" to Store.current.deviceId,
                 ),
                 ints = mapOf("at" to now),

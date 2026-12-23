@@ -37,6 +37,12 @@ async function google() {
     ok((await del(`${P}/${d}`)) === 403, `device cannot delete ${d}`);
   }
   for (const d of ['config/command', 'config/settings', 'config/secrets', 'config/meta', 'schedules/2026-12-24', 'qna/a']) ok((await get(`${P}/${d}`)) === 200, `device reads ${d}`);
+  // 많이 쌓이는 기록은 크기를 본다. 앱이 자르는 만큼(글 2000자·자료 8000자를 잠근 것)은 통과한다
+  const kb = (n) => 'e1:' + 'x'.repeat(n * 1000);
+  ok((await put(`${P}/events/big`, { date: '2026-12-24', type: kb(0.1), text: kb(8), data: kb(33), deviceId: kb(0.1), at: 1 })) === 200, 'the longest real event passes');
+  for (const [d, o] of [['events/b1', { data: kb(60) }], ['events/b2', { text: kb(30), data: kb(30) }], ['aiUsage/b', { data: kb(6) }], ['notify/b', { t: kb(60) }], ['events/b3', { junk: 'x' }], ['events/b4', { at: kb(60) }]])
+    ok((await put(`${P}/${d}`, o)) === 403, `oversized or odd record refused ${d}`);
+  ok((await put(`${P}/submissions/p`, { date: '2026-12-24', photo: kb(900) })) === 200, 'photos may be large');
   // 다른 선생님
   ok((await put(`${P}/config/command`, { data: '{}' }, evil.h)) === 403, 'another google account cannot write commands');
   ok((await put(`${P}/config/meta`, { owner: evil.uid }, evil.h, '?updateMask.fieldPaths=owner')) === 403, 'cannot take over a space');

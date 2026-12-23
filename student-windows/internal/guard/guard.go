@@ -1256,9 +1256,12 @@ func (g *Guard) eventLocked(typ, text string, data map[string]any) {
 		data = map[string]any{}
 	}
 	b, _ := json.Marshal(data)
+	if len(b) > 8000 { // 서비스 규칙이 큰 기록을 거절한다 (firestore.service.rules small)
+		b = []byte("{}")
+	}
 	g.st.Outbox = append(g.st.Outbox, outOp{
 		Kind: "fs", Path: "events/" + randomID(20),
-		Strings: map[string]string{"date": policy.DateKey(now), "type": typ, "text": text, "data": string(b), "deviceId": g.cfg.DeviceID},
+		Strings: map[string]string{"date": policy.DateKey(now), "type": typ, "text": cut(text, 2000), "data": string(b), "deviceId": g.cfg.DeviceID},
 		Ints:    map[string]int64{"at": now.UnixMilli()},
 		At:      now.UnixMilli(),
 	})

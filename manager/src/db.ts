@@ -764,7 +764,7 @@ export class Db {
 
   // ---- 제출물 ----
   watchSubmissions(date: string, cb: (list: Submission[]) => void) {
-    const q = query(collection(this.fs, `${this.base()}/submissions`), where('date', '==', date), limit(FLOOD));
+    const q = query(collection(this.fs, `${this.base()}/submissions`), where('date', '==', date), limit(FLOOD / 5)); // 사진까지 읽는다 (장당 1MB)
     return onSnapshot(q, (snap) => {
       const list: Submission[] = snap.docs.map((d) => ({ ...toSub(d.id, (k) => this.g(d, k), date), photo: str(this.g(d, 'photo')) }));
       list.sort((a, b) => b.createdAt - a.createdAt);
@@ -791,7 +791,9 @@ export class Db {
   /** 학생 웹앱: 기록 남기기 (태블릿 Remote.event 와 같은 모양) */
   async addEvent(type: string, text: string, data: Record<string, unknown> = {}, deviceId = '') {
     const at = Date.now();
-    await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(at), type, text, data: JSON.stringify(data), deviceId, at }));
+    const more = JSON.stringify(data);
+    // 서비스 규칙이 큰 기록을 거절한다 (firestore.service.rules small)
+    await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(at), type, text: text.slice(0, 2000), data: more.length > 8000 ? '{}' : more, deviceId, at }));
   }
 
   /** 선생님 기기로 푸시 (서버 함수 notifyPush 가 보내고 지운다). 제목·내용은 공간 키로 잠긴다 — 태블릿·PC 도 같은 모양 */
