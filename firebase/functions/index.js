@@ -65,12 +65,13 @@ function charge(owner, now, usd, detail = {}) {
  * 먼저 적고 나서 읽으므로 한꺼번에 몰아 불러도 한도를 넘지 않고, 답을 못 받아 얼마인지 모를 때는 비싼 쪽으로 남는다.
  * shortcut: 전체 합계를 문서 하나에 적는다. 1초에 여러 번씩 계속 부를 만큼 커지면 나눠 적기
  */
-async function reserve(owner, now, usd) {
+async function reserve(owner, fid, now, usd) {
   await charge(owner, now, usd);
   const [o, used, total] = await db.getAll(db.doc(`owners/${owner}`), db.doc(`usage/${owner}_${monthKey(now)}`), totalRef(now));
   const spent = {
     month: Number(used.get('usd') || 0) - usd,
     today: Number(used.get('byDay')?.[dayKey(now)]?.usd || 0),
+    here: Number(used.get('byDay')?.[dayKey(now)]?.fids?.[fid] || 0),
     all: Number(total.get('usd') || 0) - usd,
   };
   const no = refusal(o.data(), spent, { cap: defaultCap(), total: totalCap() });
@@ -144,7 +145,7 @@ async function relay(req, res) {
     go = enforceModel(r, c.body, req.headers, await docOf('service/ai'));
     if (!go) return send(400, 'invalid_request_error', '이 서비스에서 쓸 수 없는 AI 모델이에요.');
     held = costUsd(go.model, c.inTok, c.maxOut);
-    const no = await reserve(owner, now, held);
+    const no = await reserve(owner, fid, now, held);
     if (no) return send(...no);
   }
   // 실제 값으로 고친다
@@ -185,7 +186,7 @@ async function relay(req, res) {
       calls: FieldValue.increment(1),
       byModel: { [go.model.slice(0, 80) || '?']: { ...add, inTok: FieldValue.increment(u.inTok), outTok: FieldValue.increment(u.outTok) } },
       byFid: { [fid]: add },
-      byDay: { [dayKey(now)]: add },
+      byDay: { [dayKey(now)]: { ...add, fids: { [fid]: FieldValue.increment(usd) } } },
     });
   }
   res.status(up.status).type('application/json').send(text);

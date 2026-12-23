@@ -236,7 +236,7 @@ export function upstreamHeaders(provider, key, inHeaders) {
 
 /**
  * AI 를 불러도 되는지. 안 되면 [상태, 종류, 말], 되면 null.
- * owner: owners/{uid} 문서, spent: 이번 달·오늘·서비스 전체에서 쓴 달러, base: 기본 한도와 전체 한도
+ * owner: owners/{uid} 문서, spent: 이번 달·오늘·오늘 이 학생 공간·서비스 전체에서 쓴 달러, base: 기본 한도와 전체 한도
  */
 export function refusal(owner, spent, base) {
   const known = Number.isFinite(owner?.capUsd) && owner.capUsd >= 0; // 운영자가 한도를 정해 준 선생님
@@ -246,6 +246,8 @@ export function refusal(owner, spent, base) {
   if (spent.month >= cap) return [429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`];
   // 통행 키가 새거나 앱이 잘못돼 계속 불러도 하루에 한 달 치를 다 쓰지 못하게. 그 사이 총괄 페이지에서 보고 막을 수 있다
   if (spent.today >= cap / 2) return [429, 'rate_limit_error', '오늘 AI를 너무 많이 썼어요 (하루에 한 달 한도의 절반까지). 내일 다시 쓸 수 있어요.'];
+  // 학생 한 명의 코드가 새도 다른 학생들 AI 는 계속 되게
+  if (spent.here >= cap / 4) return [429, 'rate_limit_error', '오늘 이 학생 공간에서 AI를 너무 많이 썼어요 (한 명은 하루에 한 달 한도의 4분의 1까지). 내일 다시 쓸 수 있어요.'];
   // 모르는 사람이 계정을 여러 개 만들어 써도, 전체 한도의 뒤쪽 절반은 운영자가 한도를 정해 준 선생님 몫으로 남는다
   if (spent.all >= (known ? base.total : base.total / 2)) return [429, 'rate_limit_error', '이번 달 서비스 전체 AI 한도를 다 썼어요. 운영자에게 알려 주세요.'];
   return null;

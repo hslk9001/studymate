@@ -134,11 +134,13 @@ test('guessing pass keys is stopped before the database is read', () => {
 
 test('monthly, daily and whole-service caps', () => {
   const base = { cap: 3, total: 30 };
-  const no = (owner, spent) => refusal(owner, { month: 0, today: 0, all: 0, ...spent }, base)?.[0] ?? null;
+  const no = (owner, spent) => refusal(owner, { month: 0, today: 0, here: 0, all: 0, ...spent }, base)?.[0] ?? null;
   assert.equal(no(undefined, {}), null);
   assert.equal(no(undefined, { month: 3 }), 429);
   assert.equal(no(undefined, { month: 2, today: 1.5 }), 429);
   assert.equal(no({ capUsd: 10 }, { month: 4, today: 1.5 }), null);
+  assert.equal(no(undefined, { month: 1, today: 0.75, here: 0.75 }), 429); // 한 학생이 하루 몫을 혼자 다 쓰지 못하게
+  assert.equal(no(undefined, { month: 1, today: 1, here: 0.7 }), null);
   assert.equal(no({ capUsd: 0 }, {}), 403);
   assert.equal(no({ blocked: 1, capUsd: 10 }, {}), 403);
   // 전체 한도의 뒤쪽 절반은 운영자가 한도를 정해 준 선생님만
