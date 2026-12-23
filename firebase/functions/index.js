@@ -182,6 +182,7 @@ async function relay(req, res) {
       method: req.method,
       headers: upstreamHeaders(r.provider, key, go.headers),
       body: go.body,
+      redirect: 'error', // 넘겨진 다른 주소로 진짜 키를 들고 따라가지 않는다
       signal: AbortSignal.timeout(170 * 1000),
     });
   } catch (e) {
