@@ -452,6 +452,22 @@ firebase deploy --only hosting
    ```
 7. GitHub 저장소 → **Settings → Advanced Security** 에서 **Dependabot alerts** 켜기. 쓰고 있는 라이브러리에 취약점이 나오면 메일이 와요.
 
+### 사고가 났을 때
+
+먼저 **멈추고**, 그다음 **바꾸고**, 마지막에 **알려요**.
+
+| 무슨 일 | 바로 할 것 |
+|---|---|
+| AI 요금이 이상하게 늘어요 | 총괄 페이지에서 많이 쓴 선생님·학생을 내보내기. 누구인지 모르겠으면 AI 회사 콘솔에서 키를 지우기(AI만 멈추고 일정·잠금은 계속 돼요) → 새 키로 「키 바꾸기」 |
+| 학생 연결 코드(QR·링크)가 새었어요 | 그 학생을 고르고 설정 → 기기 → **연결 코드 새로 만들기** → 학생 기기를 다시 연결 |
+| 매니저 코드가 새었거나 로그인된 기기를 잃어버렸어요 | 사람 관리 → **매니저 코드 새로 만들기**(모든 기기가 로그아웃돼요) → 학생마다 **연결 코드 새로 만들기**도 |
+| 운영자 구글 계정이 털린 것 같아요 | [구글 보안 진단](https://myaccount.google.com/security-checkup)에서 모르는 기기 로그아웃·비밀번호 바꾸기 → AI 키 세 개 모두 새로 만들기 → Google Cloud 콘솔 → IAM 에서 모르는 사람 지우기 |
+| GitHub 계정이 털린 것 같아요 | 비밀번호·2단계 인증 바꾸기 → Settings → Sessions·Applications 에서 모르는 것 끊기 → 최근 커밋과 Actions 기록 확인 → 내가 올리지 않은 릴리스는 지우기(학생 앱이 받아 가요) → `DIST_TOKEN` 다시 만들기. 서명 키를 잃으면 학생 앱을 업데이트할 수 없으니 **서명 키 파일과 비밀번호는 GitHub 밖에도 보관**해 두세요 |
+| 무슨 일인지 모르겠는데 기록이 새는 것 같아요 | Firebase 콘솔 → Firestore → 규칙을 `allow read, write: if false;` 하나로 바꿔 게시(모두 멈춰요). 원인을 고친 다음 `firebase deploy --only firestore:rules` 로 되돌리기 |
+| 기록이 지워졌어요 | 매일 백업에서 되살리기: `firebase firestore:backups:list` → `firebase firestore:databases:restore --database <새 이름> --backup <백업>` 으로 먼저 새 이름에 되살려 확인해요. 맞으면 삭제 보호를 끄고 지금 것(`(default)`)을 지운 다음, 같은 백업을 `(default)` 에 되살려요 |
+
+**알리기**: 개인정보가 새었거나 샌 것으로 의심되면 72시간 안에 선생님·학생(보호자)에게 알려야 하고, 1천 명이 넘거나 민감한 정보이거나 **해킹으로 샌 것이면 한 명이어도** 개인정보보호위원회·KISA(국번 없이 118, [privacy.go.kr](https://www.privacy.go.kr))에 72시간 안에 신고해야 해요. 이 법은 2026년 9월에 바뀌었으니 그때 [개인정보 보호법](https://www.law.go.kr/법령/개인정보보호법) 제34조를 꼭 직접 확인하세요. 언제, 무엇이, 어떻게 새었는지와 한 일을 시각과 함께 적어 두면 신고할 때 그대로 쓸 수 있어요.
+
 ### 운영하면서
 
 - **키 바꾸기**: `firebase functions:secrets:set ANTHROPIC_API_KEY` 다음 `firebase deploy --only functions`.
