@@ -446,9 +446,7 @@ func (g *Guard) fetch(ctx context.Context) {
 			for _, d := range docs {
 				var ds model.DeviceStatus
 				if json.Unmarshal([]byte(d.Data()), &ds) == nil {
-					if ds.ID == "" {
-						ds.ID = d.ID
-					}
+					ds.ID = d.ID // 안에 이 PC 의 번호를 적어 두면 태블릿 잠금을 따라가지 않게 되므로 문서 이름을 믿는다
 					if ds.Kind == "" {
 						ds.Kind = "android"
 					}
