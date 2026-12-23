@@ -103,16 +103,39 @@ const MAX_OUT = { claude: 16000, openai: 16000, gemini: 32000 };
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES = 12;
 const IMAGE_TOKENS = 5000;
+// 앱이 보내는 글은 길어야 몇만 자다. 아주 긴 글은 값이 몇 배로 뛰는 모델이 있어서 (하이쿠 10만, 제미나이 20만 토큰부터) 받지 않는다
+const MAX_CHARS = 100_000;
 
 const only = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 const capped = (n, max) => (Number.isInteger(n) && n > 0 ? Math.min(n, max) : max);
 const isImage = (mime, data) => /^image\/[a-z0-9.+-]+$/.test(mime || '') && typeof data === 'string';
-/** 글과 (주소가 아니라 내용이 든) 사진만. 주소로 부르는 문서·영상은 토큰이 얼마나 나올지 알 수 없다 */
-const PART_OK = {
-  claude: (p) => (p.type === 'text' ? typeof p.text === 'string' : p.type === 'image' && p.source?.type === 'base64' && isImage(p.source.media_type, p.source.data) && 'image'),
-  openai: (p) => (p.type === 'input_text' ? typeof p.text === 'string' : p.type === 'input_image' && /^data:image\/[a-z0-9.+-]+;base64,/.test(p.image_url || '') && 'image'),
-  gemini: (p) => (p.inlineData ? Object.keys(p).length === 1 && isImage(p.inlineData.mimeType, p.inlineData.data) && 'image' : Object.keys(p).length === 1 && typeof p.text === 'string'),
+/**
+ * 글과 (주소가 아니라 내용이 든) 사진만. 주소로 부르는 문서·영상은 토큰이 얼마나 나올지 알 수 없다.
+ * 아는 칸만 새로 옮겨 담는다: cache_control(캐시 쓰기는 2배 값)이나 detail(큰 사진) 같은 것이 따라가지 않게. 모르는 모양이면 null
+ */
+const PART = {
+  claude: (p) =>
+    p?.type === 'text' && typeof p.text === 'string'
+      ? { type: 'text', text: p.text }
+      : p?.type === 'image' && p.source?.type === 'base64' && isImage(p.source.media_type, p.source.data)
+        ? { type: 'image', source: only(p.source, ['type', 'media_type', 'data']) }
+        : null,
+  openai: (p) =>
+    p?.type === 'input_text' && typeof p.text === 'string'
+      ? { type: 'input_text', text: p.text }
+      : p?.type === 'input_image' && typeof p.image_url === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/.test(p.image_url)
+        ? { type: 'input_image', image_url: p.image_url }
+        : null,
+  gemini: (p) =>
+    p && Object.keys(p).length === 1
+      ? typeof p.text === 'string'
+        ? { text: p.text }
+        : isImage(p.inlineData?.mimeType, p.inlineData?.data)
+          ? { inlineData: only(p.inlineData, ['mimeType', 'data']) }
+          : null
+      : null,
 };
+const isText = (p) => p && typeof p.text === 'string';
 
 /**
  * 우리 앱이 쓰는 모양만 남긴다. 통행 키를 가진 사람이 앱 밖에서 직접 불러도 도구(웹 검색·코드 실행), 빠른 모드, 스트리밍,
@@ -128,7 +151,12 @@ export function cleanBody(provider, raw) {
     return null;
   }
   if (!j || typeof j !== 'object') return null;
-  if (j.systemInstruction && !(Array.isArray(j.systemInstruction.parts) && j.systemInstruction.parts.every((p) => PART_OK.gemini(p) === true))) return null;
+  // 지시문: 글 하나이거나 글 조각들
+  let system = provider === 'claude' ? j.system : provider === 'openai' ? j.instructions : j.systemInstruction && (j.systemInstruction.parts ?? '');
+  if (Array.isArray(system) && provider !== 'openai') {
+    system = system.map(PART[provider]);
+    if (!system.every(isText)) return null;
+  } else if (system !== undefined && (typeof system !== 'string' || provider === 'gemini')) return null;
   const maxOut = capped(provider === 'claude' ? j.max_tokens : provider === 'openai' ? j.max_output_tokens : j.generationConfig?.maxOutputTokens, MAX_OUT[provider]);
   const turns = provider === 'claude' ? j.messages : provider === 'openai' ? j.input : j.contents;
   if (!Array.isArray(turns) || !turns.length) return null;
@@ -141,31 +169,31 @@ export function cleanBody(provider, raw) {
       continue;
     }
     if (!Array.isArray(c)) return null;
-    for (const p of c) {
-      const ok = p && typeof p === 'object' && PART_OK[provider](p);
-      if (!ok) return null;
-      if (ok === 'image') images++;
-    }
-    clean.push(provider === 'gemini' ? { role: t.role, parts: c } : { role: t.role, content: c });
+    const parts = c.map(PART[provider]);
+    if (parts.includes(null)) return null;
+    images += parts.filter((p) => !isText(p)).length;
+    clean.push(provider === 'gemini' ? { role: t.role, parts } : { role: t.role, content: parts });
   }
   if (images > MAX_IMAGES) return null;
   let body;
   if (provider === 'claude') {
-    body = { ...only(j, ['model', 'system']), max_tokens: maxOut, messages: clean };
+    body = { ...only(j, ['model']), ...(system && { system }), max_tokens: maxOut, messages: clean };
     if (j.fallbacks === 'default') body.fallbacks = 'default';
     if (j.output_config) body.output_config = only(j.output_config, ['effort', 'format']);
   } else if (provider === 'openai') {
-    body = { ...only(j, ['model', 'instructions', 'text']), input: clean, max_output_tokens: maxOut, store: false };
+    body = { ...only(j, ['model']), ...(system && { instructions: system }), input: clean, max_output_tokens: maxOut, store: false };
+    if (j.text) body.text = only(j.text, ['format']);
     if (j.reasoning) body.reasoning = only(j.reasoning, ['effort']);
   } else {
     body = {
-      ...only(j, ['systemInstruction']),
+      ...(system && { systemInstruction: { parts: system } }),
       contents: clean,
       generationConfig: { ...only(j.generationConfig, ['responseMimeType', 'responseJsonSchema', 'thinkingConfig']), maxOutputTokens: maxOut },
     };
   }
   // 사진을 뺀 글자 하나를 토큰 하나로 친다 (보통은 이보다 적다)
   const chars = JSON.stringify(body, (k, v) => (k === 'data' || k === 'image_url' ? '' : v)).length;
+  if (chars > MAX_CHARS) return null;
   return { body, maxOut, inTok: chars + images * IMAGE_TOKENS };
 }
 

@@ -98,6 +98,38 @@ test('content whose cost cannot be known is refused', () => {
   assert.equal(cleanBody('claude', Buffer.alloc(9 * 1024 * 1024, 32)), null);
 });
 
+test('extras that cost more than we count are dropped from every part', () => {
+  const cache = { cache_control: { type: 'ephemeral', ttl: '1h' } };
+  const c = cleanBody('claude', raw({
+    model: 'm', max_tokens: 1, system: [{ type: 'text', text: 's', ...cache }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'a', ...cache }, { type: 'image', ...cache, source: { type: 'base64', media_type: 'image/png', data: 'x', extra: 1 } }] }],
+  }));
+  assert.doesNotMatch(JSON.stringify(c.body), /cache_control|extra/);
+  assert.deepEqual(c.body.system, [{ type: 'text', text: 's' }]);
+  const o = cleanBody('openai', raw({ model: 'm', text: { format: { type: 'json_schema' }, verbosity: 'high' }, input: [{ role: 'user', content: [{ type: 'input_image', detail: 'original', image_url: 'data:image/png;base64,AA' }] }] }));
+  assert.doesNotMatch(JSON.stringify(o.body), /detail|verbosity/);
+  assert.equal(cleanBody('claude', raw({ model: 'm', max_tokens: 1, system: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'x' } }], messages: [{ role: 'user', content: 'a' }] })), null);
+  assert.equal(cleanBody('gemini', raw({ systemInstruction: 's', contents: [{ parts: [{ text: 'a' }] }] })), null);
+});
+
+test('very long text (dearer per token on some models) is refused', () => {
+  const ask = (n) => cleanBody('claude', raw({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: '가'.repeat(n) }] }));
+  assert.ok(ask(60_000));
+  assert.equal(ask(120_000), null);
+});
+
+test('odd shapes never crash the filter', () => {
+  const odd = [null, 0, '', 'x', [], {}, [null], [[]], [{}], { parts: [null] }, { type: 'text' }, { type: 'image' }, { type: 'input_image', image_url: {} }, { text: 1 }, { inlineData: null }, { __proto__: null }];
+  for (const provider of ['claude', 'openai', 'gemini'])
+    for (const a of odd)
+      for (const b of odd)
+        for (const key of ['messages', 'input', 'contents', 'system', 'instructions', 'systemInstruction', 'generationConfig', 'text', 'reasoning', 'output_config'])
+          for (const j of [{ [key]: a }, { messages: [{ role: a, content: [b] }], input: [{ content: b }], contents: [{ parts: [b] }], [key]: a }, { messages: [a, b], input: [a, b], contents: [a, b] }]) {
+            const out = cleanBody(provider, raw(j));
+            assert.ok(out === null || typeof out.body === 'object');
+          }
+});
+
 test('company errors never carry our key or account to a device', () => {
   assert.equal(safeError(400, '{"error":{"message":"Unsupported parameter: reasoning.effort"}}'), null);
   for (const [status, text] of [[401, 'Incorrect API key provided: sk-proj-ab***yz'], [400, 'API key not valid'], [429, 'Rate limit reached for organization org-abc'], [403, 'x'], [500, 'x'], [404, 'x']]) {
