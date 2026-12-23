@@ -556,6 +556,9 @@ function PersonView(p: {
     window.scrollTo(0, 0);
   };
   const openQs = questions.filter((q) => q.status === 'open').length;
+  // 맨 위 줄에는 잠긴 기기, 켜진 기기부터
+  const rank = (d: DeviceStatus) => (isOnline(d) ? (d.locked ? 0 : 1) : 2);
+  const pills = [...devices].sort((a, b) => rank(a) - rank(b));
 
   return (
     <Ctx.Provider
@@ -595,7 +598,7 @@ function PersonView(p: {
           </div>
           <div class="status-pills">
             {devices.length === 0 && <div class="status-pill off">기기 연결 안 됨</div>}
-            {devices.map((d) => {
+            {pills.slice(0, pills.length > 3 ? 2 : 3).map((d) => {
               const on = isOnline(d);
               return (
                 <div key={d.id} class={`status-pill ${on ? (d.locked ? 'locked' : 'on') : 'off'}`} title={d.name}>
@@ -603,6 +606,11 @@ function PersonView(p: {
                 </div>
               );
             })}
+            {pills.length > 3 && (
+              <div class="status-pill off" title={pills.slice(2).map((d) => d.name).join(', ')}>
+                외 {pills.length - 2}대
+              </div>
+            )}
           </div>
           {menu && (
             <div class="person-menu" role="menu">
@@ -644,7 +652,7 @@ function PersonView(p: {
           {tab === 'settings' && <SettingsPage section={route.section} />}
           {tab === 'people' && <People />}
         </main>
-        <nav class="tabbar">
+        <nav class="tabbar" aria-label="메뉴">
           {TABS.map(([t, icon, label]) => (
             <button key={t} class={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
               <span class="tab-icon">

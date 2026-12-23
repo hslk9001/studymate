@@ -245,6 +245,8 @@ ul.plain {
   border-bottom: 1px solid var(--line);
 }
 .brand {
+  flex: none;
+  max-width: 62%; /* 이름이 아주 길면 줄이고, 기기 표시는 옆에서 줄바꿈 */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -253,6 +255,7 @@ ul.plain {
   font-size: 1.1rem;
 }
 .brand .logo {
+  flex: none;
   display: inline-grid;
   place-items: center;
   width: 34px;
@@ -320,7 +323,7 @@ ul.plain {
   justify-content: center;
   gap: 1px;
   font: inherit;
-  font-size: 0.74rem;
+  font-size: min(0.74rem, 15px); /* 글자를 크게 해도 여섯 칸이 겹치지 않게 */
   font-weight: 600;
   color: var(--muted);
   position: relative;
@@ -357,7 +360,7 @@ ul.plain {
   border-radius: 9px;
   background: var(--bad);
   color: var(--on-primary);
-  font-size: 0.68rem;
+  font-size: min(0.68rem, 13px);
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -529,6 +532,7 @@ select,
 textarea {
   font: inherit;
   font-size: 16px; /* iOS 확대 방지 */
+  min-width: 0; /* 좁은 화면에서 줄어들게 */
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   padding: 10px 13px;
@@ -672,6 +676,8 @@ label.toggle {
   background: var(--surface-3);
   color: var(--text-2);
   white-space: nowrap;
+  max-width: 100%;
+  overflow-x: clip; /* 글자를 아주 크게 했을 때 화면을 밀지 않게 */
 }
 .chip.ok,
 .chip.warn,
@@ -1154,6 +1160,15 @@ button.stat:active {
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
+@media (max-width: 380px) {
+  .datenav > .btn:not(.small) {
+    padding-inline: 12px;
+  }
+  .datenav > .datelabel {
+    font-size: 1.05rem;
+    padding-inline: 4px;
+  }
+}
 .datelabel {
   position: relative;
   font-weight: 700;
@@ -1214,9 +1229,11 @@ button.stat:active {
   display: flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
 }
 .times input {
   width: 150px;
+  min-width: 0;
 }
 /* 첫 줄: 시간·할 일·종류, 둘째 줄: 꼬리표·사진 인증·버튼 (항목마다 줄바꿈 위치가 같게) */
 .item-row .row-break {
@@ -1876,12 +1893,13 @@ button.link {
 }
 .device-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 12px;
 }
 @media (min-width: 900px) {
   .device-list {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .device {
@@ -1890,6 +1908,7 @@ button.link {
   padding: 14px;
   background: var(--surface);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-content: start;
   box-shadow: var(--shadow-sm);
@@ -1909,6 +1928,10 @@ button.link {
   display: flex;
   gap: 10px;
   align-items: center;
+  min-width: 0;
+}
+.device-title > div {
+  min-width: 0;
 }
 .device-icon {
   color: var(--text-2);
@@ -1964,6 +1987,7 @@ button.link {
   padding: 0;
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .device-admin li {
@@ -1973,6 +1997,11 @@ button.link {
   gap: 8px;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.device-admin li > div {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 /* AI 판단 목록 */
@@ -2024,6 +2053,15 @@ button.link {
   color: var(--text);
   box-shadow: var(--shadow-sm);
   min-height: 38px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.person-switch b {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .person-switch:hover {
   border-color: var(--primary);
@@ -2032,7 +2070,8 @@ button.link {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  min-width: 260px;
+  min-width: min(260px, calc(100vw - 80px));
+  max-width: calc(100vw - 80px); /* 글자를 크게 해도 화면 안에 */
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -2092,9 +2131,7 @@ button.link {
 }
 .person-switch .badge {
   position: static;
-  margin-left: 6px;
-  display: inline-block;
-  vertical-align: middle;
+  flex: none;
 }
 .person-menu hr {
   margin: 4px 0;
@@ -2140,6 +2177,11 @@ button.link {
 .person-icon.tutee {
   background: var(--primary);
   color: var(--on-primary);
+}
+.mode-select {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
 }
 .mode-select select {
   padding: 4px 32px 4px 10px;
@@ -2738,6 +2780,15 @@ button.link {
   font-weight: 750;
 }
 @media (max-width: 520px) {
+  /* 휴대폰: 이름과 숫자를 한 줄에, 막대는 아래에 */
+  .bar-row {
+    grid-template-columns: 1fr auto;
+    gap: 5px 10px;
+  }
+  .bar-row .bar-track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
   .cal-blank,
   .cal-day {
     min-height: 60px;
