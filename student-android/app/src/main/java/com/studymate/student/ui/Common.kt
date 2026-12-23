@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
@@ -150,6 +151,10 @@ fun StudyTheme(content: @Composable () -> Unit) {
 /** 시각처럼 줄이 바뀌면 안 되는 글의 칸 너비. 태블릿 글자 크기를 키우면 같이 넓어진다 */
 @Composable
 fun textWidth(width: Dp): Dp = width * LocalDensity.current.fontScale
+
+/** 폰처럼 좁은 화면: 글 옆의 단추를 글 아래로 내린다 (옆에 두면 글이 한 글자씩 꺾인다) */
+@Composable
+fun narrow(): Boolean = LocalConfiguration.current.screenWidthDp < 480
 
 @Composable
 fun rememberNow(periodMs: Long = 1000): State<Long> = produceState(Clock.now()) {

@@ -45,9 +45,13 @@ object Flows {
 
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
-    private fun friendly(e: Throwable): String = when (e) {
-        is AiException -> e.message ?: "AI 오류"
-        is IOException -> "인터넷 연결이 안 돼요"
+    /** 학생에게 보일 오류 문구. 주소나 영어로 된 속사정은 로그에만 남긴다 */
+    fun friendly(e: Throwable): String = when {
+        e is AiException -> e.message ?: "AI 오류"
+        e is FirestoreException -> "서버 오류가 났어요 (${e.code})"
+        e.message?.contains("ENOSPC") == true -> "저장 공간이 꽉 찼어요. 안 쓰는 앱이나 사진을 지워 주세요"
+        e is java.io.FileNotFoundException -> "파일을 찾지 못했어요"
+        e is IOException -> "인터넷 연결이 안 돼요"
         else -> e.message ?: e.javaClass.simpleName
     }
 

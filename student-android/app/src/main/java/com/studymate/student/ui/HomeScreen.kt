@@ -56,6 +56,8 @@ import com.studymate.student.Sync
 import com.studymate.student.Updater
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /** 큰 날짜 제목 (웹 bigDate): 2026.12.21 + MON */
 private val BIG_DATE = DateTimeFormatter.ofPattern("yyyy.MM.dd")
@@ -178,7 +180,8 @@ private fun Header(st: LocalState, now: Long, nav: Nav, showNav: Boolean, onAdmi
                 .size(48.dp)
                 .clip(CircleShape)
                 .border(1.dp, C.LineStrong, CircleShape)
-                .clickable(onClick = onAdmin),
+                .clickable(onClick = onAdmin)
+                .semantics { contentDescription = "설정 (보호자 PIN)" },
             contentAlignment = Alignment.Center,
         ) { LineIcon(Ic.Settings, tint = C.Text2, size = 22) }
     }

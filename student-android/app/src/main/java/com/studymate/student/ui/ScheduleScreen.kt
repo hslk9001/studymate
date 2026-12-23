@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -111,13 +113,17 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                 Text("내 일정", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 TextButton({ nav.home() }) { Text("닫기", fontSize = 17.sp) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(!week, { week = false }, { Text("하루", fontSize = 16.sp) })
-                FilterChip(week, { week = true }, { Text("일주일", fontSize = 16.sp) })
-                Spacer(Modifier.weight(1f))
-                TextButton({ date = date.minusDays(if (week) 7 else 1) }) { LineIcon(Ic.ChevL, tint = C.Text, size = 22) }
-                TextButton({ date = today }) { Text(if (week) "이번 주" else "오늘", fontSize = 16.sp) }
-                TextButton({ date = date.plusDays(if (week) 7 else 1) }) { LineIcon(Ic.ChevR, tint = C.Text, size = 22) }
+            // 폰에서는 날짜 넘기기가 다음 줄로 내려간다
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(!week, { week = false }, { Text("하루", fontSize = 16.sp) })
+                    FilterChip(week, { week = true }, { Text("일주일", fontSize = 16.sp) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ date = date.minusDays(if (week) 7 else 1) }, Modifier.semantics { contentDescription = if (week) "지난주" else "하루 전" }) { LineIcon(Ic.ChevL, tint = C.Text, size = 22) }
+                    TextButton({ date = today }) { Text(if (week) "이번 주" else "오늘", fontSize = 16.sp) }
+                    TextButton({ date = date.plusDays(if (week) 7 else 1) }, Modifier.semantics { contentDescription = if (week) "다음 주" else "하루 뒤" }) { LineIcon(Ic.ChevR, tint = C.Text, size = 22) }
+                }
             }
             Text(
                 if (week) "${days.first().format(SHORT_FMT)} ~ ${days.last().format(SHORT_FMT)}" else date.format(DAY_FMT) + dayTag(date, today),

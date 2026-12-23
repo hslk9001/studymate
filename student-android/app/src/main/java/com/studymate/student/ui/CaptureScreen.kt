@@ -113,7 +113,7 @@ fun CaptureScreen(itemId: String, nav: Nav) {
                                 try {
                                     result = Flows.submitPhoto(ctx, item.id, f)
                                 } catch (e: Exception) {
-                                    error = "제출하지 못했어요: ${e.message}"
+                                    error = "제출하지 못했어요: ${Flows.friendly(e)}"
                                 } finally {
                                     busy = false
                                     raw = null

@@ -140,7 +140,7 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
                                         parsed = r
                                         if (r.parsed.items.isEmpty()) error = "일정을 하나도 못 읽었어요. 더 밝은 곳에서 다시 찍어 보세요."
                                     } catch (e: Exception) {
-                                        error = e.message ?: "일과표를 읽지 못했어요"
+                                        error = Flows.friendly(e)
                                     } finally {
                                         busy = false
                                     }

@@ -41,6 +41,7 @@ import com.studymate.core.Question
 import com.studymate.core.qnaAutoNow
 import com.studymate.core.josa
 import com.studymate.student.Clock
+import com.studymate.student.Flows
 import com.studymate.student.LocalState
 import com.studymate.student.Nav
 import com.studymate.student.PhotoUtil
@@ -158,7 +159,7 @@ fun QnaScreen(st: LocalState, nav: Nav) {
                                     writing = false
                                     sent = true
                                 } catch (e: Exception) {
-                                    error = "보내지 못했어요: ${e.message}"
+                                    error = "보내지 못했어요: ${Flows.friendly(e)}"
                                 } finally {
                                     busy = false
                                 }

@@ -128,7 +128,7 @@ fun QuizScreen(itemId: String, nav: Nav) {
                                 try {
                                     result = Flows.gradeQuiz(ctx, itemId, answers.toList())
                                 } catch (e: Exception) {
-                                    error = "채점하지 못했어요: ${e.message}"
+                                    error = "채점하지 못했어요: ${Flows.friendly(e)}"
                                 } finally {
                                     grading = false
                                 }

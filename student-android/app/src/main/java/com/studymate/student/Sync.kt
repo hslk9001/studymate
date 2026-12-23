@@ -248,7 +248,8 @@ object Sync {
                 )
             }
         } catch (e: Exception) { // 받은 것이 망가져 있어도 여기서 끝낸다. 밖으로 나가면 잠금 판단까지 건너뛴다
-            Store.update { it.copy(lastError = "인터넷 연결 안 됨 (${e.message?.take(60)})") }
+            Log.w(TAG, "받아오기 실패", e)
+            Store.update { it.copy(lastError = Flows.friendly(e)) }
         }
     }
 

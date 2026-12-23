@@ -131,6 +131,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
 @Composable
 private fun ReasonCard(r: LockReason, st: LocalState, nav: Nav) {
     val s = st.settings
+    val narrow = narrow()
     val (icon, action) = when (r.type) {
         "missing_photo" -> Ic.Camera to ("지금 사진 찍기" to { nav.screen = Screen.Capture(r.itemId) })
         "quiz" -> Ic.Book to ("퀴즈 풀기" to { nav.screen = Screen.Quiz(r.itemId) })
@@ -151,7 +152,8 @@ private fun ReasonCard(r: LockReason, st: LocalState, nav: Nav) {
                     "escalated" -> Text("${josa(s.managerName, "이", "가")} 사진을 승인하면 풀려요. 더 잘 보이게 다시 찍어서 AI를 통과해도 풀려요.", fontSize = 14.sp, color = C.LockMuted)
                 }
             }
-            if (action != null) BigButton(action.first, action.second, color = C.Primary)
+            if (action != null && !narrow) BigButton(action.first, action.second, color = C.Primary)
         }
+        if (action != null && narrow) BigButton(action.first, action.second, Modifier.fillMaxWidth(), color = C.Primary)
     }
 }

@@ -61,7 +61,7 @@ object Updater {
                 check(app)
             } catch (e: Exception) {
                 Log.w(TAG, "업데이트 확인 실패", e)
-                Store.update { it.copy(updateError = e.message ?: e.javaClass.simpleName) }
+                Store.update { it.copy(updateError = Flows.friendly(e)) }
             } finally {
                 running = false
             }
@@ -115,7 +115,7 @@ object Updater {
                 install(app, apk)
             } catch (e: Exception) {
                 Log.w(TAG, "설치 실패", e)
-                Store.update { it.copy(updateError = e.message ?: "설치 실패") }
+                Store.update { it.copy(updateError = Flows.friendly(e)) }
             }
         }
     }

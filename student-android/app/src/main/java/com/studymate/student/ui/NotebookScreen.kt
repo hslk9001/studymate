@@ -35,6 +35,7 @@ import com.studymate.core.AppJson
 import com.studymate.core.Notebook
 import com.studymate.core.SubmissionData
 import com.studymate.student.Clock
+import com.studymate.student.Flows
 import com.studymate.student.LocalState
 import com.studymate.student.Nav
 import com.studymate.student.Remote
@@ -87,7 +88,7 @@ fun NotebookScreen(st: LocalState, nav: Nav) {
             items = w
             known = k
         } catch (e: Exception) {
-            error = "불러오지 못했어요. 인터넷을 확인하고 다시 해 봐요. (${e.message?.take(80)})"
+            error = "불러오지 못했어요: ${Flows.friendly(e)}"
         }
         loading = false
     }

@@ -140,6 +140,12 @@ class ShotTest {
         shot("lock", dark = true) { LockScreen(state(now, locked = true), now, Nav()) }
     }
 
+    @Test @Config(qualifiers = "ko-rKR-w360dp-h740dp-port-mdpi")
+    fun lockPhone() {
+        val now = at(16, 42)
+        shot("lock-phone", dark = true) { LockScreen(state(now, locked = true), now, Nav()) }
+    }
+
     @Test fun quiz() {
         val now = at(17, 40)
         shot("quiz", state(now)) { QuizScreen("f", Nav()) }

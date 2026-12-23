@@ -83,7 +83,7 @@ fun AdminScreen(nav: Nav) {
                 Text("관리 강도: ${Modes.label(st.mode)}", fontSize = 15.sp)
                 val skew = Clock.skewSec()
                 if (kotlin.math.abs(skew) > 120) Text("기기 시계가 ${skew / 60}분 틀려요. 앱은 서버 시간으로 동작해요.", fontSize = 14.sp, color = C.Warn)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton("지금 동기화", {
                         Sync.kick(ctx, force = true)
                         msg = "동기화를 시작했어요"

@@ -179,8 +179,9 @@ private fun Step(
                 Text(title + if (optional) " (권장)" else "", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(desc, fontSize = 15.sp, color = C.Muted)
             }
-            if (!ok) BigButton("켜기", onClick)
+            if (!ok && !narrow()) BigButton("켜기", onClick)
         }
+        if (!ok && narrow()) BigButton("켜기", onClick, Modifier.fillMaxWidth())
         if (!ok) extra()
     }
 }
