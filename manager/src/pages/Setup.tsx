@@ -508,8 +508,7 @@ export function PersonForm({
     if (pin && !PIN_OK.test(pin)) return toast('PIN은 숫자 6~8자리예요', 'err');
     setBusy(true);
     try {
-      const p = await hub.addPerson(name, kind, mode);
-      if (pin) await hub.person(p.id).saveSettings(await pinFields(pin));
+      const p = await hub.addPerson(name, kind, mode, pin ? await pinFields(pin) : undefined);
       toast(`${p.name} 추가했어요`);
       setName('');
       setPin('');

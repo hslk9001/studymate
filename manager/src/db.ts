@@ -361,8 +361,9 @@ export class Hub {
     // 과외 학생은 기본으로 잠금 없이, PIN 없이 시작
     if (kind === 'tutee') s.pcFollowTablet = false;
     await d.writeJson('config/settings', s);
-    await this.editPeople((list) => [...list, p]);
     await this.pushGlobal(p.id);
+    // 목록에는 맨 끝에 넣는다: 중간에 끊겨서 다시 눌러도 같은 학생이 둘이 되지 않게
+    await this.editPeople((list) => [...list, p]);
     return p;
   }
 
@@ -404,9 +405,9 @@ export class Hub {
     if (next.key) this.keys.set(next.id, next.key);
     await claimSpaces([next.id], this.cfg.hubId);
     await this.person(id).copyTo(this.person(next.id));
+    await this.pushGlobal(next.id);
     // 옛 공간을 닫다가 끊겨도 목록에 남아서 「이 사람 지우기」로 마저 닫을 수 있다
     await this.editPeople((list) => list.flatMap((p) => (p.id === id ? [{ ...p, email: '', ...next }, { ...p, name: `${p.name} (옛 연결)` }] : [p])));
-    await this.pushGlobal(next.id);
     onMoved(next.id);
     await this.removePerson(id);
   }

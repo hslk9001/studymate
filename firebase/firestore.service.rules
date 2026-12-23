@@ -78,7 +78,7 @@ service cloud.firestore {
         && (col in ['config', 'schedules'] || !blocked(fid)) && (col != 'pushSubs' || teaches(fid));
       allow write: if open() && teaches(fid);
       // 많이 쌓이는 기록은 한 건이 작아야 한다: 새어 나간 연결 코드로 1MB 짜리를 쏟아부어 선생님 앱을 멈추지 못하게.
-      // 기기는 거절당하면 뒤 기록까지 못 보내므로 보내기 전에 줄인다 (manager/src/db.ts addEvent, Remote.kt event, guard.go eventLocked)
+      // 거절된 기록은 버려지므로 기기가 보내기 전에 줄인다 (manager/src/db.ts addEvent, Remote.kt event, guard.go eventLocked)
       function small() {
         let d = request.resource.data;
         return d.keys().hasOnly(['date', 'month', 'type', 'text', 'data', 'deviceId', 'at', 't', 'b', 'p'])

@@ -78,7 +78,7 @@ function PhotoFull({ b64, alt, onClose }: { b64: string; alt: string; onClose: (
   );
 }
 
-/** 화면 아래 알림. 인터넷이 끊긴 동안에는 그것도 계속 보여 준다 (그 사이 저장한 것은 연결되면 Firestore 가 올린다) */
+/** 화면 아래 알림. 인터넷이 끊긴 동안에는 그것도 계속 보여 준다 (질문·기록은 연결되면 올라가고, 목록·설정·일과표는 연결된 뒤 다시 눌러야 한다) */
 export function Toasts({ list }: { list: { id: number; msg: string; err: boolean }[] }) {
   const [off, setOff] = useState(!navigator.onLine);
   const [slow, setSlow] = useState(0); // 오래 안 끝나는 저장의 수 (util.ts saving)
@@ -101,7 +101,7 @@ export function Toasts({ list }: { list: { id: number; msg: string; err: boolean
           {t.msg}
         </div>
       ))}
-      {(off || slow > 0) && <div class="toast">{off ? '인터넷이 끊겼어요. 연결되면 이어서 저장하니' : '인터넷이 느려요. 아직 저장하는 중이니'} 앱을 닫지 마세요.</div>}
+      {(off || slow > 0) && <div class="toast">{off ? '인터넷이 끊겼어요. 연결될 때까지 저장되지 않으니' : '인터넷이 느려요. 아직 저장하는 중이니'} 앱을 닫지 마세요.</div>}
     </div>
   );
 }
