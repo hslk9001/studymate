@@ -18,7 +18,7 @@ import {
   QNA_GUIDE_MAX,
   QNA_GUIDE_SUBJECTS,
 } from '../types';
-import { agoLabel, clampInt, copyText, josa, PIN_OK, pinFields } from '../util';
+import { agoLabel, clampInt, copyText, josa, koError, PIN_OK, pinFields } from '../util';
 import { useUnsaved } from '../unsaved';
 import { QrImage } from '../components';
 import { AiFields } from './AiFields';
@@ -127,7 +127,8 @@ export function SettingsPage({ section }: { section: string }) {
 type Platform = 'android' | 'windows' | 'ios' | 'google';
 
 function DevicesSection() {
-  const { db, person, devices, command, toast, go } = useApp();
+  const { hub, db, person, devices, command, toast, go, selectPerson } = useApp();
+  const [busy, setBusy] = useState(false);
   const [platform, setPlatform] = useState<Platform>('android');
   const [mode, setMode] = useState<DeviceMode>(person.defaultMode);
   const [showCode, setShowCode] = useState(false);
@@ -137,6 +138,28 @@ function DevicesSection() {
   const pc = pcUrl();
   const web = `${studentWebUrl()}#c=${code}`;
   const copy = (t: string, msg?: string) => copyText(t, toast, msg);
+  const renew = async () => {
+    const ask = [
+      '연결 코드를 새로 만들까요? 옛 코드는 바로 못 쓰게 돼요.',
+      `${person.name} 기기${devices.length ? ` ${devices.length}대` : ''}는 모두 끊겨서 새 QR로 다시 연결해야 해요. 일과표와 기록은 그대로 남아요.`,
+      person.email && '구글 메일 초대도 지워지니 다시 초대해 주세요.',
+      !isService() && '옛 코드로 AI 키도 볼 수 있었어요. AI 회사 사이트에서 키도 새로 발급해 바꿔 주세요.',
+    ];
+    if (!confirm(ask.filter(Boolean).join('\n\n'))) return;
+    setBusy(true);
+    try {
+      if (person.email) {
+        const a = await import('../auth');
+        if (await a.currentUser(hub.cfg)) await a.deleteInvite(hub.cfg, person.email).catch(() => {});
+      }
+      await hub.renewPerson(person.id, (id) => selectPerson(id, { tab: 'settings', section: 'devices' }));
+      toast('연결 코드를 새로 만들었어요. 기기를 새 QR로 다시 연결해 주세요');
+    } catch (e) {
+      toast(koError(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -269,7 +292,12 @@ function DevicesSection() {
                 </button>
               </>
             )}
-            <p class="muted small">연결 코드는 {person.name} 공간의 열쇠예요. {person.name} 기기에만 쓰세요.</p>
+            <p class="muted small">
+              연결 코드는 {person.name} 공간의 열쇠예요. {person.name} 기기에만 쓰세요. 다른 사람에게 알려졌거나 기기를 잃어버렸다면 새로 만드세요.
+            </p>
+            <button class="btn ghost small danger-text" disabled={busy} onClick={renew}>
+              {busy ? '기록 옮기는 중…' : '연결 코드 새로 만들기'}
+            </button>
           </div>
         )}
       </section>

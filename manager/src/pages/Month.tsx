@@ -186,7 +186,7 @@ export function MonthView() {
           </div>
 
           <section class="card">
-            <div class="cal" role="grid" aria-label={`${person.name} ${m}월 달력`}>
+            <div class="cal" role="group" aria-label={`${person.name} ${m}월 달력`}>
               {DOW_MON.map((d) => (
                 <div class="cal-dow" key={d}>
                   {d}

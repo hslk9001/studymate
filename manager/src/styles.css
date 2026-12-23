@@ -22,7 +22,7 @@
   --on-notice: #f4f4f6;
   --primary: #6863b8;
   --primary-hover: #57529f;
-  --primary-soft: #eeeefb;
+  --primary-soft: #f0f0fc;
   --primary-ring: rgba(104, 99, 184, 0.24);
   --on-primary: #ffffff;
   --ok: #277a4a;
@@ -33,7 +33,7 @@
   --bad-soft: #fdeeee;
   --bad-ink: #b42318;
   --info: #6863b8;
-  --info-soft: #eeeefb;
+  --info-soft: #f0f0fc;
   --quiz: #8b6fe0;
   --rest: #a1a1aa;
   --other: #7ba7e8;
@@ -2526,7 +2526,7 @@ button.link {
   font-weight: 600;
 }
 .stat-sub.streak-sub.fire {
-  color: #ea580c;
+  color: #c2410c;
   font-weight: 700;
 }
 .stat-sub.streak-sub.sad {

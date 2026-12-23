@@ -1358,7 +1358,7 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
                   {dayTag(k)}
                 </b>
                 {/* 누르면 카드의 onClick 이 불린다. 키보드로도 열 수 있게 버튼으로 둔다 */}
-                <button class="row-edit" aria-label={`${shortDay(k)} 열기`}>
+                <button class="row-edit" aria-label={`${shortDay(k)} ${its.length ? `${its.length}개` : ''} 열기`}>
                   {its.length ? `${its.length}개 ›` : data[k] === undefined ? '…' : '일정 없음 ›'}
                 </button>
               </div>

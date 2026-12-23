@@ -378,6 +378,25 @@ export class Hub {
     return { ...this.cfg, key: hubKey };
   }
 
+  /**
+   * 연결 코드가 새 나갔을 때: 기록을 새 비밀 공간(새 id, 새 키)으로 옮기고 옛 공간을 닫는다.
+   * 옛 코드로는 아무것도 못 읽고, 기기는 새 코드로 다시 연결해야 한다.
+   */
+  async renewPerson(id: string, onMoved: (newId: string) => void): Promise<void> {
+    await this.readPeople();
+    await this.person(id).readJson('config/settings', {}); // 키가 틀리면 여기서 멈춘다 (못 푸는 기록은 옮길 수 없다)
+    const next: Pick<Person, 'id' | 'key'> = { id: randomId(28), ...(this.cfg.key ? { key: newKey() } : {}) };
+    if (next.key) this.keys.set(next.id, next.key);
+    await claimSpaces([next.id], this.cfg.hubId);
+    await this.person(id).copyTo(this.person(next.id));
+    // 옛 공간을 닫다가 끊겨도 목록에 남아서 「이 사람 지우기」로 마저 닫을 수 있다
+    const list = await this.readPeople();
+    await this.savePeople(list.flatMap((p) => (p.id === id ? [{ ...p, email: '', ...next }, { ...p, name: `${p.name} (옛 연결)` }] : [p])));
+    await this.pushGlobal(next.id);
+    onMoved(next.id);
+    await this.removePerson(id);
+  }
+
   /** 기기 연결을 모두 끊고, 기록을 전부 지우고, 공간을 닫은 다음 목록에서 뺀다. 중간에 끊기면 목록에 남아서 다시 누를 수 있다 */
   async removePerson(id: string) {
     await this.clear(id);
@@ -948,19 +967,29 @@ export class Db {
   async reseal(key: string) {
     const next = keyOf(key);
     if (!next) throw new Error('키 모양이 틀렸어요');
+    await this.rewrite(next, (c, id) => this.ref(`${c}/${id}`));
+    this.setKey(key);
+  }
+  /** 모든 기록을 다른 공간으로 옮겨 적는다. 기기 목록과 명령은 옛 기기의 것이라 두고 간다 */
+  async copyTo(to: Db) {
+    await this.rewrite(to.k, (c, id) => (c === 'devices' || id === 'command' ? null : to.ref(`${c}/${id}`)));
+  }
+  private async rewrite(next: Key | null, target: (col: string, id: string) => DocumentReference | null) {
     for (const c of COLS) {
-      const snap = await getDocs(collection(this.fs, `${this.base()}/${c}`));
+      // 서버에서만: 인터넷이 끊기면 「없음」으로 오는데, 그대로 옮기고 옛 공간을 지우면 기록을 잃는다
+      const snap = await getDocsFromServer(collection(this.fs, `${this.base()}/${c}`));
       for (const d of snap.docs) {
         if (c === 'config' && (d.id === 'meta' || d.id === 'ping')) continue; // 서비스 규칙이 owner 를 읽는다
+        const to = target(c, d.id);
+        if (!to) continue;
         const plain: Record<string, unknown> = {};
         for (const [f, v] of Object.entries(d.data())) {
           const o = open(this.k, f, v);
           if (o !== undefined) plain[f] = o; // 못 푸는 값(다른 키)은 버린다
         }
-        await setDoc(d.ref, sealFields(next, plain));
+        await setDoc(to, sealFields(next, plain));
       }
     }
-    this.setKey(key);
   }
 
   /**
