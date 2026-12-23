@@ -36,14 +36,6 @@ func runAgent(args []string) int {
 	runtime.LockOSThread()
 	setDpiAware()
 	setupLog(filepath.Join(userDataDir(), "agent.log"))
-	name, _ := windows.UTF16PtrFromString(`Local\StudyMatePCAgent`)
-	m, err := windows.CreateMutex(nil, false, name)
-	if err == windows.ERROR_ALREADY_EXISTS {
-		return exitAlreadyRunning
-	}
-	if m != 0 {
-		defer windows.CloseHandle(m)
-	}
 	noWebview := false
 	for _, a := range args {
 		if strings.TrimLeft(a, "-/") == "nowebview" {
@@ -150,6 +142,9 @@ func (a *agent) loop() {
 				call(pShowWindowAsync, uintptr(w.Hwnd), swMinimize)
 			}
 		}
+		if st.Watch {
+			backToDefaultDesktop()
+		}
 		a.ui.Dispatch(func() { a.apply(st) })
 		a.wait(time.Second)
 	}
@@ -200,6 +195,30 @@ func (a *agent) apply(st guard.AgentState) {
 			a.mode = ""
 			hideWindow(h)
 		}
+	}
+}
+
+// backToDefaultDesktop: 다른 데스크톱(Sysinternals Desktops 같은 도구로 만든 것)에서는 잠금 화면도 안 보이고 창도 셀 수 없다. 원래 데스크톱으로 데려온다.
+// 윈도우의 「가상 데스크톱」은 모두 같은 데스크톱이라 상관없다. 관리자 승인 창과 로그인 화면(Winlogon)은 열리지 않아서 그냥 지나간다
+func backToDefaultDesktop() {
+	in := call(pOpenInputDesktop, 0, 0, desktopReadObjects)
+	if in == 0 {
+		return
+	}
+	defer call(pCloseDesktop, in)
+	name := make([]uint16, 128)
+	if call(pGetUserObjectInformationW, in, uoiName, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)*2), 0) == 0 {
+		return
+	}
+	if n := windows.UTF16ToString(name); strings.EqualFold(n, "Default") || strings.EqualFold(n, "Screen-saver") {
+		return
+	} else {
+		log.Printf("다른 데스크톱(%s)에서 데려옴", n)
+	}
+	def, _ := windows.UTF16PtrFromString("Default")
+	if d := call(pOpenDesktopW, uintptr(unsafe.Pointer(def)), 0, 0, desktopSwitchDesktop); d != 0 {
+		call(pSwitchDesktop, d)
+		call(pCloseDesktop, d)
 	}
 }
 

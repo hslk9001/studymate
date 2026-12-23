@@ -20,9 +20,6 @@ import (
 	"studymate/pc/internal/guard"
 )
 
-// exitAlreadyRunning: 화면 쪽 프로그램이 이미 켜져 있어서 그냥 끝남
-const exitAlreadyRunning = 3
-
 // exitFrozen: 멈춰 있어서 서비스가 끔
 const exitFrozen = 4
 
@@ -213,26 +210,34 @@ func (s *service) superviseOnce() {
 		ran := now.Sub(a.started)
 		reported := s.g.LastReportAt() > a.reportMark
 		switch {
-		case code == 0:
-			// 로그아웃/종료 때 스스로 끝남
-		case code == exitAlreadyRunning:
-			// 서비스가 다시 켜지기 전부터 돌던 화면 쪽 프로그램이 있다: 그걸 지켜본다
-			if old := adoptAgent(sid, a); old != nil {
-				s.agents[sid] = old
-			} else {
-				s.nextSpawn[sid] = now.Add(15 * time.Second)
-			}
 		case s.stopping.Load() || now.Sub(s.logoffAt) < 30*time.Second:
+		case code == 0:
+			// 로그아웃·종료 때와 서비스에 90초 동안 못 닿았을 때 스스로 0 으로 끝난다. 그것도 아닌데 0 이면 누가 그 값으로 끈 것이다
+			if now.UnixMilli()-s.g.LastReportAt() < 60_000 {
+				time.AfterFunc(30*time.Second, func() {
+					if !s.stopping.Load() && userLoggedOn(sid) {
+						s.g.OnAgentKilled(a.user, "")
+					}
+				})
+			}
 		case !reported && (ran < 20*time.Second || code == exitFrozen):
 			// 켜자마자 죽음: 화면 구성 요소(WebView2) 문제일 수 있다
 			s.quickCrashes[sid]++
 			n := s.quickCrashes[sid]
 			log.Printf("화면 쪽 프로그램이 바로 꺼짐 (세션 %d, 코드 %d, %d번째)", sid, code, n)
 			s.nextSpawn[sid] = now.Add(time.Duration(min(n*5, 60)) * time.Second)
+			// 두 번 죽으면 WebView2 없이 켜는데 그것도 바로 꺼지면 누가 켜질 때마다 끄고 있을 가능성이 크다
+			if n > 2 {
+				go s.g.OnAgentKilled(a.user, "loop")
+			}
 		default:
 			if userLoggedOn(sid) {
 				log.Printf("화면 쪽 프로그램이 강제로 꺼짐 (세션 %d, %s, 코드 %d)", sid, a.user, code)
-				go s.g.OnAgentKilled(a.user, code == exitFrozen)
+				why := ""
+				if code == exitFrozen {
+					why = "frozen"
+				}
+				go s.g.OnAgentKilled(a.user, why)
 			}
 		}
 		if ran > time.Minute {
@@ -250,6 +255,10 @@ func (s *service) superviseOnce() {
 		s.g.SetAgentRunning(running)
 		return
 	}
+	if _, known := s.nextSpawn[sid]; !known {
+		s.nextSpawn[sid] = now
+		killStrayAgents(sid)
+	}
 	noWebview := s.quickCrashes[sid] >= 2
 	a, err := s.spawnAgent(sid, noWebview)
 	if err != nil {
@@ -262,32 +271,27 @@ func (s *service) superviseOnce() {
 	s.g.SetAgentRunning(true)
 }
 
-// adoptAgent: 그 세션에서 이미 돌고 있는 StudyMatePC.exe 를 찾아 지켜보기 시작한다
-func adoptAgent(sid uint32, like *agentProc) *agentProc {
+// killStrayAgents: 서비스가 다시 켜지기 전부터 그 세션에서 돌던 화면 쪽 프로그램을 끈다 (둘이 뜨지 않게)
+func killStrayAgents(sid uint32) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil
+		return
 	}
 	defer windows.CloseHandle(snap)
-	self := windows.GetCurrentProcessId()
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
-		if pe.ProcessID == self || !strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), exeName) {
-			continue
-		}
 		var ps uint32
-		if windows.ProcessIdToSessionId(pe.ProcessID, &ps) != nil || ps != sid {
+		// 이름만 같은 다른 프로그램은 건드리지 않게 경로까지 본다
+		if pe.ProcessID == windows.GetCurrentProcessId() || windows.ProcessIdToSessionId(pe.ProcessID, &ps) != nil || ps != sid || exePathOfPid(pe.ProcessID) != ownExePath() {
 			continue
 		}
-		h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pe.ProcessID)
-		if err != nil {
-			continue
+		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pe.ProcessID); err == nil {
+			log.Printf("먼저 돌던 화면 쪽 프로그램을 끔 (세션 %d, pid %d)", sid, pe.ProcessID)
+			_ = windows.TerminateProcess(h, 0)
+			windows.CloseHandle(h)
 		}
-		log.Printf("이미 돌던 화면 쪽 프로그램을 지켜봄 (세션 %d, pid %d)", sid, pe.ProcessID)
-		return &agentProc{h: h, pid: pe.ProcessID, session: sid, user: like.user, started: time.Now().Add(-time.Minute), reportMark: like.reportMark}
 	}
-	return nil
 }
 
 func userLoggedOn(sid uint32) bool {
@@ -326,13 +330,31 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 	si := windows.StartupInfo{Desktop: desktop}
 	si.Cb = uint32(unsafe.Sizeof(si))
 	var pi windows.ProcessInformation
-	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], nil, nil, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
+	user := tokenUser(tok)
+	sa, err := agentSecurity(tok)
+	if err != nil {
+		log.Printf("화면 쪽 프로그램 권한: %v", err) // 보통 권한으로라도 켠다
+	}
+	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], sa, sa, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
 		return nil, fmt.Errorf("프로세스 만들기: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)
-	user := tokenUser(tok)
 	log.Printf("화면 쪽 프로그램 켬 (세션 %d, %s, pid %d, webview=%v)", sid, user, pi.ProcessId, !noWebview)
 	return &agentProc{h: pi.Process, pid: pi.ProcessId, session: sid, user: user, started: time.Now(), reportMark: s.g.LastReportAt()}, nil
+}
+
+// agentSecurity: 화면 쪽 프로그램은 학생 계정으로 돌지만 주인은 SYSTEM 이다. 관리자가 아닌 학생은 끄거나, 멈춰 두거나, 안을 고칠 수 없다
+func agentSecurity(tok windows.Token) (*windows.SecurityAttributes, error) {
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	const see = windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATION
+	sd, err := windows.SecurityDescriptorFromString(fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;%s)", see, u.User.Sid))
+	if err != nil {
+		return nil, err
+	}
+	return &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}, nil
 }
 
 func (s *service) stopAgents() {
