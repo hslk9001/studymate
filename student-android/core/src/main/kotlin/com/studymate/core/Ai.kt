@@ -397,7 +397,7 @@ class Ai(
         }.toString()
         val base = baseUrl.ifBlank { "https://generativelanguage.googleapis.com" }.trimEnd('/')
         val key = cleanKey(apiKey)
-        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
         fun call(inQuery: Boolean): Pair<Int, String> {
             val url = "$base/v1beta/models/${model}:generateContent" + if (inQuery) "?key=" + java.net.URLEncoder.encode(key, "UTF-8") else ""
             val b = Request.Builder().url(url).post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -464,7 +464,7 @@ class Ai(
             put("store", false)
         }.toString()
         val base = baseUrl.ifBlank { "https://api.openai.com" }.trimEnd('/')
-        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        val client = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
         fun call(withReasoning: Boolean): Pair<Int, String> {
             val req = Request.Builder().url("$base/v1/responses")
                 .header("Authorization", "Bearer ${cleanKey(apiKey)}")

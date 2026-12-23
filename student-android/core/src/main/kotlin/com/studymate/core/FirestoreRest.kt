@@ -76,6 +76,7 @@ class FirestoreRest(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS) // 주소가 여럿이면 하나씩 다 기다려 보느라 끝없이 길어진다
             .build()
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 

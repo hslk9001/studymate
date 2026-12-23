@@ -32,9 +32,9 @@ import com.studymate.core.josa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
@@ -56,13 +56,25 @@ object Sync {
     }
 
     suspend fun tick(ctx: Context, forceFetch: Boolean = false) {
-        mutex.withLock {
-            try {
-                doTick(ctx, forceFetch)
-            } catch (e: Exception) {
-                Log.w(TAG, "tick 실패", e)
-                Store.update { it.copy(lastError = e.message ?: e.javaClass.simpleName) }
-            }
+        // 와이파이는 잡히는데 인터넷이 먹통이면 앞 틱이 답을 몇 분씩 기다린다. 그동안 잠그고 푸는 일이 밀리지 않게 5초 뒤에는 아는 것만으로 먼저 판단한다
+        var waited = 0
+        while (!mutex.tryLock()) {
+            if (++waited == 50) guarded { judge(ctx) }
+            delay(100)
+        }
+        try {
+            guarded { doTick(ctx, forceFetch) }
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private fun guarded(f: () -> Unit) {
+        try {
+            f()
+        } catch (e: Exception) {
+            Log.w(TAG, "tick 실패", e)
+            Store.update { it.copy(lastError = e.message ?: e.javaClass.simpleName) }
         }
     }
 
@@ -94,7 +106,31 @@ object Sync {
             revoked(ctx, pairing)
             return
         }
+        judge(ctx)
 
+        // 여기부터는 늦어지거나 실패해도 잠금에는 영향이 없다
+        val now = Clock.now()
+        val date = Clock.today(now)
+        val dk = date.toString()
+        uploadStatus(ctx, fs, Store.current, now, dk)
+        refreshStreak(fs, Store.current, now, dk)
+        dailyDigest(fs, Store.current, now, dk, Clock.dayStart(date))
+        Outbox.flush(pairing)
+        if (cleanedDay != dk) {
+            cleanedDay = dk
+            cleanupFiles(date)
+        }
+        Qna.maybeRefresh(ctx, fs, now)
+        Updater.maybeCheck(ctx)
+    }
+
+    /** 오래된 파일을 마지막으로 치운 날 (앱을 켤 때마다, 날이 바뀔 때마다 한 번) */
+    internal var cleanedDay = ""
+
+    /** 지금 아는 것(일정·명령·기록)으로 잠글지 풀지 정하고 알린다. 인터넷을 쓰지 않는다 */
+    @Synchronized
+    private fun judge(ctx: Context) {
+        if (Store.current.pairing == null) return
         val now = Clock.now()
         val date = Clock.today(now)
         val dk = date.toString()
@@ -132,18 +168,11 @@ object Sync {
         protections(ctx, st)
         otherUser(ctx, st, now)
         ownerSuspend(ctx, Store.current, now)
-        uploadStatus(ctx, fs, Store.current, now, dk)
-        refreshStreak(fs, Store.current, now, dk)
-        dailyDigest(fs, Store.current, now, dk, dayStart)
-        Outbox.flush(pairing)
-        if (before.fetchedDate != Store.current.fetchedDate) cleanupFiles(date)
 
         Alarms.schedule(ctx, o.nextWakeAt)
         Notifier.refreshOngoing(ctx)
         // 공부 시간이 되기 전부터 켜 둔 영상도 걸리게 늘 본다. 방금 우리 앱을 앞으로 가져왔으면 화면이 바뀔 틈을 준다
         GuardAccessibilityService.enforceNow(if (Policy.locked(Store.current, now)) 0 else GuardAccessibilityService.SETTLE_MS)
-        Qna.maybeRefresh(ctx, fs, now)
-        Updater.maybeCheck(ctx)
     }
 
     /**

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -479,6 +480,34 @@ func TestFlushKeepsWhatWasNotSent(t *testing.T) {
 	g.flushOutbox(t.Context())
 	if len(g.st.Outbox) != 3 || g.st.Outbox[0].Strings["text"] != "새 기록" {
 		t.Fatalf("%+v", g.st.Outbox)
+	}
+}
+
+// 붙기만 하고 답이 없는 인터넷을 기다리는 동안에도 3초마다 막는다
+func TestDeadNetworkDoesNotStopBlocking(t *testing.T) {
+	now := at(9, 10)
+	g, p := newTestGuard(t, &now)
+	p.running = []string{"steam.exe"}
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	g.BaseURL = srv.URL
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { g.Run(ctx); close(ended) }()
+	time.Sleep(4 * time.Second)
+	p.mu.Lock()
+	killed := slices.Clone(p.killed)
+	p.mu.Unlock()
+	if len(killed) != 1 {
+		t.Errorf("막아야 할 프로그램이 그대로 있다: %v", killed)
+	}
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Error("서비스를 멈추면 바로 끝나야 한다")
 	}
 }
 

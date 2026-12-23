@@ -13,6 +13,9 @@ import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Settings
 import com.studymate.core.progressKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -40,10 +43,12 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [35], application = Application::class)
 class GuardWindowsTest {
     companion object {
+        @Volatile private var proxyPort = 9
+
         /** 뒤에서 도는 동기화가 진짜 서버에 닿으면 서버 시각이 시험용 시계를 덮어써서 가끔 실패한다 */
         @BeforeClass @JvmStatic
         fun offline() = ProxySelector.setDefault(object : ProxySelector() {
-            override fun select(uri: URI) = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 9)))
+            override fun select(uri: URI) = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
             override fun connectFailed(uri: URI, sa: SocketAddress, e: IOException) {}
         })
     }
@@ -228,6 +233,33 @@ class GuardWindowsTest {
             box.delete()
             Outbox.clear()
         }
+    }
+
+    /** 붙기만 하고 답이 없는 인터넷(방화벽 앱으로도 만들 수 있다)을 기다리는 동안에도 잠금은 걸려야 한다 */
+    @Test
+    fun deadNetworkDoesNotDelayTheLock() = kotlinx.coroutines.runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        java.net.ServerSocket(0).use { dead ->
+            proxyPort = dead.localPort
+            val stuck = launch(Dispatchers.IO) { Sync.tick(app) }
+            delay(1_000)
+            Store.update { it.copy(command = it.command.copy(manualLock = ManualLock(locked = true))) }
+            val waiting = launch(Dispatchers.IO) { Sync.tick(app) }
+            delay(7_000)
+            assertTrue("앞 틱은 아직 기다리는 중", stuck.isActive)
+            assertEquals("manual", Store.current.lockReasons.single().type)
+            waiting.cancel()
+            proxyPort = 9
+        }
+    }
+
+    @Test
+    fun oldPhotosAreRemoved() {
+        val old = java.io.File(Store.photosDir, "old.jpg").apply { writeText("x"); setLastModified(Clock.now() - 10 * 24 * 3600_000L) }
+        val new = java.io.File(Store.photosDir, "new.jpg").apply { writeText("x"); setLastModified(Clock.now()) }
+        Sync.cleanedDay = ""
+        kotlinx.coroutines.runBlocking { Sync.tick(RuntimeEnvironment.getApplication()) }
+        assertEquals(listOf(false, true), listOf(old.exists(), new.exists()))
     }
 
     @Test

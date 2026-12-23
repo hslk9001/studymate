@@ -257,19 +257,29 @@ func (g *Guard) Kick() {
 
 // Run: 서비스 본체. ctx 가 끝날 때까지 돈다.
 func (g *Guard) Run(ctx context.Context) {
-	syncT := time.NewTicker(15 * time.Second)
+	// 인터넷이 먹통이면 Sync 한 번이 40초까지 걸린다. 그동안에도 3초마다 막아야 하니 따로 돌린다
+	synced := make(chan struct{})
+	go func() {
+		defer close(synced)
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			g.Sync(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			case <-g.kick:
+			}
+		}
+	}()
 	local := time.NewTicker(3 * time.Second)
-	defer syncT.Stop()
 	defer local.Stop()
-	g.Sync(ctx)
 	for {
 		select {
 		case <-ctx.Done():
+			<-synced
 			return
-		case <-syncT.C:
-			g.Sync(ctx)
-		case <-g.kick:
-			g.Sync(ctx)
 		case <-local.C:
 			g.Enforce()
 		}
