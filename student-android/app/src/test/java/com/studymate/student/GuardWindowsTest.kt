@@ -179,6 +179,47 @@ class GuardWindowsTest {
         assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN), shadowOf(guard).globalActionsPerformed)
     }
 
+    private fun covers() = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(guard.getSystemService(android.view.WindowManager::class.java)).views.map { it.layoutParams as android.view.WindowManager.LayoutParams }
+
+    /** 앱 고정 중에는 안드로이드가 우리 화면을 안 띄워 준다. 고정을 풀 때까지 덮고, 풀면 되돌린다 */
+    @Test
+    fun pinnedVideoIsCoveredUntilUnpinned() {
+        val am = shadowOf(guard.getSystemService(android.app.ActivityManager::class.java))
+        later(1_000)
+        am.setLockTaskModeState(android.app.ActivityManager.LOCK_TASK_MODE_PINNED)
+        show(book, window(book))
+        assertEquals("봐도 되는 앱은 고정해도 그대로 둔다", 0, covers().size)
+        show(youtube, window(youtube))
+        assertEquals(1, covers().size)
+        assertEquals(1, count())
+        assertNull(shadowOf(guard).nextStartedActivity)
+        study(kind = "rest")
+        later(1_100)
+        assertEquals("쉬는 시간이 되면 치운다", 0, covers().size)
+        study(locked = true)
+        show(youtube, window(youtube))
+        assertEquals(1, covers().size)
+        am.setLockTaskModeState(android.app.ActivityManager.LOCK_TASK_MODE_NONE)
+        later(1_100)
+        assertEquals(0, covers().size)
+        assertNotNull(shadowOf(guard).nextStartedActivity)
+    }
+
+    /** 삼성 팝업 화면은 잠금 화면 위에도 남는다. 손잡이만 남기고 덮는다 */
+    @Test
+    fun popupWindowOverTheLockIsCovered() {
+        study(locked = true)
+        fun popup(x: Int) = window(youtube).also { shadowOf(it).setBoundsInScreen(android.graphics.Rect(x, 100, x + 400, 700)) }
+        show(guard.packageName, window(guard.packageName), popup(50))
+        assertEquals(0, covers().size)
+        later(2_000)
+        covers().single().let { assertEquals(listOf(50, 148, 400, 552), listOf(it.x, it.y, it.width, it.height)) }
+        show(guard.packageName, window(guard.packageName), popup(90))
+        assertEquals("옮기면 따라간다", 90, covers().single().x)
+        show(guard.packageName, window(guard.packageName))
+        assertEquals("닫으면 치운다", 0, covers().size)
+    }
+
     @Test
     fun floatingPlayerCountsOnlyWhenItStays() {
         fun floating() = window(youtube).also { shadowOf(it).setType(AccessibilityWindowInfo.TYPE_SYSTEM) }

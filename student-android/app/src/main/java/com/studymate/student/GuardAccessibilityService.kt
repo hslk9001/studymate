@@ -1,17 +1,25 @@
 package com.studymate.student
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
 
 /**
  * 잠금과 딴짓 차단을 실제로 하는 곳.
@@ -20,6 +28,7 @@ import android.view.accessibility.AccessibilityWindowInfo
  *   경고를 (잠금 기준 - 1)번 받고도 또 열면 엔진이 잠근다. 선생님한테는 잠길 때 알림이 간다.
  * - 목록에 없는 앱은 AI에게 한 번 물어본다 (AppJudge).
  * - 맨 앞 앱만이 아니라 함께 보이는 창(분할 화면의 옆 칸, 유튜브 같은 작은 창, 떠다니는 팝업 플레이어, 이어 놓은 모니터)도 본다.
+ * - 되돌릴 수 없는 창(「앱 고정」을 켜 둔 앱, 삼성 팝업 화면)은 가림판으로 덮는다.
  * 화면 내용은 읽지 않는다. 지금 화면에 뜬 앱의 이름(패키지)만 본다.
  */
 class GuardAccessibilityService : AccessibilityService() {
@@ -35,6 +44,12 @@ class GuardAccessibilityService : AccessibilityService() {
         private const val OVERLAY_SETTLE_MS = 10_000L
         /** 옆에 띄워 둔 딴짓 창이 안 닫히면 이만큼 뒤에 한 번 더 센다 */
         private const val BESIDE_AGAIN_MS = 60_000L
+        /** 가림판이 떠 있는 동안 치울 때가 됐는지 보는 간격 */
+        private const val COVER_CHECK_MS = 1_000L
+        /** 삼성 팝업 화면의 위쪽 손잡이. 여기로 닫아야 하므로 덮지 않는다 */
+        private const val HANDLE_DP = 48
+        private const val PINNED_TEXT = "「앱 고정」이 켜져 있어요.\n고정을 풀면 이 화면이 사라져요.\n\n화면 아래에서 위로 쓸어 올린 채 기다리거나, 뒤로 단추와 최근 앱 단추를 함께 길게 눌러요."
+        private const val POPUP_TEXT = "지금은 볼 수 없는 앱이에요.\n위쪽 손잡이를 눌러 닫아 주세요."
 
         /** 새 화면이 뜨지 않아도 (잠금이 막 걸렸거나 공부 시간이 시작됐을 때) 지금 화면을 확인하게 한다 */
         fun enforceNow(delayMs: Long = 0) {
@@ -47,6 +62,10 @@ class GuardAccessibilityService : AccessibilityService() {
     private val recheck = Runnable { check(foreground()) }
     /** 맨 앞 앱과 함께 보이는 앱 → 따질 시각 */
     private var beside = emptyMap<String, Long>()
+    /** 닫을 방법이 없어서 가려 둔 옆 창의 앱 */
+    private var covered = emptySet<String>()
+    /** 지금 떠 있는 가림판: 덮은 자리 (null = 화면 전체) → 창 */
+    private var covers = emptyMap<Rect?, View>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -78,20 +97,56 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 맨 앞 앱(front)과, 함께 보이는 창들을 살핀다 */
-    private fun look(front: String?) {
+    /** 학생이 「앱 고정」을 켜 두었는지. 그동안은 안드로이드가 우리 화면을 띄워 주지 않는다 */
+    private fun pinned() = getSystemService(ActivityManager::class.java).lockTaskModeState == ActivityManager.LOCK_TASK_MODE_PINNED
+
+    /** 접근성 창은 앱 고정이나 팝업 화면보다도 위에 뜬다 */
+    private fun cover(spots: Set<Rect?>) {
+        if (spots == covers.keys) return
+        val wm = getSystemService(WindowManager::class.java)
+        covers.values.forEach { wm.removeView(it) }
+        covers = emptyMap()
+        val dp = resources.displayMetrics.density
+        for (r in spots) {
+            val v = TextView(this).apply {
+                text = if (r == null) PINNED_TEXT else POPUP_TEXT
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.rgb(24, 24, 27))
+                (16 * dp).toInt().let { setPadding(it, it, it, it) }
+            }
+            // 전체를 덮을 때는 고정을 풀 단추가 있는 내비게이션 막대를 남긴다
+            val lp = LayoutParams(r?.width() ?: LayoutParams.MATCH_PARENT, r?.height() ?: LayoutParams.MATCH_PARENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE or if (r == null) 0 else LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.OPAQUE)
+            lp.gravity = Gravity.TOP or Gravity.LEFT
+            if (r != null) { lp.x = r.left; lp.y = r.top }
+            wm.addView(v, lp)
+            covers = covers + (r to v)
+        }
+    }
+
+    /** 맨 앞 앱(event)과, 함께 보이는 창들을 살핀다 */
+    private fun look(event: String?) {
+        ui.removeCallbacks(recheck)
         val st = Store.current
         val clock = Clock.now()
         val locked = Policy.locked(st, clock)
         // 화면을 꺼 둔 동안은 켜 두고 나온 앱이 있어도 보고 있는 게 아니다
-        if (!locked && !getSystemService(PowerManager::class.java).isInteractive) return
+        if (!locked && !getSystemService(PowerManager::class.java).isInteractive) {
+            if (covers.isNotEmpty()) ui.postDelayed(recheck, COVER_CHECK_MS)
+            return
+        }
+        val pinned = pinned()
+        val front = (if (pinned) foreground() else null) ?: event
+        var stuck = false
         if (front != null) {
             if (front == packageName || !Policy.isAlwaysAllowed(applicationContext, front)) foregroundPkg = front
-            judge(front)
+            stuck = judge(front) && pinned
         }
-        ui.removeCallbacks(recheck)
         if (!locked && (!st.monitors || Policy.activeFocus(st, clock) == null)) {
             beside = emptyMap()
+            covered = emptySet()
+            cover(emptySet())
             return
         }
         val wins = try {
@@ -107,13 +162,26 @@ class GuardAccessibilityService : AccessibilityService() {
             .toMap()
         beside = side.mapValues { (pkg, w) -> beside[pkg] ?: (now + if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM) OVERLAY_SETTLE_MS else SETTLE_MS) }
         for ((pkg, w) in side) {
-            if (now < beside.getValue(pkg) || !judge(pkg)) continue
+            if (now < beside.getValue(pkg)) continue
+            covered = covered - pkg
+            if (!judge(pkg)) continue
             beside = beside + (pkg to now + BESIDE_AGAIN_MS)
             // 우리 앱을 앞으로 가져와도 옆 칸과 작은 창은 남아 있어서 따로 닫는다
             if (w.isInPictureInPictureMode) w.root?.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
             else if (wins.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }) performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+            else if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) covered = covered + pkg
         }
-        beside.values.filter { it > now }.minOrNull()?.let { ui.postDelayed(recheck, it - now) }
+        covered = covered intersect wins.mapNotNull { it.root?.packageName?.toString() }.toSet()
+        val handle = (HANDLE_DP * resources.displayMetrics.density).toInt()
+        cover(
+            if (stuck) setOf(null)
+            // windows: 이 화면의 창만. 이어 놓은 모니터의 창은 여기서 덮을 수 없다
+            else windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() in covered }
+                .map { w -> Rect().also { w.getBoundsInScreen(it); it.top += handle } }.filter { !it.isEmpty }.toSet(),
+        )
+        val next = beside.values.filter { it > now }.minOrNull()?.let { it - now }
+        val soon = if (pinned || covers.isNotEmpty()) COVER_CHECK_MS else null
+        listOfNotNull(next, soon).minOrNull()?.let { ui.postDelayed(recheck, it) }
     }
 
     /** 지금 보면 안 되는 앱이면 되돌리고 true */
@@ -141,6 +209,7 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun bringBack(blockedPkg: String) {
+        if (pinned()) return // 어차피 안 뜨고 안내 글만 되풀이된다. 고정을 풀면 다음 확인 때 띄운다
         val t = SystemClock.elapsedRealtime()
         if (t - lastBringBack < 700) return
         lastBringBack = t
@@ -159,6 +228,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        ui.removeCallbacksAndMessages(null)
+        runCatching { cover(emptySet()) }
         Sync.kick(applicationContext) // 보호 기능이 꺼진 걸 바로 알린다
         return super.onUnbind(intent)
     }
