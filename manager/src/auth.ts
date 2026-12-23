@@ -275,11 +275,21 @@ export async function claimSpaces(c: FbConfig, fids: string[], hubId: string): P
       // 예전 규칙에서는 hub 를 못 적는다. 그때는 공동 관리자 확인도 하지 않으니 넘어간다
       if (!snap.exists() || snap.get('owner') === u.uid) {
         if (snap.get('hub') !== hub) await updateDoc(ref, { hub }).catch(() => {});
-      } else if (snap.get('hub') === hub) await setDoc(doc(fs, `families/${fid}/managers/${u.uid}`), { proof, at: Date.now() }).catch(() => {});
+      } else if (snap.get('hub') === hub) {
+        const me = doc(fs, `families/${fid}/managers/${u.uid}`);
+        const d = { proof, at: Date.now() };
+        await setDoc(me, { ...d, mail: u.email ?? '' }).catch(() => setDoc(me, d).catch(() => {})); // 예전 규칙은 mail 을 받지 않는다
+      }
     }
   } catch (e) {
     explain(e);
   }
+}
+
+/** 이 사람 목록을 함께 관리하는 다른 구글 계정. 주인만 읽을 수 있다 */
+export async function coManagers(c: FbConfig, hubId: string): Promise<{ mail: string; at: number }[]> {
+  const snap = await getDocsFromServer(collection(handle(c).fs, `families/${hubId}/managers`));
+  return snap.docs.map((d) => ({ mail: String(d.get('mail') ?? ''), at: Number(d.get('at')) || 0 })).sort((x, y) => y.at - x.at);
 }
 
 /** 이 공간들의 공동 관리자를 모두 내보낸다. 주인만 할 수 있다: 공동 관리자가 추가한 공간은 못 하고 돌려준다 */

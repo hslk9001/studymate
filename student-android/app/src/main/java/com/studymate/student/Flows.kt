@@ -106,6 +106,7 @@ object Flows {
             val cmd = fs.getJson<Command>("config/command") ?: Command()
             Store.update { LocalState(pairing = p, deviceId = Ids.random(16), settings = settings, command = cmd, lastForgiveRev = cmd.forgiveRev) }
             Remote.event("app_started", "학생 태블릿이 연결됐어요 (${Build.MANUFACTURER} ${Build.MODEL}, 안드로이드 ${Build.VERSION.RELEASE})")
+            Remote.push("📱 ${settings.studentName}: 새 기기가 연결됐어요", "태블릿 ${Build.MODEL}. 모르는 기기면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.")
             GuardService.start(ctx)
             Sync.kick(ctx, force = true)
             null
@@ -120,6 +121,7 @@ object Flows {
         val st = Store.current
         st.pairing?.let { p ->
             Remote.event("unpaired", "태블릿 앱 연결을 끊었어요 (보호자 PIN 확인)")
+            Remote.push("🔌 ${st.settings.studentName} 태블릿 연결이 끊겼어요", "태블릿에서 보호자 PIN으로 끊었어요. 이제 일정 알림과 잠금이 동작하지 않아요.", 4)
             try {
                 Outbox.flush(p)
             } catch (_: Exception) {

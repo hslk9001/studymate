@@ -319,6 +319,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
     if (!localStorage.getItem(`${LS}.started.${conn.deviceId}`)) {
       localStorage.setItem(`${LS}.started.${conn.deviceId}`, '1');
       db.addEvent('app_started', `${josa(deviceName(), '이', '가')} 연결됐어요`, {}, conn.deviceId).catch(() => {});
+      pushSend(s, `📱 ${s.studentName}: 새 기기가 연결됐어요`, `${deviceName()} (학생 웹앱). 모르는 기기면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.`, 3);
     }
   });
 
@@ -359,7 +360,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
         <div class="card">
           <h2>{blocked === 'removed' ? '연결이 끝났어요' : '이용이 중지됐어요'}</h2>
           <p class="muted">
-            {blocked === 'removed' ? '선생님이 이 공간을 지웠어요. 다시 쓰려면 새 연결 코드를 받아 주세요.' : '운영자가 이 공간의 이용을 중지했어요. 자세한 것은 선생님에게 물어봐 주세요.'}
+            {blocked === 'removed' ? '선생님이 이 공간을 지웠거나 연결 코드를 새로 만들었어요. 다시 쓰려면 새 연결 코드를 받아 주세요.' : '운영자가 이 공간의 이용을 중지했어요. 자세한 것은 선생님에게 물어봐 주세요.'}
           </p>
           <button class="btn" onClick={() => disconnect()}>
             연결 끊기

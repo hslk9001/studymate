@@ -45,7 +45,8 @@ async function google() {
   for (const pr of ['x', hubHash, sha(fid + ':manager')]) ok((await put(`${P}/managers/${evil.uid}`, { proof: pr, at: 1 }, evil.h)) === 403, 'wrong proof refused');
   ok((await put(`${P}/managers/${evil.uid}`, { proof, at: 1 }, co.h)) === 403, 'cannot register someone else');
   // 공동 관리자
-  ok((await put(`${P}/managers/${co.uid}`, { proof, at: 1 }, co.h)) === 200, 'co-manager registers with the hub code');
+  ok((await put(`${P}/managers/${co.uid}`, { proof, at: 1, mail: own.mail }, co.h)) === 403, 'co-manager cannot show another address');
+  ok((await put(`${P}/managers/${co.uid}`, { proof, at: 1, mail: co.mail }, co.h)) === 200 && (await put(`${P}/managers/${co.uid}`, { proof, at: 1 }, co.h)) === 200, 'co-manager registers with the hub code');
   ok((await put(`${P}/config/command`, { data: '{}' }, co.h)) === 200, 'co-manager writes commands');
   ok((await get(`${P}/managers/${co.uid}`)) === 403 && (await get(`${P}/managers`)) === 403, 'device cannot read the proof');
   ok((await del(`${P}/config/meta`, own.h)) === 403, 'meta cannot be deleted');

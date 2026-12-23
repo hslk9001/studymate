@@ -5,7 +5,7 @@ import { hubCode, saveHubConfig } from '../db';
 import { wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
-import { copyText, josa } from '../util';
+import { agoLabel, copyText, josa } from '../util';
 import { isService, OPERATOR_SEES } from '../service';
 import { NewPassword, PersonForm, PW_ERROR } from './Setup';
 
@@ -17,6 +17,7 @@ export function People() {
   const [user, setUser] = useState<User | null>(null);
   const [showHub, setShowHub] = useState(false);
   const [renewing, setRenewing] = useState(false);
+  const [others, setOthers] = useState<{ mail: string; at: number }[]>([]);
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState('');
   const [pwKey, setPwKey] = useState(0); // 저장한 뒤 비밀번호 칸을 비운다
@@ -29,8 +30,12 @@ export function People() {
     let live = true;
     loadAuth()
       .then((a) => a.currentUser(fb))
-      .then((u) => live && setUser(u))
-      .catch(() => {});
+      .then(async (u) => {
+        if (!live) return;
+        setUser(u);
+        if (u && isService()) setOthers(await (await loadAuth()).coManagers(fb, hub.cfg.hubId));
+      })
+      .catch(() => {}); // 함께 관리하는 계정은 주인만 볼 수 있다
     return () => {
       live = false;
     };
@@ -61,15 +66,15 @@ export function People() {
     let u = user!;
     if (!(await a.freshLogin(u))) u = await a.googleSignIn(fb);
     if (!(await a.ownsSpace(fb, u, hub.cfg.hubId))) throw new Error('이 사람 목록을 처음 만든 구글 계정으로만 할 수 있어요.');
-    let others: string[] = [];
+    let notMine: string[] = [];
     const next = await hub.renewHub(async (n, fids) => {
-      others = await a.evictManagers(fb, u, fids);
+      notMine = await a.evictManagers(fb, u, fids);
       await a.linkHub(fb, u.uid, n.hubId, `${global.managerName}의 사람 목록 (${people.length}명)`, n.key && (await wrapKey(n.key, pw)));
     });
     saveHubConfig(next);
     await a.unlinkHub(fb, u.uid, hub.cfg.hubId).catch(() => {});
     await a.endSessions(fb).catch(() => alert('매니저 코드는 새로 만들었지만 다른 기기의 구글 로그인은 끊지 못했어요. 구글 계정 → 보안에서 잃어버린 기기를 로그아웃해 주세요.'));
-    const names = people.filter((p) => others.includes(p.id)).map((p) => p.name).join(', ');
+    const names = people.filter((p) => notMine.includes(p.id)).map((p) => p.name).join(', ');
     if (names) alert(`${names}: 함께 관리하던 사람이 추가한 학생이에요. 설정 → 기기 → 「연결 코드 새로 만들기」까지 눌러야 그 사람이 완전히 끊겨요.`);
     location.reload();
   }
@@ -245,9 +250,21 @@ export function People() {
             <p class="alert warn small">이 코드는 모든 학생을 관리할 수 있는 열쇠예요. 학생 기기나 남에게 주지 마세요.</p>
           </div>
         )}
+        {others.length > 0 && (
+          <div class="small">
+            <h4>함께 관리하는 구글 계정 ({others.length})</h4>
+            <ul>
+              {others.map((o) => (
+                <li key={o.mail + o.at}>
+                  {o.mail || '메일을 알 수 없는 계정'} <span class="muted">· 마지막으로 연 때 {agoLabel(o.at)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {isService() && user && (
           <>
-            <p class="muted small">코드가 다른 사람에게 알려졌거나 매니저 기기를 잃어버렸다면 새로 만드세요. 다른 매니저 기기가 모두 끊겨요.</p>
+            <p class="muted small">{others.length > 0 && '모르는 계정이 보이거나, '}코드가 다른 사람에게 알려졌거나, 매니저 기기를 잃어버렸다면 새로 만드세요. 다른 매니저 기기가 모두 끊겨요.</p>
             <button class="btn ghost small danger-text" onClick={() => setRenewing(!renewing)}>
               {renewing ? '닫기' : '매니저 코드 새로 만들기'}
             </button>

@@ -301,6 +301,7 @@ func (g *Guard) Sync(ctx context.Context) {
 	if !g.st.Started {
 		g.st.Started = true
 		g.eventLocked("app_started", fmt.Sprintf("💻 %s PC 지킴이가 켜졌어요 (%s)", g.deviceName(), g.plat.OSName()), nil)
+		g.pushLocked(pushMsg{Title: "📱 " + g.st.Settings.StudentName + ": 새 기기가 연결됐어요", Message: "PC " + g.deviceName() + ". 모르는 기기면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.", Priority: 3})
 	}
 	g.decideLocked()
 	g.protectionsLocked()
