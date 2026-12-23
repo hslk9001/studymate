@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -139,8 +138,16 @@ func TestZzLim(t *testing.T) {
 	var tok, p windows.Token
 	err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &tok)
 	fmt.Println("ZZ dup", err, windows.DuplicateTokenEx(tok, windows.MAXIMUM_ALLOWED, nil, windows.SecurityAnonymous, windows.TokenPrimary, &p))
-	c := exec.Command("cmd", "/c", os.Getenv("ZZCMD"))
-	c.SysProcAttr = &windows.SysProcAttr{Token: syscall.Token(zzLimited(p))}
-	out, err := c.CombinedOutput()
-	fmt.Println(string(out), err)
+	const out = `C:\Users\Public\l.txt`
+	_ = os.Remove(out)
+	cl, _ := windows.UTF16PtrFromString(`cmd.exe /c ` + os.Getenv("ZZCMD") + ` > ` + out + ` 2>&1`)
+	dir, _ := windows.UTF16PtrFromString(`C:\Users\Public`)
+	si := windows.StartupInfo{}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	r, _, err := windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateProcessWithTokenW").Call(uintptr(zzLimited(p)), 0, 0, uintptr(unsafe.Pointer(cl)), 0x08000000, 0, uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	fmt.Println("ZZ start", r, err)
+	windows.WaitForSingleObject(pi.Process, 15000)
+	b, _ := os.ReadFile(out)
+	fmt.Println(string(b))
 }
