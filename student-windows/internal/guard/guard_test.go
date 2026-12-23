@@ -911,3 +911,23 @@ func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
 		t.Fatal("작은 창이 아니다")
 	}
 }
+
+func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.st.Settings.PushOn = true
+	g.OnPortTaken("fake.exe")
+	g.OnPortTaken("fake.exe")
+	events, pushes := 0, 0
+	for _, op := range g.st.Outbox {
+		if strings.HasPrefix(op.Path, "events/") && op.Strings["type"] == "tamper" {
+			events++
+		}
+		if strings.HasPrefix(op.Path, "notify/") {
+			pushes++
+		}
+	}
+	if events != 2 || pushes != 1 {
+		t.Fatalf("기록은 두 번, 알림은 한 번: %d %d", events, pushes)
+	}
+}

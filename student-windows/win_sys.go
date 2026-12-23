@@ -192,28 +192,74 @@ func fromOurExe(a net.Addr) bool {
 	return pid != 0 && exePathOfPid(pid) == ownExePath()
 }
 
-// pidOfLocalPort: 127.0.0.1 의 그 포트로 연결을 건 프로세스 번호. 모르면 0
-func pidOfLocalPort(port uint16) uint32 {
-	const afInet, ownerPidConnections = 2, 4
+// tcpTable: 윈도우의 TCP 연결 표. 첫 칸이 줄 수, 그 뒤로 줄이 이어진다. 못 읽으면 nil
+func tcpTable(family, class uintptr) []uint32 {
 	size := uint32(64 << 10)
 	for range 5 {
 		buf := make([]uint32, size/4+1)
-		r := call(pGetExtendedTcpTable, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPidConnections, 0)
+		r := call(pGetExtendedTcpTable, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
 		if r == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
 			continue // size 에 필요한 크기가 들어 있다
 		}
 		if r != 0 {
-			return 0
+			return nil
 		}
-		// 줄마다 상태, 이쪽 주소, 이쪽 포트, 저쪽 주소, 저쪽 포트, 프로세스 번호. 포트는 네트워크 바이트 순서
-		for i, n := 1, int(buf[0]); n > 0 && i+6 <= len(buf); i, n = i+6, n-1 {
-			if p := uint16(buf[i+2]); p<<8|p>>8 == port && buf[i+1] == 0x0100007F {
-				return buf[i+5]
-			}
-		}
+		return buf
+	}
+	return nil
+}
+
+func hostPort(v uint32) uint16 { p := uint16(v); return p<<8 | p>>8 } // 표의 포트는 네트워크 바이트 순서
+
+// pidOfLocalPort: 127.0.0.1 의 그 포트로 연결을 건 프로세스 번호. 모르면 0
+func pidOfLocalPort(port uint16) uint32 {
+	const ownerPidConnections = 4
+	buf := tcpTable(windows.AF_INET, ownerPidConnections)
+	if buf == nil {
 		return 0
 	}
+	// 줄마다 상태, 이쪽 주소, 이쪽 포트, 저쪽 주소, 저쪽 포트, 프로세스 번호
+	for i, n := 1, int(buf[0]); n > 0 && i+6 <= len(buf); i, n = i+6, n-1 {
+		if hostPort(buf[i+2]) == port && buf[i+1] == 0x0100007F {
+			return buf[i+5]
+		}
+	}
 	return 0
+}
+
+// evictPort: 그 포트를 열고 기다리는 다른 프로그램을 끈다. 끈 프로그램 이름들을 돌려준다.
+// 서비스가 다시 켜지는 틈에 학생이 만든 프로그램이 포트를 먼저 차지하면, 화면 쪽 프로그램이 가짜 서비스와 이야기하게 되어서다.
+func evictPort(port uint16) []string {
+	const ownerPidListener = 3
+	var killed []string
+	// 줄의 칸 수, 포트 칸, 프로세스 번호 칸 (IPv6 줄은 주소가 길다)
+	for _, t := range []struct {
+		family         uintptr
+		row, port, pid int
+	}{{windows.AF_INET, 6, 2, 5}, {windows.AF_INET6, 14, 5, 13}} {
+		buf := tcpTable(t.family, ownerPidListener)
+		if buf == nil {
+			continue
+		}
+		for i, n := 1, int(buf[0]); n > 0 && i+t.row <= len(buf); i, n = i+t.row, n-1 {
+			pid := buf[i+t.pid]
+			var sid uint32
+			// 세션 0 은 윈도우 서비스들이다. 학생 프로그램은 거기서 돌 수 없다
+			if hostPort(buf[i+t.port]) != port || pid == windows.GetCurrentProcessId() || windows.ProcessIdToSessionId(pid, &sid) != nil || sid == 0 {
+				continue
+			}
+			exe := exeOfPid(pid)
+			h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+			if err != nil {
+				continue
+			}
+			if windows.TerminateProcess(h, 1) == nil {
+				killed = append(killed, exe)
+			}
+			windows.CloseHandle(h)
+		}
+	}
+	return killed
 }
 
 func isIconic(h windows.HWND) bool { return call(pIsIconic, uintptr(h)) != 0 }

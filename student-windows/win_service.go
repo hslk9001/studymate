@@ -88,6 +88,11 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 		for ctx.Err() == nil {
 			if err := s.g.Serve(ctx, guard.APIAddr, fromOurExe); err != nil {
 				log.Printf("API 열기 실패: %v", err)
+				if exes := evictPort(guard.APIPort); len(exes) > 0 {
+					log.Printf("API 포트를 차지한 프로그램을 끔: %v", exes)
+					s.g.OnPortTaken(strings.Join(exes, ", "))
+					continue
+				}
 			}
 			select {
 			case <-ctx.Done():

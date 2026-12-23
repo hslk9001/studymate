@@ -1131,11 +1131,29 @@ func (g *Guard) OnAgentKilled(user string, frozen bool) {
 		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이 멈춤", "지킴이를 일시 중단했거나 PC가 아주 느려서 멈췄어요. 다시 켰어요."
 	}
 	g.eventLocked("tamper", fmt.Sprintf("💻 %s (%s, 오늘 %d번째) → 다시 켰어요", event, user, g.st.AgentKills), nil)
+	g.tamperPushLocked(push)
+	g.saveLocked()
+	go g.Kick()
+}
+
+// tamperPushLocked: 같은 일로 알림이 쏟아지지 않게 10분에 한 번만
+func (g *Guard) tamperPushLocked(push pushMsg) {
 	now := g.now().UnixMilli()
 	if now-g.st.LastTamperPush > 10*60_000 {
 		g.st.LastTamperPush = now
 		g.pushLocked(push)
 	}
+}
+
+// OnPortTaken: 다른 프로그램이 서비스 자리를 차지하고 있어서 껐다
+func (g *Guard) OnPortTaken(exe string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.cfg.Paired() {
+		return
+	}
+	g.eventLocked("tamper", "💻 "+exe+" 프로그램이 지킴이 자리를 차지하고 있어서 껐어요", nil)
+	g.tamperPushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 방해", Message: exe + " 프로그램이 지킴이인 척하려고 했어요. 바로 껐어요.", Priority: 4})
 	g.saveLocked()
 	go g.Kick()
 }
