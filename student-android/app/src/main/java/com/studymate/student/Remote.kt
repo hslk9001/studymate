@@ -62,39 +62,57 @@ object Outbox {
         }
     }
 
+    /** 잇따라 이만큼 거절되면 기록 하나가 아니라 공간이 막힌 것으로 본다 */
+    private const val REFUSED_MAX = 20
+
     /** 순서대로 보낸다. 네트워크가 안 되면 멈추고 다음 기회에 다시. */
-    fun flush(pairing: Pairing): Unit = synchronized(lock) {
+    fun flush(pairing: Pairing, fs: FirestoreRest = Remote.fs(pairing)): Unit = synchronized(lock) {
         val files = dir.listFiles().orEmpty().filter { it.name.endsWith(".json") }.sortedBy { it.name }
-        val fs = Remote.fs(pairing)
+        val refused = ArrayList<File>()
         for (f in files) {
             val op = try {
                 AppJson.decodeFromString<OutboxOp>(f.readText())
             } catch (e: Exception) {
                 f.delete(); continue
             }
-            if (!send(fs, op)) {
-                // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
-                if (op.path.startsWith("notify/") && Clock.now() - op.createdAt > 24 * 3600_000L) f.delete()
-                return
+            // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
+            val stale = op.path.startsWith("notify/") && Clock.now() - op.createdAt > 24 * 3600_000L
+            when (send(fs, op)) {
+                200 -> {
+                    f.delete()
+                    // 뒤의 것은 받으면서 이것만 거절했다. 두면 뒤에 쌓인 인증 사진까지 영영 막는다
+                    refused.forEach { it.delete() }
+                    refused.clear()
+                }
+                403 -> {
+                    if (stale) f.delete() else refused += f
+                    if (refused.size >= REFUSED_MAX) return
+                }
+                else -> {
+                    if (stale) f.delete()
+                    return
+                }
             }
-            f.delete()
         }
         while (true) {
             val op = unsaved.peek() ?: return
-            if (!send(fs, op)) return
+            if (send(fs, op) != 200) return
             unsaved.remove(op)
         }
     }
 
-    /** false: 다음에 다시 보낸다 */
-    private fun send(fs: FirestoreRest, op: OutboxOp): Boolean = try {
+    /** 200: 끝난 것 (보냈거나 버린다). 403: 규칙이 거절했다. 0: 지금은 안 되니 다음에 */
+    private fun send(fs: FirestoreRest, op: OutboxOp): Int = try {
         if (op.kind == "fs") fs.set(op.path, op.strings, op.ints)
-        true
+        200
     } catch (e: IOException) {
-        // 400 대(권한 제외)는 다시 보내도 안 되니 버린다
-        val drop = e is FirestoreException && e.code in 400..499 && e.code != 403 && e.code != 429 && e.code != 408
-        if (drop) Log.w(TAG, "버림: ${op.path} ${e.message}")
-        drop
+        when ((e as? FirestoreException)?.code ?: 0) {
+            403 -> 403
+            408, 429 -> 0
+            // 나머지 400 대는 다시 보내도 안 되니 버린다
+            in 400..499 -> 200.also { Log.w(TAG, "버림: ${op.path} ${e.message}") }
+            else -> 0
+        }
     }
 }
 

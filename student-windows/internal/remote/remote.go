@@ -81,6 +81,12 @@ func Retryable(err error) bool {
 	return true
 }
 
+// Refused: 서버 규칙이 거절했다 (공간이 막혔거나, 그 기록이 규칙에 안 맞거나)
+func Refused(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Code == 403
+}
+
 // Doc: 문자열/정수 필드만 쓴다. 큰 구조는 data(JSON 문자열)에 들어 있다.
 type Doc struct {
 	ID      string

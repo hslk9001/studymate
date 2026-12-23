@@ -5,6 +5,7 @@ import android.app.Application
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.studymate.core.FirestoreRest
 import com.studymate.core.LockReason
 import com.studymate.core.ManualLock
 import com.studymate.core.Modes
@@ -16,6 +17,10 @@ import com.studymate.core.progressKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -231,6 +236,35 @@ class GuardWindowsTest {
             assertTrue("못 남긴 기록은 메모리에 두었다가 보낸다", Outbox.size() > 0)
         } finally {
             box.delete()
+            Outbox.clear()
+        }
+    }
+
+    /** 서버가 거절한 기록 하나가 뒤에 쌓인 것까지 막지 않는다. 공간이 통째로 막혔을 때는 아무것도 버리지 않는다 */
+    @Test
+    fun oneRefusedRecordDoesNotBlockTheQueue() {
+        val pairing = Store.current.pairing!!
+        var closed = true
+        val sent = ArrayList<String>()
+        val http = OkHttpClient.Builder().addInterceptor { c ->
+            val path = c.request().url.encodedPath.substringAfterLast('/')
+            val ok = !closed && path != "bad"
+            if (ok) sent += path
+            Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(if (ok) 200 else 403).message("").body("{}".toResponseBody()).build()
+        }.build()
+        Outbox.clear()
+        try {
+            for (id in listOf("bad", "a", "b")) {
+                Outbox.add(OutboxOp(kind = "fs", path = "submissions/$id", strings = mapOf("data" to "{}"), createdAt = Clock.now()))
+                Thread.sleep(2) // 파일 이름의 시각으로 순서를 매긴다
+            }
+            Outbox.flush(pairing, FirestoreRest(pairing, http))
+            assertEquals(3, Outbox.size())
+            closed = false
+            Outbox.flush(pairing, FirestoreRest(pairing, http))
+            assertEquals(listOf("a", "b"), sent)
+            assertEquals(0, Outbox.size())
+        } finally {
             Outbox.clear()
         }
     }

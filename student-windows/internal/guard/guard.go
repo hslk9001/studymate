@@ -1331,6 +1331,9 @@ func (g *Guard) trimOutbox() {
 	}
 }
 
+// refusedMax: 잇따라 이만큼 거절되면 기록 하나가 아니라 공간이 막힌 것으로 본다
+const refusedMax = 20
+
 func (g *Guard) flushOutbox(ctx context.Context) {
 	g.mu.Lock()
 	ops := append([]outOp(nil), g.st.Outbox...)
@@ -1343,16 +1346,30 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 	fs := g.firestore()
 	g.mu.Unlock()
 	done := map[string]bool{}
+	var refused []string
 	for _, op := range ops {
 		var err error
 		stale := strings.HasPrefix(op.Path, "notify/") && g.now().UnixMilli()-op.At > 24*3600_000 // 하루 지난 알림은 버린다
 		if op.Kind == "fs" && !stale {
 			err = fs.Set(ctx, op.Path, op.Strings, op.Ints)
 		}
+		if remote.Refused(err) {
+			if refused = append(refused, op.Path); len(refused) >= refusedMax {
+				break
+			}
+			continue
+		}
 		if err != nil && remote.Retryable(err) {
 			break // 인터넷이 끊겼으면 다음에 순서대로 다시
 		}
 		done[op.Path] = true
+		if err == nil && !stale {
+			// 이것은 받으면서 앞의 것만 거절했다. 두면 뒤에 쌓인 기록까지 영영 막는다
+			for _, p := range refused {
+				done[p] = true
+			}
+			refused = nil
+		}
 	}
 	g.mu.Lock()
 	// 보내는 동안 새로 쌓인 것은 남긴다 (다른 곳에서 동시에 보내거나 앞이 잘렸을 수 있어서 개수로 세지 않는다)

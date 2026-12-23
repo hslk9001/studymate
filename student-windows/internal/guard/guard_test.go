@@ -483,6 +483,36 @@ func TestFlushKeepsWhatWasNotSent(t *testing.T) {
 	}
 }
 
+// 서버가 거절한 기록 하나가 뒤에 쌓인 것까지 막지 않는다. 공간이 통째로 막혔을 때는 아무것도 버리지 않는다
+func TestOneRefusedRecordDoesNotBlockTheQueue(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	closed, sent := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if closed || strings.HasSuffix(r.URL.Path, "/bad") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		sent++
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Outbox = nil
+	for _, id := range []string{"bad", "a", "b"} {
+		g.st.Outbox = append(g.st.Outbox, outOp{Kind: "fs", Path: "status/" + id, Strings: map[string]string{"data": "{}"}})
+	}
+	g.flushOutbox(t.Context())
+	if len(g.st.Outbox) != 3 {
+		t.Fatalf("막힌 동안 버렸다: %+v", g.st.Outbox)
+	}
+	closed = false
+	g.flushOutbox(t.Context())
+	if sent != 2 || len(g.st.Outbox) != 0 {
+		t.Fatalf("보낸 것 %d, 남은 것 %+v", sent, g.st.Outbox)
+	}
+}
+
 // 붙기만 하고 답이 없는 인터넷을 기다리는 동안에도 3초마다 막는다
 func TestDeadNetworkDoesNotStopBlocking(t *testing.T) {
 	now := at(9, 10)

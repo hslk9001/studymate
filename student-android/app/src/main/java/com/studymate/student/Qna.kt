@@ -55,9 +55,9 @@ object Qna {
         }
     }
 
-    /** 서버에 있는 지금 것 (그 사이 선생님이 단 답을 덮어쓰지 않게). 못 읽으면 태블릿에 있는 것 */
+    /** 서버에 있는 지금 것 (그 사이 선생님이 단 답을 덮어쓰지 않게). 아직 안 올라갔으면 태블릿에 있는 것. 인터넷이 끊겼으면 예외 */
     private fun latest(q: Question): Question =
-        runCatching { Store.current.pairing?.let { Remote.fs(it).getJson<Question>("qna/${q.id}") } }.getOrNull()
+        Store.current.pairing?.let { Remote.fs(it).getJson<Question>("qna/${q.id}") }
             ?: Store.current.questions.firstOrNull { it.id == q.id } ?: q
 
     /** 질문 보내기. 사진은 선택. AI 자동 답이 켜져 있으면 바로 AI가 먼저 답해 본다. */
@@ -115,7 +115,7 @@ object Qna {
         }
         if (text.isBlank()) return
         val now = Clock.now()
-        val cur = latest(q)
+        val cur = runCatching { latest(q) }.getOrDefault(q)
         val nq = cur.copy(answers = cur.answers + QnaAnswer(text, now, "ai"), status = if (cur.status == "closed") "closed" else "answered")
         write(nq, now)
         upsertLocal(nq)
@@ -130,7 +130,8 @@ object Qna {
         upsertLocal(closed(q))
         markSeen(q)
         scope.launch {
-            val nq = closed(latest(q))
+            // 끊겼으면 안 쓴다: 옛 것으로 덮어쓰면 그 사이 달린 답이 사라진다. 다시 이어지면 질문이 열린 채 보인다
+            val nq = closed(runCatching { latest(q) }.getOrElse { return@launch })
             write(nq, now)
             upsertLocal(nq)
         }
