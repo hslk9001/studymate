@@ -826,17 +826,16 @@ export class Db {
   /** 선생님의 검토: 제출물 상태를 바꾸고, 태블릿이 알 수 있게 command.reviews 에도 기록한다. */
   async review(sub: Submission, status: Review['status'], comment: string) {
     const data: SubmissionData = { ...sub.data, managerComment: comment };
-    await updateDoc(
-      doc(this.fs, `${this.base()}/submissions/${sub.id}`),
-      this.s({
-        status: status as SubmissionStatus,
-        data: JSON.stringify(data),
-      }),
+    const ref = this.ref(`submissions/${sub.id}`);
+    const next = this.s({ status: status as SubmissionStatus, data: JSON.stringify(data) });
+    if (sub.type === 'schedule') return updateDoc(ref, next);
+    // 한 번에 쓴다: 제출물만 승인되고 태블릿은 모르면 화면엔 승인인데 계속 잠겨 있다
+    await this.bump(
+      (c) => {
+        c.reviews[`${sub.date}_${sub.itemId}`] = { status, comment, at: Date.now(), submissionId: sub.id };
+      },
+      (tx) => void tx.update(ref, next),
     );
-    if (sub.type === 'schedule') return;
-    await this.bump((c) => {
-      c.reviews[`${sub.date}_${sub.itemId}`] = { status, comment, at: Date.now(), submissionId: sub.id };
-    });
   }
   async exemptItem(date: string, itemId: string, comment = '선생님이 면제') {
     await this.bump((c) => {
