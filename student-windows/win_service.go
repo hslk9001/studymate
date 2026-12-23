@@ -86,7 +86,7 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 	go func() {
 		defer wg.Done()
 		for ctx.Err() == nil {
-			if err := s.g.Serve(ctx, guard.APIAddr); err != nil {
+			if err := s.g.Serve(ctx, guard.APIAddr, fromOurExe); err != nil {
 				log.Printf("API 열기 실패: %v", err)
 			}
 			select {

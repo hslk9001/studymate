@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -164,7 +165,11 @@ func runServiceSelftest() int {
 		r["browserBlocked"] = res.StatusCode == http.StatusForbidden
 		res.Body.Close()
 	}
-	ok := r["running"] == true && r["api"] == true && r["browserBlocked"] == true && st.Version == version
+	// 다른 프로그램은 머리글을 똑같이 붙여도 끊겨야 한다
+	out, curlErr := exec.Command("curl.exe", "-s", "-m", "5", "-H", guard.HeaderName+": 1", "http://"+guard.APIAddr+"/v1/state").Output()
+	r["curlAnswer"] = string(out)
+	r["otherExeBlocked"] = curlErr != nil && !errors.Is(curlErr, exec.ErrNotFound) && len(out) == 0
+	ok := r["running"] == true && r["api"] == true && r["browserBlocked"] == true && r["otherExeBlocked"] == true && st.Version == version
 	r["ok"] = ok
 	b, _ := json.MarshalIndent(r, "", "  ")
 	fmt.Println(string(b))

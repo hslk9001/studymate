@@ -3,6 +3,7 @@ package guard
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -351,6 +352,33 @@ func TestAPIRejectsBrowsers(t *testing.T) {
 	res, _ = http.DefaultClient.Do(req)
 	if res.StatusCode != 403 {
 		t.Fatal("웹페이지")
+	}
+}
+
+func TestServeOnlyAnswersOurs(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	for _, ours := range []bool{true, false} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		go g.Serve(ctx, addr, func(net.Addr) bool { return ours })
+		cl := NewClient(addr)
+		for range 40 { // 열릴 때까지
+			if c, err := net.Dial("tcp", addr); err == nil {
+				c.Close()
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if _, err := cl.State(); (err == nil) != ours {
+			t.Fatalf("ours=%v: %v", ours, err)
+		}
+		cancel()
 	}
 }
 

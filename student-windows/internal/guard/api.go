@@ -61,12 +61,29 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// Serve: 서비스에서 API 를 연다
-func (g *Guard) Serve(ctx context.Context, addr string) error {
+// ourListener: 우리 화면 쪽 프로그램이 건 연결만 받는다 (학생이 만든 프로그램이 가짜 보고를 보내지 못하게)
+type ourListener struct {
+	net.Listener
+	ours func(net.Addr) bool
+}
+
+func (l ourListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil || l.ours(c.RemoteAddr()) {
+			return c, err
+		}
+		_ = c.Close()
+	}
+}
+
+// Serve: 서비스에서 API 를 연다. ours 는 연결을 건 쪽이 우리 프로그램인지 본다.
+func (g *Guard) Serve(ctx context.Context, addr string, ours func(net.Addr) bool) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
+	ln = ourListener{ln, ours}
 	srv := &http.Server{Handler: g.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()

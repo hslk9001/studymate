@@ -5,9 +5,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -20,6 +22,9 @@ var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+	iphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
+
+	pGetExtendedTcpTable = iphlpapi.NewProc("GetExtendedTcpTable")
 
 	pGetWindowTextW                = user32.NewProc("GetWindowTextW")
 	pGetWindowTextLengthW          = user32.NewProc("GetWindowTextLengthW")
@@ -154,8 +159,14 @@ func windowPid(h windows.HWND) uint32 {
 	return pid
 }
 
-// exeOfPid: 실행 파일 이름 (소문자, 경로 없이)
+// exeOfPid: 실행 파일 이름 (소문자, 경로 없이). 모르면 빈칸
 func exeOfPid(pid uint32) string {
+	p := exePathOfPid(pid)
+	return p[strings.LastIndex(p, `\`)+1:]
+}
+
+// exePathOfPid: 실행 파일 전체 경로 (소문자). 모르면 빈칸
+func exePathOfPid(pid uint32) string {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return ""
@@ -166,7 +177,43 @@ func exeOfPid(pid uint32) string {
 	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
 		return ""
 	}
-	return strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:n])))
+	return strings.ToLower(windows.UTF16ToString(buf[:n]))
+}
+
+var ownExePath = sync.OnceValue(func() string { return exePathOfPid(windows.GetCurrentProcessId()) })
+
+// fromOurExe: 이 PC 안에서 온 연결이 서비스와 같은 실행 파일(설치 폴더라 학생이 못 바꾼다)에서 왔는지
+func fromOurExe(a net.Addr) bool {
+	t, ok := a.(*net.TCPAddr)
+	if !ok || ownExePath() == "" {
+		return false
+	}
+	pid := pidOfLocalPort(uint16(t.Port))
+	return pid != 0 && exePathOfPid(pid) == ownExePath()
+}
+
+// pidOfLocalPort: 127.0.0.1 의 그 포트로 연결을 건 프로세스 번호. 모르면 0
+func pidOfLocalPort(port uint16) uint32 {
+	const afInet, ownerPidConnections = 2, 4
+	size := uint32(64 << 10)
+	for range 5 {
+		buf := make([]uint32, size/4+1)
+		r := call(pGetExtendedTcpTable, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPidConnections, 0)
+		if r == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
+			continue // size 에 필요한 크기가 들어 있다
+		}
+		if r != 0 {
+			return 0
+		}
+		// 줄마다 상태, 이쪽 주소, 이쪽 포트, 저쪽 주소, 저쪽 포트, 프로세스 번호. 포트는 네트워크 바이트 순서
+		for i, n := 1, int(buf[0]); n > 0 && i+6 <= len(buf); i, n = i+6, n-1 {
+			if p := uint16(buf[i+2]); p<<8|p>>8 == port && buf[i+1] == 0x0100007F {
+				return buf[i+5]
+			}
+		}
+		return 0
+	}
+	return 0
 }
 
 func isIconic(h windows.HWND) bool { return call(pIsIconic, uintptr(h)) != 0 }
