@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -854,6 +855,10 @@ func (g *Guard) HandleReport(r Report) ReportResult {
 	s := g.st.Settings
 	res := ReportResult{Minimize: []uint64{}}
 	fgBlocked := false
+	// 제목이 없거나 다른 창에 딸린 창은 목록에 없다. 맨 앞에 있으면 그것도 본다
+	if f := r.Foreground; f != nil && !slices.ContainsFunc(r.Windows, func(w WindowInfo) bool { return w.Hwnd == f.Hwnd }) {
+		r.Windows = append(r.Windows, *f)
+	}
 	if g.Mode() != model.ModeTutor {
 		g.notePipLocked(r)
 	}

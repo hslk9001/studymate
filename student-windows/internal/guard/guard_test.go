@@ -866,6 +866,15 @@ func TestTutorModeDoesNotWatch(t *testing.T) {
 	}
 }
 
+func TestFrontWindowOutsideTheListIsSeen(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	res := g.HandleReport(Report{Foreground: &WindowInfo{Hwnd: 5, Exe: policy.NormExe(g.st.Settings.PcBlockedApps[0])}, Windows: []WindowInfo{{Hwnd: 2, Exe: "hwp.exe", Title: "숙제"}}})
+	if len(res.Minimize) != 1 || res.Minimize[0] != 5 {
+		t.Fatalf("제목 없는 맨 앞 창도 내린다: %v", res.Minimize)
+	}
+}
+
 // 쉬는 시간에 유튜브를 작은 창(PIP)으로 띄우고 탭을 바꿔 두면 제목이 「PIP 모드」뿐이라 어떤 영상인지 기억해 두고 판단한다
 func TestSmallVideoWindowIsJudgedByThePageItCameFrom(t *testing.T) {
 	const pip = "PIP 모드"

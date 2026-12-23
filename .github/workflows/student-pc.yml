@@ -42,7 +42,10 @@ jobs:
           go test ./...
       - name: 알려진 취약점 확인
         # 새 취약점이 나왔다고 배포가 막히면 고친 버전도 못 올리니 경고만 한다
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... || echo "::warning::알려진 취약점이 있어요. 위 기록을 보고 go get -u 로 올려 주세요."
+        # 윈도우에서만 쓰는 코드까지 보도록 GOOS=windows 로 살핀다
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          GOOS=windows "$(go env GOPATH)/bin/govulncheck" ./... || echo "::warning::알려진 취약점이 있어요. 위 기록을 보고 go get -u 로 올려 주세요."
       - name: 윈도우용 빌드
         env:
           GOOS: windows
