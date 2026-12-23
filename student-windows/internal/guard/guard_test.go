@@ -453,6 +453,50 @@ func TestFetchRetriesWhenCutHalfway(t *testing.T) {
 	}
 }
 
+// 보내는 동안 새로 쌓인 기록과, 다른 곳에서 같은 것을 동시에 보낸 뒤에 쌓인 기록은 남아야 한다
+func TestFlushKeepsWhatWasNotSent(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	depth := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if depth++; depth == 1 { // 첫 기록을 보내는 중에 다른 곳에서 먼저 다 보내고, 새 기록이 쌓였다
+			g.flushOutbox(context.Background())
+			g.mu.Lock()
+			for range 3 {
+				g.eventLocked("note", "새 기록", nil)
+			}
+			g.mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Outbox = nil
+	g.mu.Lock()
+	g.eventLocked("note", "하나", nil)
+	g.eventLocked("note", "둘", nil)
+	g.mu.Unlock()
+	g.flushOutbox(t.Context())
+	if len(g.st.Outbox) != 3 || g.st.Outbox[0].Strings["text"] != "새 기록" {
+		t.Fatalf("%+v", g.st.Outbox)
+	}
+}
+
+func TestFloodCannotPushOutTamperRecord(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.st.Outbox = nil
+	g.eventLocked("tamper", "보호 끔", nil)
+	for range 1000 {
+		g.eventLocked("distraction", "딴짓", nil)
+	}
+	if len(g.st.Outbox) != 300 || g.st.Outbox[0].Strings["type"] != "tamper" {
+		t.Fatalf("%d %+v", len(g.st.Outbox), g.st.Outbox[0])
+	}
+}
+
 // 서버에서 명령이 사라져도(누가 지웠거나 망가졌거나) 선생님이 건 잠금이 풀리면 안 된다
 func TestMissingCommandKeepsLock(t *testing.T) {
 	now := at(9, 10)

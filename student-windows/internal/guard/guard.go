@@ -1313,9 +1313,11 @@ func (g *Guard) pushLocked(m pushMsg) {
 	g.trimOutbox()
 }
 
+// trimOutbox: 오래 끊겨 있으면 오래된 것부터 버린다. 「보호 기능 꺼짐」(tamper)은 맨 나중에: 다른 기록을 쌓아서 밀어내지 못하게
 func (g *Guard) trimOutbox() {
-	if len(g.st.Outbox) > 300 {
-		g.st.Outbox = g.st.Outbox[len(g.st.Outbox)-300:]
+	for len(g.st.Outbox) > 300 {
+		i := max(0, slices.IndexFunc(g.st.Outbox, func(o outOp) bool { return o.Strings["type"] != "tamper" }))
+		g.st.Outbox = slices.Delete(g.st.Outbox, i, i+1)
 	}
 }
 
@@ -1330,7 +1332,7 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 	g.mu.Lock()
 	fs := g.firestore()
 	g.mu.Unlock()
-	done := 0
+	done := map[string]bool{}
 	for _, op := range ops {
 		var err error
 		stale := strings.HasPrefix(op.Path, "notify/") && g.now().UnixMilli()-op.At > 24*3600_000 // 하루 지난 알림은 버린다
@@ -1340,12 +1342,10 @@ func (g *Guard) flushOutbox(ctx context.Context) {
 		if err != nil && remote.Retryable(err) {
 			break // 인터넷이 끊겼으면 다음에 순서대로 다시
 		}
-		done++
+		done[op.Path] = true
 	}
 	g.mu.Lock()
-	// 보내는 동안 새로 쌓인 것은 남긴다
-	if done > 0 && len(g.st.Outbox) >= done {
-		g.st.Outbox = g.st.Outbox[done:]
-	}
+	// 보내는 동안 새로 쌓인 것은 남긴다 (다른 곳에서 동시에 보내거나 앞이 잘렸을 수 있어서 개수로 세지 않는다)
+	g.st.Outbox = slices.DeleteFunc(g.st.Outbox, func(o outOp) bool { return done[o.Path] })
 	g.mu.Unlock()
 }

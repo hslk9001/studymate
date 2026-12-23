@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** 보내기 대기열의 한 건. 인터넷이 없을 때도 잃어버리지 않게 파일로 저장한다. */
 @Serializable
@@ -24,7 +25,6 @@ data class OutboxOp(
     val strings: Map<String, String> = emptyMap(),
     val ints: Map<String, Long> = emptyMap(),
     val createdAt: Long = 0,
-    val tries: Int = 0,
 )
 
 object Outbox {
@@ -32,6 +32,18 @@ object Outbox {
     private val dir: File get() = File(Store.filesDir, "outbox").apply { mkdirs() }
     /** 보내는 동안 잡고 있다 (인터넷이 느리면 몇십 초). add 는 화면에서도 부르니 이것을 기다리면 안 된다 */
     private val lock = Any()
+    /** 저장 공간이 꽉 차서 파일로 못 남긴 기록. 앱이 꺼지면 사라진다 */
+    private val unsaved = ConcurrentLinkedQueue<OutboxOp>()
+
+    /** 기록·알림용 add: 저장 공간을 일부러 채워도 기록 하나 못 남긴 것 때문에 잠금까지 멈추지 않게 */
+    fun addRecord(op: OutboxOp) {
+        try {
+            add(op)
+        } catch (e: IOException) {
+            Log.w(TAG, "파일로 못 남김: ${e.message}")
+            if (unsaved.size < 300) unsaved.add(op)
+        }
+    }
 
     fun add(op: OutboxOp) {
         val f = File(dir, "%013d_%s.json".format(System.currentTimeMillis(), Ids.random(6)))
@@ -41,15 +53,18 @@ object Outbox {
         tmp.renameTo(f)
     }
 
-    fun size(): Int = dir.listFiles()?.size ?: 0
+    fun size(): Int = (dir.listFiles()?.size ?: 0) + unsaved.size
 
     fun clear() {
-        synchronized(lock) { dir.deleteRecursively() }
+        synchronized(lock) {
+            dir.deleteRecursively()
+            unsaved.clear()
+        }
     }
 
     /** 순서대로 보낸다. 네트워크가 안 되면 멈추고 다음 기회에 다시. */
     fun flush(pairing: Pairing): Unit = synchronized(lock) {
-        val files = dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedBy { it.name } ?: return
+        val files = dir.listFiles().orEmpty().filter { it.name.endsWith(".json") }.sortedBy { it.name }
         val fs = Remote.fs(pairing)
         for (f in files) {
             val op = try {
@@ -57,29 +72,29 @@ object Outbox {
             } catch (e: Exception) {
                 f.delete(); continue
             }
-            try {
-                if (op.kind == "fs") fs.set(op.path, op.strings, op.ints)
-                f.delete()
-            } catch (e: FirestoreException) {
-                // 400 대(권한 제외)는 다시 보내도 안 되니 버린다
-                if (e.code in 400..499 && e.code != 403 && e.code != 429 && e.code != 408) {
-                    Log.w(TAG, "버림: ${op.path} ${e.message}")
-                    f.delete()
-                } else {
-                    bump(f, op); return
-                }
-            } catch (e: IOException) {
-                bump(f, op); return
+            if (!send(fs, op)) {
+                // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
+                if (op.path.startsWith("notify/") && System.currentTimeMillis() - op.createdAt > 24 * 3600_000L) f.delete()
+                return
             }
+            f.delete()
+        }
+        while (true) {
+            val op = unsaved.peek() ?: return
+            if (!send(fs, op)) return
+            unsaved.remove(op)
         }
     }
 
-    private fun bump(f: File, op: OutboxOp) {
-        // 알림은 하루 지나면 의미가 없으니 버린다. 다른 기록은 계속 다시 보낸다.
-        if (op.path.startsWith("notify/") && System.currentTimeMillis() - op.createdAt > 24 * 3600_000L) {
-            f.delete(); return
-        }
-        f.writeText(AppJson.encodeToString(op.copy(tries = op.tries + 1)))
+    /** false: 다음에 다시 보낸다 */
+    private fun send(fs: FirestoreRest, op: OutboxOp): Boolean = try {
+        if (op.kind == "fs") fs.set(op.path, op.strings, op.ints)
+        true
+    } catch (e: IOException) {
+        // 400 대(권한 제외)는 다시 보내도 안 되니 버린다
+        val drop = e is FirestoreException && e.code in 400..499 && e.code != 403 && e.code != 429 && e.code != 408
+        if (drop) Log.w(TAG, "버림: ${op.path} ${e.message}")
+        drop
     }
 }
 
@@ -120,7 +135,7 @@ object Remote {
 
     /** AI 사용량 한 건을 aiUsage/ 에 남긴다 (대기열을 거친다) */
     fun usage(u: AiUsage, now: Long = Clock.now()) {
-        Outbox.add(
+        Outbox.addRecord(
             OutboxOp(
                 kind = "fs",
                 path = "aiUsage/${Ids.random(20)}",
@@ -136,7 +151,7 @@ object Remote {
     // ---- 보내기 (전부 대기열을 거친다) ----
 
     fun event(type: String, text: String, data: Map<String, String> = emptyMap(), now: Long = Clock.now()) {
-        Outbox.add(
+        Outbox.addRecord(
             OutboxOp(
                 kind = "fs",
                 path = "events/${Ids.random(20)}",
@@ -186,7 +201,7 @@ object Remote {
         // 제목·내용은 FirestoreRest.set 이 공간 키로 잠근다 (웹 db.notify, PC pushLocked 와 같은 모양). 잠긴 글이 서버에서 잘리면 못 풀어서 먼저 줄인다
         if (!Store.current.settings.pushOn) return
         val now = Clock.now()
-        Outbox.add(
+        Outbox.addRecord(
             OutboxOp(
                 kind = "fs",
                 path = "notify/${Ids.random(20)}",

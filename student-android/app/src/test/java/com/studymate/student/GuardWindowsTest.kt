@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.studymate.core.LockReason
+import com.studymate.core.ManualLock
 import com.studymate.core.Modes
 import com.studymate.core.Pairing
 import com.studymate.core.Schedule
@@ -15,6 +16,7 @@ import com.studymate.core.progressKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
@@ -207,6 +209,25 @@ class GuardWindowsTest {
     fun frontAppIsCountedAtOnce() {
         show(youtube, window(youtube))
         assertEquals(1, count())
+    }
+
+    /** 영상으로 저장 공간을 꽉 채워도: 기록을 못 남긴 것 때문에 잠금 화면을 띄우는 일까지 건너뛰면 안 된다 */
+    @Test
+    fun fullStorageDoesNotStopTheLock() {
+        val app = RuntimeEnvironment.getApplication()
+        val box = java.io.File(Store.filesDir, "outbox")
+        box.deleteRecursively()
+        box.writeText("") // 폴더를 못 만드니 파일로 남기는 것은 모두 실패한다
+        try {
+            Store.update { it.copy(command = it.command.copy(manualLock = ManualLock(locked = true))) }
+            kotlinx.coroutines.runBlocking { Sync.tick(app) }
+            assertEquals("manual", Store.current.lockReasons.single().type)
+            assertEquals("틱이 중간에 멈추면 여기에 파일 오류가 남는다", "인터넷 연결이 안 돼요", Store.current.lastError)
+            assertTrue("못 남긴 기록은 메모리에 두었다가 보낸다", Outbox.size() > 0)
+        } finally {
+            box.delete()
+            Outbox.clear()
+        }
     }
 
     @Test
