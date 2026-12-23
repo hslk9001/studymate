@@ -21,14 +21,12 @@ $c = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationE
 foreach ($w in $root.FindAll([Windows.Automation.TreeScope]::Children, $c)) { for ($i = 0; $i -lt 3; $i++) { $e = $w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition); Start-Sleep 1 }; Write-Host "WIN $($w.Current.Name) $($w.Current.BoundingRectangle)"; foreach ($x in $e) { if ($x.Current.Name) { Write-Host "  UI $($x.Current.Name)" } } }
 Write-Host '=== admin'; & $t '-test.run=TestZzOpen'
 Write-Host '=== limited'; runas /trustlevel:0x20000 "cmd /c `"$t -test.run=TestZzOpen > C:\Users\Public\lim.txt 2>&1 & taskkill /f /im StudyMatePC.exe >> C:\Users\Public\lim.txt 2>&1`""; Start-Sleep 6; Get-Content C:\Users\Public\lim.txt
-Write-Host '=== desktop'; & $t '-test.run=TestZzDesktop'
-Show 'before kill'
-Write-Host '=== exit code 0 kill (admin)'; & $t '-test.run=TestZzKillZero'; Start-Sleep 40
+Write-Host '=== desktop'; runas /trustlevel:0x20000 "cmd /c `"$t -test.run=TestZzDesktop > C:\Users\Public\desk.txt 2>&1`""; Start-Sleep 9; Get-Content C:\Users\Public\desk.txt
+Get-Content "$env:LOCALAPPDATA\StudyMate\agent.log" -Encoding utf8
+Write-Host '=== zero'; & $t '-test.run=TestZzKillZero'; Start-Sleep 40
 Get-Content "$d\service.log" -Encoding utf8 | Select-Object -Last 6
-Write-Host '=== kill loop'; & $t '-test.run=TestZzKillLoop'
-Start-Sleep 8
-Show 'after'
-Get-Content "$d\service.log" -Encoding utf8 | Select-Object -Last 30; Get-Content "$env:LOCALAPPDATA\StudyMate\agent.log" -Encoding utf8 | Select-Object -Last 8
-query session
-Write-Host '=== events'; (Get-Content "$d\state.json" -Raw -Encoding utf8 | ConvertFrom-Json).outbox | ForEach-Object { $_.strings.text }
+(Get-Content "$d\state.json" -Raw -Encoding utf8 | ConvertFrom-Json).outbox | ForEach-Object { $_.strings.text }
+Write-Host '=== stop'; sc.exe stop StudyMatePC | Out-Null; Start-Sleep 6; Show 'stopped'
+$x = Start-Process "$p\StudyMatePC.exe" agent -PassThru; Start-Sleep 5; sc.exe start StudyMatePC | Out-Null; Start-Sleep 12; Show "stray $($x.Id)"
+Get-Content "$d\service.log" -Encoding utf8 | Select-Object -Last 6
 exit 0

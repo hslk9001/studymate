@@ -25,9 +25,6 @@ var (
 	iphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	ole32    = windows.NewLazySystemDLL("ole32.dll")
-	wtsapi32 = windows.NewLazySystemDLL("wtsapi32.dll")
-
-	pWTSDisconnectSession = wtsapi32.NewProc("WTSDisconnectSession")
 
 	pSHGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
 	pPropVariantClear            = ole32.NewProc("PropVariantClear")

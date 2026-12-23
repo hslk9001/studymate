@@ -229,11 +229,6 @@ func (s *service) superviseOnce() {
 			// 두 번 죽으면 WebView2 없이 켜는데 그것도 바로 꺼지면 누가 켜질 때마다 끄고 있을 가능성이 크다
 			if n > 2 {
 				go s.g.OnAgentKilled(a.user, "loop")
-				if s.g.State().Locked {
-					// 잠금 화면을 못 띄우니 윈도우 로그인 화면으로 내보낸다. 열어 둔 것은 그대로 남는다
-					r, _, err := pWTSDisconnectSession.Call(0, uintptr(sid), 0)
-					log.Printf("ZZ disconnect %v %v", r, err)
-				}
 			}
 		default:
 			if userLoggedOn(sid) {
@@ -343,15 +338,7 @@ func (s *service) spawnAgent(sid uint32, noWebview bool) (*agentProc, error) {
 	if err != nil {
 		log.Printf("화면 쪽 프로그램 권한: %v", err) // 보통 권한으로라도 켠다
 	}
-	saT := sa
-	if zzOn("nosa") {
-		sa, saT = nil, nil
-	}
-	if zzOn("nothread") {
-		saT = nil
-	}
-	log.Printf("ZZ sa=%v thread=%v", sa != nil, saT != nil)
-	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], sa, saT, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
+	if err := windows.CreateProcessAsUser(tok, exeW, &cl[0], sa, sa, false, windows.CREATE_UNICODE_ENVIRONMENT, env, dirW, &si, &pi); err != nil {
 		return nil, fmt.Errorf("프로세스 만들기: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)
