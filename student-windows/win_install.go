@@ -474,7 +474,9 @@ func doUninstall() (string, error) {
 	self, _ := os.Executable()
 	if strings.HasPrefix(strings.ToLower(filepath.Clean(self)), strings.ToLower(filepath.Clean(inst))+`\`) {
 		// 지금 켜져 있는 나 자신은 바로 못 지운다: 몇 초 뒤에 지운다
-		cmd := exec.Command("cmd.exe")
+		sys, _ := windows.GetSystemDirectory()
+		cmd := exec.Command(filepath.Join(sys, "cmd.exe"))
+		cmd.Dir = sys // cmd 는 지금 폴더에서 먼저 찾는다. 학생이 둔 ping.exe 를 관리자로 켜지 않게
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000,
 			CmdLine: `cmd.exe /c ping -n 4 127.0.0.1 >nul & rmdir /s /q "` + inst + `"`}
 		_ = cmd.Start()
