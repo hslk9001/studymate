@@ -167,10 +167,6 @@ div.center {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
-.modal {
-  box-sizing: border-box;
-  max-width: 100%;
-}
 .plan-form,
 .plan-form label,
 .plan-form .row {

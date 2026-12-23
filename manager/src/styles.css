@@ -350,6 +350,16 @@ ul.plain {
 .tab-icon .icon {
   vertical-align: 0;
 }
+/* 눕힌 휴대폰: 화면이 낮아서 아이콘과 글자를 한 줄로 */
+@media (max-height: 430px) and (min-width: 600px) {
+  :root {
+    --tabbar-h: 48px;
+  }
+  .tab {
+    flex-direction: row;
+    gap: 6px;
+  }
+}
 .badge {
   position: absolute;
   top: -4px;

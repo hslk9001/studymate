@@ -2,7 +2,7 @@
    리퀴드 글래스 (애플 기기 전용 화면 모양)
    <html class="glass"> 일 때만 적용된다 (look.ts · index.html 첫 스크립트).
    원칙
-   - 유리는 내용 위에 떠 있는 조작 부분에만: 아래 탭 막대, 위 막대, 사람 메뉴, 창, 알림.
+   - 유리는 내용 위에 떠 있는 조작 부분에만: 아래 탭 막대, 위 막대, 사람 메뉴, 알림.
    - 내용 카드는 불투명한 흰 판 (글씨가 잘 읽히게). 둥근 모서리는 더 크게.
    - 뒤가 비치는 효과(backdrop-filter)는 무거워서 위 몇 군데에만 쓴다.
    - 주 버튼은 보라로 칠한 유리, 나머지 버튼·입력칸·분할 버튼은 iOS 처럼 회색 채움.
@@ -136,16 +136,13 @@ html.glass .person-menu hr {
   border-color: var(--fill-strong);
 }
 
-/* ---------------------------------------------------------------- 창 (모달) */
+/* ---------------------------------------------------------------- 창 (모달): 글을 읽고 쓰는 곳이라 뒤가 비치지 않게 */
 html.glass .modal-bg {
   background: rgba(0, 0, 0, 0.22);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 html.glass .modal {
-  background: var(--g-bg-strong);
-  -webkit-backdrop-filter: var(--g-blur);
-  backdrop-filter: var(--g-blur);
   border: 0;
   border-radius: 32px;
   padding: 24px;
