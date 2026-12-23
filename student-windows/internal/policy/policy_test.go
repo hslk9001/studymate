@@ -94,12 +94,14 @@ func TestAllowListsAndPageTitle(t *testing.T) {
 		t.Fatal("허용 단어가 없으면 그대로 막는다")
 	}
 	for in, want := range map[string]string{
-		"(3) 롤 패치노트 14.1 - 인벤 - Chrome":               "롤 패치노트 14.1 - 인벤",
-		"디시인사이드 - Microsoft\u200b Edge":               "디시인사이드",
-		"새 탭 - Chrome":                                "",
-		"Google - Chrome":                             "",
-		"수학 공부법 외 페이지 2개 - 개인 - Microsoft\u200b Edge": "수학 공부법",
-		"쿠팡! - Whale":                                 "쿠팡!",
+		"(3) 롤 패치노트 14.1 - 인벤 - Chrome":                   "롤 패치노트 14.1 - 인벤",
+		"디시인사이드 - Microsoft\u200b Edge":                   "디시인사이드",
+		"새 탭 - Chrome":                                    "",
+		"Google - Chrome":                                 "",
+		"수학 공부법 외 페이지 2개 - 개인 - Microsoft\u200b Edge":     "수학 공부법",
+		"재밌는 영상 - YouTube - 프로필 1 - Microsoft\u200b Edge": "재밌는 영상 - YouTube", // 윈도우 서버 2025 의 진짜 엣지 제목
+		"새 탭 - 프로필 1 - Microsoft\u200b Edge":              "",
+		"쿠팡! - Whale":                                     "쿠팡!",
 	} {
 		if got := PageTitle(in); got != want {
 			t.Errorf("PageTitle(%q) = %q, want %q", in, got, want)

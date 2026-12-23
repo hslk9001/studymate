@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -404,6 +405,9 @@ var blankPages = map[string]bool{
 	"google": true, "naver": true, "네이버": true, "daum": true, "다음": true, "start page": true,
 }
 
+// 엣지는 제목과 브라우저 이름 사이에 프로필 이름을 넣는다. 남겨 두면 AI가 이걸 사이트 이름으로 보고 엣지의 모든 페이지에 같은 판단을 쓸 수 있다
+var edgeProfile = regexp.MustCompile(`(?i) - (개인|회사|personal|work|(프로필|profile) \d+)$`)
+
 // PageTitle: 브라우저 창 제목에서 브라우저 이름과 알림 수를 떼어 낸 페이지 제목.
 // 빈 탭이나 검색 첫 화면이면 "" (AI에게 묻지 않는다)
 func PageTitle(title string) string {
@@ -427,7 +431,7 @@ func PageTitle(title string) string {
 			t = t[:i]
 		}
 	}
-	t = strings.TrimSuffix(strings.TrimSpace(t), " - 개인")
+	t = edgeProfile.ReplaceAllString(strings.TrimSpace(t), "")
 	if blankPages[strings.ToLower(t)] || len([]rune(t)) < 2 {
 		return ""
 	}
