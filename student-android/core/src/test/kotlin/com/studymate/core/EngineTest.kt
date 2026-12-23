@@ -395,9 +395,9 @@ class EngineTest {
         val rest = ScheduleItem("b", "13:50", "14:00", "휴식", kind = "rest")
         val old = Schedule("2026-03-02", listOf(math, rest))
         assertEquals(emptyList<String>(), Engine.weakened(old, old))
-        assertEquals(emptyList<String>(), Engine.weakened(old, old.copy(items = listOf(math.copy(id = "z", title = "수학 쎈"), ScheduleItem("c", "15:00", "16:00", "영어")))))
+        assertEquals(emptyList<String>(), Engine.weakened(old, old.copy(items = listOf(rest.copy(title = "쉬기"), math, ScheduleItem("c", "15:00", "16:00", "영어")))))
         assertEquals(emptyList<String>(), Engine.weakened(null, old))
-        for (bad in listOf(null, old.copy(items = emptyList()), old.copy(items = listOf(math.copy(requirePhoto = false))), old.copy(items = listOf(math.copy(kind = "rest"))), old.copy(items = listOf(math.copy(end = "13:01")))))
+        for (bad in listOf(null, old.copy(items = emptyList()), old.copy(items = listOf(math.copy(requirePhoto = false))), old.copy(items = listOf(math.copy(kind = "rest"))), old.copy(items = listOf(math.copy(end = "13:01"))), old.copy(items = listOf(math.copy(id = "z"))), old.copy(items = listOf(math.copy(title = "책 펴기"))), old.copy(items = listOf(math.copy(requirePhoto = false), math))))
             assertEquals(listOf("수학 13:00–13:50"), Engine.weakened(old, bad))
     }
 }

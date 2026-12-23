@@ -1081,7 +1081,7 @@ func TestScheduleEmptiedBehindTheTeachersBackIsReported(t *testing.T) {
 	now := at(9, 10)
 	g, _ := newTestGuard(t, &now)
 	cmd := model.Command{Rev: 5}
-	items := g.st.Schedule.Items
+	items, date := g.st.Schedule.Items, "2026-03-02"
 	down := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		doc := func(v any) {
@@ -1094,7 +1094,7 @@ func TestScheduleEmptiedBehindTheTeachersBackIsReported(t *testing.T) {
 		case strings.Contains(r.URL.Path, "/schedules/") && down:
 			w.WriteHeader(503)
 		case strings.Contains(r.URL.Path, "/schedules/"):
-			doc(model.Schedule{Date: "2026-03-02", Items: items})
+			doc(model.Schedule{Date: date, Items: items})
 		default:
 			w.WriteHeader(404)
 		}
@@ -1133,5 +1133,17 @@ func TestScheduleEmptiedBehindTheTeachersBackIsReported(t *testing.T) {
 	}
 	if n := reports(11); n != 1 {
 		t.Fatalf("한 번만 알린다: %d", n)
+	}
+	// 날짜만 바꿔 적어도 오늘 일정이다
+	items, date = full, "2020-01-01"
+	reports(11)
+	if s := g.st.Schedule; s == nil || s.Date != "2026-03-02" {
+		t.Fatalf("안에 적힌 날짜를 믿었다: %+v", s)
+	}
+	// 번호만 바꿔도 알아챈다 (면제받은 일정의 번호를 붙이는 것)
+	items = slices.Clone(full)
+	items[0].ID = "x"
+	if n := reports(11) + reports(3); n != 3 {
+		t.Fatalf("번호를 바꾼 것을 알려야 한다: %d", n)
 	}
 }

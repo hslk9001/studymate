@@ -214,7 +214,8 @@ class FirestoreRest(
     }
 
     // ---- 편의 함수 ----
-    fun schedule(date: String): Schedule? = getJson<Schedule>("schedules/$date")?.bounded()
+    /** 날짜는 문서 이름을 믿는다. 안에 적힌 날짜만 바꿔서 일정이 없는 날처럼 만들지 못하게 */
+    fun schedule(date: String): Schedule? = getJson<Schedule>("schedules/$date")?.bounded()?.copy(date = date)
 
     inline fun <reified T> getJson(path: String): T? {
         val d = get(path) ?: return null

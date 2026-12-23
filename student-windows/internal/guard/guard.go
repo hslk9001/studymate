@@ -425,9 +425,7 @@ func (g *Guard) fetch(ctx context.Context) {
 				}
 			}
 			if found {
-				if sch.Date == "" {
-					sch.Date = date
-				}
+				sch.Date = date // 문서 이름을 믿는다. 안에 적힌 날짜만 바꿔서 일정이 없는 날처럼 만들지 못하게
 				g.st.Schedule = &sch
 			} else {
 				g.st.Schedule = nil

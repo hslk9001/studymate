@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,20 +60,20 @@ func CurrentItem(s *model.Schedule, nowMin int) *model.ScheduleItem {
 	return nil
 }
 
-// Weakened: old 에 있던 집중 시간 일정 가운데 사라지거나(시간·종류가 바뀐 것 포함) 인증이 빠진 것. 「수학 13:00–13:50」 (태블릿 Engine.weakened)
+// Weakened: old 에 있던 집중 시간 일정 가운데 사라지거나 바뀐 것. 「수학 13:00–13:50」 (태블릿 Engine.weakened)
+// 번호(id)도 본다: 면제받은 일정의 번호를 붙이면 면제된 것이 된다
 func Weakened(old, items []model.ScheduleItem) []string {
-	type key struct {
-		start, end   string
-		focus, proof bool
-	}
-	of := func(i model.ScheduleItem) key { return key{i.Start, i.End, i.IsFocus(), i.NeedsProof()} }
-	left := map[key]bool{}
-	for _, i := range items {
-		left[of(i)] = true
+	same := func(l []model.ScheduleItem, id string) (out []model.ScheduleItem) {
+		for _, i := range l {
+			if i.ID == id {
+				out = append(out, i)
+			}
+		}
+		return out
 	}
 	var out []string
 	for _, i := range old {
-		if i.IsFocus() && !left[of(i)] {
+		if i.IsFocus() && !slices.Equal(same(items, i.ID), same(old, i.ID)) {
 			out = append(out, i.Title+" "+i.Start+"–"+i.End)
 		}
 	}
