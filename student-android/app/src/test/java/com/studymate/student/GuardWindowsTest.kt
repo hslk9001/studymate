@@ -252,18 +252,21 @@ class GuardWindowsTest {
             if (ok) sent += path
             Response.Builder().request(c.request()).protocol(Protocol.HTTP_1_1).code(if (ok) 200 else 403).message("").body("{}".toResponseBody()).build()
         }.build()
+        // 앞 시험의 틱이 남기는 기록이 섞일 수 있어서 우리가 넣은 것만 센다
+        val mine = listOf("bad", "a", "b")
+        fun left() = java.io.File(Store.filesDir, "outbox").listFiles { f -> f.name.endsWith(".json") }!!.count { "\"submissions/" in it.readText() }
         Outbox.clear()
         try {
-            for (id in listOf("bad", "a", "b")) {
+            for (id in mine) {
                 Outbox.add(OutboxOp(kind = "fs", path = "submissions/$id", strings = mapOf("data" to "{}"), createdAt = Clock.now()))
                 Thread.sleep(2) // 파일 이름의 시각으로 순서를 매긴다
             }
             Outbox.flush(pairing, FirestoreRest(pairing, http))
-            assertEquals(3, Outbox.size())
+            assertEquals(3, left())
             closed = false
             Outbox.flush(pairing, FirestoreRest(pairing, http))
-            assertEquals(listOf("a", "b"), sent)
-            assertEquals(0, Outbox.size())
+            assertEquals(listOf("a", "b"), sent.filter { it in mine })
+            assertEquals(0, left())
         } finally {
             Outbox.clear()
         }

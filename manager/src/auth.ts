@@ -6,7 +6,7 @@
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, deleteUser, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
-import { getFirestore, collection, doc, getDoc, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getFirestore, collection, doc, getDoc, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, connectFirestoreEmulator, type DocumentSnapshot, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
 import { devFlag, randomId, safeJson } from './util';
@@ -155,19 +155,28 @@ export interface UserLinks {
   persons: PersonLink[];
 }
 
+function linksOf(snap: DocumentSnapshot): UserLinks {
+  const v = safeJson<Partial<UserLinks>>(snap.exists() ? snap.get('data') : null, {});
+  return { hubs: v.hubs ?? [], persons: v.persons ?? [] };
+}
+
 export async function readLinks(c: FbConfig, uid: string): Promise<UserLinks> {
   try {
-    const snap = await getDoc(doc(handle(c).fs, `users/${uid}`));
-    const v = safeJson<Partial<UserLinks>>(snap.exists() ? snap.get('data') : null, {});
-    return { hubs: v.hubs ?? [], persons: v.persons ?? [] };
+    return linksOf(await getDoc(doc(handle(c).fs, `users/${uid}`)));
   } catch (e) {
     explain(e);
   }
 }
 
-async function writeLinks(c: FbConfig, uid: string, l: UserLinks) {
+/** 서버의 지금 값을 읽어서 고친다. 옛 값으로 덮어쓰면 다른 기기가 방금 저장한 복구용 열쇠(wk)가 사라진다 */
+async function editLinks(c: FbConfig, uid: string, change: (hubs: HubLink[]) => HubLink[]) {
+  const { fs } = handle(c);
+  const ref = doc(fs, `users/${uid}`);
   try {
-    await setDoc(doc(handle(c).fs, `users/${uid}`), { data: JSON.stringify(l), updatedAt: Date.now() });
+    await runTransaction(fs, async (tx) => {
+      const l = linksOf(await tx.get(ref));
+      tx.set(ref, { data: JSON.stringify({ ...l, hubs: change(l.hubs) }), updatedAt: Date.now() });
+    });
   } catch (e) {
     explain(e);
   }
@@ -175,16 +184,14 @@ async function writeLinks(c: FbConfig, uid: string, l: UserLinks) {
 
 /** wk 를 안 주면 예전에 저장한 wk 를 그대로 둔다 */
 export async function linkHub(c: FbConfig, uid: string, hubId: string, label: string, wk?: string) {
-  const l = await readLinks(c, uid);
-  const keep = wk ?? l.hubs.find((h) => h.hubId === hubId)?.wk;
-  l.hubs = [{ hubId, label, at: Date.now(), ...(keep ? { wk: keep } : {}) }, ...l.hubs.filter((h) => h.hubId !== hubId)].slice(0, 10);
-  await writeLinks(c, uid, l);
+  await editLinks(c, uid, (hubs) => {
+    const keep = wk ?? hubs.find((h) => h.hubId === hubId)?.wk;
+    return [{ hubId, label, at: Date.now(), ...(keep ? { wk: keep } : {}) }, ...hubs.filter((h) => h.hubId !== hubId)].slice(0, 10);
+  });
 }
 
 export async function unlinkHub(c: FbConfig, uid: string, hubId: string) {
-  const l = await readLinks(c, uid);
-  l.hubs = l.hubs.filter((h) => h.hubId !== hubId);
-  await writeLinks(c, uid, l);
+  await editLinks(c, uid, (hubs) => hubs.filter((h) => h.hubId !== hubId));
 }
 
 // ---------------------------------------------------------------- invites/{메일}: 학생 구글 계정 초대
