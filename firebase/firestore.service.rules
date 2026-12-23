@@ -65,8 +65,9 @@ service cloud.firestore {
       function open() {
         return fid.size() >= 24 && col != 'managers' && !(col == 'config' && docId == 'meta') && hasMeta(fid) && !blocked(fid);
       }
+      // pushSubs(선생님 기기의 알림 주소)는 선생님만 읽는다
       allow read: if fid.size() >= 24 && col != 'managers'
-        && (col in ['config', 'schedules'] || !blocked(fid));
+        && (col in ['config', 'schedules'] || !blocked(fid)) && (col != 'pushSubs' || teaches(fid));
       allow write: if open() && teaches(fid);
       // 학생 기기가 쓰는 것. 지우기는 없다
       allow create, update: if open()
@@ -100,7 +101,9 @@ service cloud.firestore {
       }
       allow create: if mine();
       allow update: if mine() && resource.data.owner == request.auth.uid;
-      allow delete: if google() && resource.data.owner == request.auth.uid;
+      // 받은 사람도 지울 수 있다: 모르는 사람이 먼저 만든 초대가 진짜 선생님의 초대를 막지 못하게
+      allow delete: if google() && (resource.data.owner == request.auth.uid
+        || (request.auth.token.email_verified == true && request.auth.token.email.lower() == email));
     }
   }
 }

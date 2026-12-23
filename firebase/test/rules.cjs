@@ -59,9 +59,14 @@ async function google() {
   ok((await put(inv, { owner: evil.uid, from: evil.mail, data: '{}' }, evil.h)) === 403 && (await del(inv, evil.h)) === 403, 'another account cannot replace or delete the invite');
   ok((await get(inv, evil.h)) === 403 && (await get(inv)) === 403 && (await get(inv, co.h)) === 200, 'only the invited person (and the sender) reads it');
   ok((await del(inv, own.h)) === 200, 'teacher deletes the invite');
+  await put(inv, { owner: evil.uid, from: evil.mail, data: '{}' }, evil.h);
+  ok((await del(inv, co.h)) === 200 && (await put(inv, { owner: own.uid, from: own.mail, data: '{}' }, own.h)) === 200, 'the invited person clears a stranger\'s invite, so the real teacher can invite');
+  await del(inv, own.h);
   ok((await get(`${P}/config`)) === 200 && (await get(`${P}/managers`, own.h)) === 403, 'config can be listed (encryption, deletion), managers cannot');
   ok((await put(`${P}/config/meta`, { blocked: 'removed' }, J, '?updateMask.fieldPaths=blocked')) === 403 && (await put(`${P}/config/meta`, { blocked: 'removed' }, evil.h, '?updateMask.fieldPaths=blocked')) === 403, 'device and strangers cannot close a space');
   ok((await put(`${P}/config/meta`, { blocked: 'teacher' }, own.h, '?updateMask.fieldPaths=blocked')) === 403, 'teacher can only mark it removed');
+  await put(`${P}/pushSubs/s1`, { endpoint: 'https://fcm.googleapis.com/x' }, own.h);
+  ok((await get(`${P}/pushSubs/s1`)) === 403 && (await get(`${P}/pushSubs`)) === 403 && (await get(`${P}/pushSubs`, own.h)) === 200, "a device cannot read the teacher's push addresses");
   // 막히면 아무도 못 쓴다
   await put(`${P}/config/meta`, { blocked: 1 }, O, '?updateMask.fieldPaths=blocked');
   ok((await put(`${P}/config/command`, { data: '{}' }, own.h)) === 403 && (await put(`${P}/events/b`, { data: '{}' })) === 403, 'blocked space: no writes');

@@ -67,11 +67,18 @@ class GoogleLogin(
         }
     }
 
+    private fun inviteRequest(s: Session) = Request.Builder()
+        .url("$firestoreBase/v1/projects/$projectId/databases/(default)/documents/invites/${s.email.trim().lowercase()}".toHttpUrl())
+        .header("Authorization", "Bearer ${s.idToken}")
+
+    /** 모르는 사람의 초대를 지운다. 남겨 두면 진짜 선생님이 초대를 보낼 수 없다 */
+    fun deleteInvite(s: Session) = http.newCall(inviteRequest(s).delete().build()).execute().use {
+        if (!it.isSuccessful) throw LoginException("초대를 지우지 못했어요 (${it.code})")
+    }
+
     /** 이 메일로 온 초대. 없으면 null */
     fun invite(s: Session): Invite? {
-        val email = s.email.trim().lowercase()
-        val url = "$firestoreBase/v1/projects/$projectId/databases/(default)/documents/invites/$email".toHttpUrl()
-        val req = Request.Builder().url(url).header("Authorization", "Bearer ${s.idToken}").get().build()
+        val req = inviteRequest(s).get().build()
         http.newCall(req).execute().use { res ->
             if (res.code == 404) return null
             val text = res.body?.string() ?: ""

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
-import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf } from '../relay.js';
+import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -112,4 +112,16 @@ test('one space cannot burst past the per-minute limit', () => {
   assert.equal(tooFast('a', t + 100), true);
   assert.equal(tooFast('b', t + 100), false);
   assert.equal(tooFast('a', t + 60000), false);
+});
+
+test('guessing pass keys is stopped before the database is read', () => {
+  const t = 60000 * 200;
+  for (let i = 0; i < 20; i++) {
+    assert.equal(knocking('9.9.9.9', t), false);
+    knocked('9.9.9.9', t);
+  }
+  assert.equal(knocking('9.9.9.9', t), true);
+  assert.equal(knocking('8.8.8.8', t), false);
+  assert.equal(knocking('9.9.9.9', t + 60000), false);
+  assert.equal(clientIp({ 'x-forwarded-for': '1.1.1.1, 9.9.9.9' }), '9.9.9.9'); // 지어낸 앞쪽 주소에 속지 않는다
 });

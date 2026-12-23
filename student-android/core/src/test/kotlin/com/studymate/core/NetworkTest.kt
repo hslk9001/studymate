@@ -338,6 +338,11 @@ class NetworkTest {
         assertEquals("APIKEY", p.apiKey)
         val e = runCatching { g.signIn("x") }.exceptionOrNull()
         assertTrue(e is LoginException && e.message!!.contains("꺼져"))
+        server.takeRequest()
+        server.enqueue(MockResponse().setBody("{}"))
+        g.deleteInvite(s)
+        val r4 = server.takeRequest()
+        assertEquals("DELETE /v1/projects/proj/databases/(default)/documents/invites/kid@example.com Bearer FBTOKEN", "${r4.method} ${r4.path} ${r4.getHeader("Authorization")}")
         server.shutdown()
     }
 

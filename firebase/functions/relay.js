@@ -231,13 +231,21 @@ export function upstreamHeaders(provider, key, inHeaders) {
 export const PER_MINUTE = 40;
 const hits = { minute: 0, by: new Map() };
 // shortcut: 서버 한 대의 메모리에서만 센다. 서버가 여러 대로 늘면 Firestore 나 Redis 로 세기 (돈은 월 한도가 막는다)
-export function tooFast(fid, now) {
+function count(key, now, add = 1) {
   const minute = Math.floor(now / 60000);
   if (hits.minute !== minute) {
     hits.minute = minute;
     hits.by.clear();
   }
-  const n = (hits.by.get(fid) || 0) + 1;
-  hits.by.set(fid, n);
-  return n > PER_MINUTE;
+  const n = (hits.by.get(key) || 0) + add;
+  if (add) hits.by.set(key, n);
+  return n;
 }
+export const tooFast = (fid, now) => count(fid, now) > PER_MINUTE;
+
+/** 없는 통행 키를 바꿔 가며 두드리는 곳은 저장소를 읽기 전에 돌려보낸다 (읽을 때마다 돈이 든다). 맞는 키를 쓰는 기기는 세지 않는다 */
+const KNOCKS = 20;
+export const knocked = (ip, now) => void count(`ip ${ip}`, now);
+export const knocking = (ip, now) => count(`ip ${ip}`, now, 0) >= KNOCKS;
+/** 부른 곳의 주소. 앞쪽 것은 부르는 사람이 지어낼 수 있어서 구글이 붙인 맨 뒤 것을 쓴다 */
+export const clientIp = (headers) => String(headers['x-forwarded-for'] || '').split(',').pop().trim();

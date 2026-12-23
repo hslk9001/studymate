@@ -12,7 +12,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { adminApi, ApiError, enforceModel, isOperator } from './admin.js';
-import { cleanBody, costUsd, dayKey, errorBody, familyFromRequest, monthKey, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
+import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, monthKey, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
 
 initializeApp();
 const db = getFirestore();
@@ -69,15 +69,17 @@ function charge(owner, now, usd, detail = {}) {
 async function reserve(owner, now, usd) {
   await charge(owner, now, usd);
   const [o, used, total] = await db.getAll(db.doc(`owners/${owner}`), db.doc(`usage/${owner}_${monthKey(now)}`), totalRef(now));
-  const no = refusal(o, Number(used.get('usd') || 0) - usd, Number(total.get('usd') || 0) - usd);
+  const no = refusal(o, Number(used.get('usd') || 0) - usd, Number(total.get('usd') || 0) - usd, Number(used.get('byDay')?.[dayKey(now)]?.usd || 0));
   if (no) await charge(owner, now, -usd);
   return no;
 }
-function refusal(o, spent, spentAll) {
+function refusal(o, spent, spentAll, today) {
   const cap = capOf(o.data());
   if (o.get('blocked')) return [403, 'permission_error', '운영자가 이용을 중지한 공간이에요.'];
   if (cap === 0) return [403, 'permission_error', '이 계정은 아직 AI를 쓸 수 없어요. 운영자에게 켜 달라고 해 주세요.'];
   if (spent >= cap) return [429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`];
+  // 통행 키가 새거나 앱이 잘못돼 계속 불러도 하루에 한 달 치를 다 쓰지 못하게. 그 사이 총괄 페이지에서 보고 막을 수 있다
+  if (today >= cap / 2) return [429, 'rate_limit_error', '오늘 AI를 너무 많이 썼어요 (하루에 한 달 한도의 절반까지). 내일 다시 쓸 수 있어요.'];
   if (spentAll >= totalCap()) return [429, 'rate_limit_error', '이번 달 서비스 전체 AI 한도를 다 썼어요. 운영자에게 알려 주세요.'];
   return null;
 }
@@ -98,8 +100,9 @@ export const ai = onRequest(
     cors: true,
     secrets: [ANTHROPIC, OPENAI, GEMINI],
     timeoutSeconds: 180,
-    memory: '512MiB',
-    maxInstances: 20,
+    memory: '1GiB', // 큰 사진 요청이 한꺼번에 와도 넘치지 않게
+    concurrency: 20,
+    maxInstances: 10,
   },
   async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
@@ -122,14 +125,18 @@ async function relay(req, res) {
   if (req.path.startsWith('/admin/')) return admin(req, res);
   const r = route(req.path, req.method);
   if (!r) return send(404, 'not_found', '지원하지 않는 AI 주소예요.');
+  const ip = clientIp(req.headers);
+  if (knocking(ip, Date.now())) return send(429, 'rate_limit_error', '잘못된 요청이 너무 많았어요. 1분 뒤에 다시 해 주세요.');
   const fid = familyFromRequest(req.headers);
   if (!fid) return send(401, 'authentication_error', '통행 키가 없어요. 매니저 앱에서 다시 연결해 주세요.');
   if (tooFast(fid, Date.now())) return send(429, 'rate_limit_error', '한꺼번에 너무 많이 불렀어요. 1분 뒤에 다시 해 주세요.');
   const meta = await docOf(`families/${fid}/config/meta`);
   const owner = String(meta?.owner || '');
-  if (!owner) return send(403, 'permission_error', '등록되지 않은 공간이에요. 선생님이 매니저 앱에 구글로 로그인하면 풀려요.');
-  const stopped = '운영자가 이용을 중지한 공간이에요.';
-  if (meta.blocked) return send(403, 'permission_error', stopped);
+  if (!owner) {
+    knocked(ip, Date.now());
+    return send(403, 'permission_error', '등록되지 않은 공간이에요. 선생님이 매니저 앱에 구글로 로그인하면 풀려요.');
+  }
+  if (meta.blocked) return send(403, 'permission_error', meta.blocked === 'removed' ? '선생님이 지운 공간이에요.' : '운영자가 이용을 중지한 공간이에요.');
   const key = secretValue(r.provider);
   if (!key) return send(503, 'not_configured', `이 서비스는 ${PROVIDER_NAME[r.provider]}를 제공하지 않아요. 선생님이 매니저 앱을 한 번 열면 맞춰져요.`);
 

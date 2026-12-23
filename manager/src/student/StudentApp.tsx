@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, judgePhoto, parseSchedulePhoto, setAiUsageListener, type ParsedSchedule } from '../ai';
-import { bakedFirebase, googleSignIn, myInvite } from '../auth';
+import { bakedFirebase, deleteInvite, googleSignIn, myInvite } from '../auth';
 import { Loading, Modal, Spinner, Toasts } from '../components';
 import { Icon } from '../icons';
 import { isLoginReturn } from '../loginReturn';
@@ -146,7 +146,11 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
         return;
       }
       // 누구나 남의 메일로 초대를 만들 수 있으니, 아는 선생님인지 학생이 확인한다
-      if (!confirm(`「${inv.managerName}」${inv.from ? ` (${inv.from})` : ''} 의 초대예요. 아는 선생님이 맞나요?\n\n연결하면 이 선생님이 내 일정, 인증 사진, 질문을 볼 수 있어요.`)) return;
+      if (!confirm(`「${inv.managerName}」${inv.from ? ` (${inv.from})` : ''} 의 초대예요. 아는 선생님이 맞나요?\n\n연결하면 이 선생님이 내 일정, 인증 사진, 질문을 볼 수 있어요.`)) {
+        // 남겨 두면 진짜 선생님이 초대를 보낼 수 없다
+        if (confirm('모르는 사람의 초대면 지울까요?\n\n지우면 아는 선생님이 다시 초대할 수 있어요.')) await deleteInvite(fb, user.email!);
+        return;
+      }
       onDone({ cfg: { projectId: fb.projectId, apiKey: fb.apiKey, fid: inv.fid }, deviceId: randomId(16), name: inv.name, at: Date.now() });
     } catch (e) {
       setErr(friendly(e));

@@ -62,7 +62,7 @@ object Flows {
     fun googleReady() = BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
     /** 구글로 로그인 → 선생님이 이 메일로 만든 초대를 찾아 연결. 반환: 오류 문구 또는 null */
-    suspend fun googleSignIn(activity: Context, confirm: suspend (com.studymate.core.Invite) -> Boolean): String? {
+    suspend fun googleSignIn(activity: Context, confirm: suspend (com.studymate.core.Invite) -> Boolean?): String? {
         val token = try {
             val cm = androidx.credentials.CredentialManager.create(activity)
             val option = com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
@@ -87,7 +87,11 @@ object Flows {
                 val s = g.signIn(token)
                 val inv = g.invite(s) ?: return@withContext "${s.email} 로 온 초대가 없어요. 선생님에게 매니저 앱 → 사람 관리에서 이 메일을 등록해 달라고 해 주세요."
                 // 누구나 남의 메일로 초대를 만들 수 있으니, 아는 선생님인지 학생이 확인한다
-                if (!confirm(inv)) null else pairWith(activity, g.pairing(inv))
+                when (confirm(inv)) {
+                    true -> pairWith(activity, g.pairing(inv))
+                    false -> { g.deleteInvite(s); "모르는 사람의 초대를 지웠어요. 아는 선생님에게 다시 초대해 달라고 해 주세요." }
+                    null -> null
+                }
             } catch (e: IOException) {
                 e.message ?: "인터넷 연결을 확인해 주세요."
             }

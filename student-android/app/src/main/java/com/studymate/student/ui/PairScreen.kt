@@ -39,16 +39,16 @@ fun PairScreen() {
     var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var invite by remember { mutableStateOf<Pair<Invite, CompletableDeferred<Boolean>>?>(null) }
+    var invite by remember { mutableStateOf<Pair<Invite, CompletableDeferred<Boolean?>>?>(null) }
 
     invite?.let { (inv, answer) ->
-        val reply = { ok: Boolean -> invite = null; answer.complete(ok); Unit }
+        val reply = { ok: Boolean? -> invite = null; answer.complete(ok); Unit }
         AlertDialog(
-            onDismissRequest = { reply(false) },
+            onDismissRequest = { reply(null) },
             title = { Text("아는 선생님이 맞나요?") },
             text = { Text("「${inv.managerName}」${if (inv.from.isBlank()) "" else " (${inv.from})"} 의 초대예요.\n\n연결하면 이 선생님이 내 일정, 인증 사진, 질문, 앱 사용을 볼 수 있어요.") },
             confirmButton = { TextButton({ reply(true) }) { Text("맞아요, 연결") } },
-            dismissButton = { TextButton({ reply(false) }) { Text("취소") } },
+            dismissButton = { TextButton({ reply(false) }) { Text("모르는 사람이에요") } },
         )
     }
 
@@ -57,7 +57,7 @@ fun PairScreen() {
         busy = true
         error = ""
         scope.launch {
-            val err = Flows.googleSignIn(ctx) { inv -> CompletableDeferred<Boolean>().also { invite = inv to it }.await() }
+            val err = Flows.googleSignIn(ctx) { inv -> CompletableDeferred<Boolean?>().also { invite = inv to it }.await() }
             busy = false
             if (err != null) error = err
         }
