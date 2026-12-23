@@ -35,6 +35,9 @@ async function google() {
   for (const d of ['schedules/2026-12-24', 'submissions/a', 'events/a', 'qna/a', 'qnaPhotos/a', 'notebook/a', 'devices/a', 'aiUsage/a', 'digests/a', 'notify/a']) {
     ok((await put(`${P}/${d}`, { data: '{}' })) === 200, `device writes ${d}`);
     ok((await del(`${P}/${d}`)) === 403, `device cannot delete ${d}`);
+    const log = /^(events|aiUsage|notify)/.test(d);
+    ok((await put(`${P}/${d}`, { data: '{}' })) === 200, `device may resend ${d}`);
+    ok((await put(`${P}/${d}`, { data: '{"x":1}' })) === (log ? 403 : 200), `device ${log ? 'cannot rewrite' : 'updates'} ${d}`);
   }
   for (const d of ['config/command', 'config/settings', 'config/secrets', 'config/meta', 'schedules/2026-12-24', 'qna/a']) ok((await get(`${P}/${d}`)) === 200, `device reads ${d}`);
   // 많이 쌓이는 기록은 크기를 본다. 앱이 자르는 만큼(글 2000자·자료 8000자를 잠근 것)은 통과한다

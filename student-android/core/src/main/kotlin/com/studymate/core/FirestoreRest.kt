@@ -119,6 +119,8 @@ class FirestoreRest(
         val req = Request.Builder().url(url(path)).patch(body.toRequestBody(JSON_TYPE)).build()
         http.newCall(req).execute().use { res ->
             if (!res.isSuccessful) {
+                // 갔는데 답만 못 받아 다시 보낸 기록이면 다 된 것이다. 서비스 규칙은 기록을 남기기만 하고 고치지는 못하게 한다 (firestore.service.rules)
+                if (res.code == 403 && path.substringBefore('/') in setOf("events", "aiUsage", "notify") && runCatching { get(path) }.getOrNull() != null) return
                 throw FirestoreException("PATCH $path → ${res.code} ${res.body?.string()?.take(200)}", res.code)
             }
         }

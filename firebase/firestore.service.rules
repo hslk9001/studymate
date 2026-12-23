@@ -87,9 +87,10 @@ service cloud.firestore {
             .join('').size() <= (col == 'aiUsage' ? 5000 : 50000);
       }
       // 학생 기기가 쓰는 것. 지우기는 없다
-      allow create, update: if open()
-        && (col in ['schedules', 'submissions', 'qna', 'qnaPhotos', 'notebook', 'devices', 'digests']
-          || (col in ['events', 'aiUsage', 'notify'] && small()));
+      allow create, update: if open() && col in ['schedules', 'submissions', 'qna', 'qnaPhotos', 'notebook', 'devices', 'digests'];
+      // 기록은 남기기만 한다: 「보호 기능 꺼짐」 같은 기록을 학생이 나중에 고쳐 써서 없애지 못하게
+      allow create: if open() && col in ['events', 'aiUsage', 'notify'] && small();
+      allow update: if open() && col in ['events', 'aiUsage', 'notify'] && request.resource.data == resource.data; // 답을 못 받아 똑같이 다시 보낸 것
     }
 
     // 이번 달 AI 사용액: 서버만 쓰고, 본인 것만 읽는다

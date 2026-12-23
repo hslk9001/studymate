@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -74,6 +75,25 @@ class NetworkTest {
         assertEquals(listOf(true, false), g.map { it.correct })
         val r2 = AppJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertEquals("low", r2["output_config"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        server.shutdown()
+    }
+
+    /** 서비스 규칙은 기록을 고쳐 쓰지 못하게 한다. 이미 간 기록을 다시 보내 403 이 와도 대기열이 막히면 안 된다 */
+    @Test
+    fun resentRecordCountsAsSent() {
+        val server = MockWebServer()
+        server.start()
+        val fs = FirestoreRest(Pairing("p", "k", "f".repeat(24)), baseUrl = server.url("/").toString().trimEnd('/'))
+        server.enqueue(MockResponse().setResponseCode(403))
+        server.enqueue(MockResponse().setBody("""{"name":"x","fields":{}}"""))
+        fs.set("events/a", mapOf("type" to "tamper"))
+        // 정말로 막힌 것(기록이 거기 없음)과 고칠 수 있는 문서는 그대로 실패로 알린다
+        server.enqueue(MockResponse().setResponseCode(403))
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertEquals(403, assertThrows(FirestoreException::class.java) { fs.set("events/b", emptyMap()) }.code)
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertEquals(403, assertThrows(FirestoreException::class.java) { fs.set("devices/a", emptyMap()) }.code)
+        assertEquals(5, server.requestCount)
         server.shutdown()
     }
 
