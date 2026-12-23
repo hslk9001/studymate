@@ -62,11 +62,25 @@ async function google() {
   await put(inv, { owner: evil.uid, from: evil.mail, data: '{}' }, evil.h);
   ok((await del(inv, co.h)) === 200 && (await put(inv, { owner: own.uid, from: own.mail, data: '{}' }, own.h)) === 200, 'the invited person clears a stranger\'s invite, so the real teacher can invite');
   await del(inv, own.h);
-  ok((await get(`${P}/config`)) === 200 && (await get(`${P}/managers`, own.h)) === 403, 'config can be listed (encryption, deletion), managers cannot');
+  ok((await get(`${P}/config`)) === 200 && (await get(`${P}/managers`, co.h)) === 403, 'config can be listed (encryption, deletion), managers only by the owner');
   ok((await put(`${P}/config/meta`, { blocked: 'removed' }, J, '?updateMask.fieldPaths=blocked')) === 403 && (await put(`${P}/config/meta`, { blocked: 'removed' }, evil.h, '?updateMask.fieldPaths=blocked')) === 403, 'device and strangers cannot close a space');
   ok((await put(`${P}/config/meta`, { blocked: 'teacher' }, own.h, '?updateMask.fieldPaths=blocked')) === 403, 'teacher can only mark it removed');
   await put(`${P}/pushSubs/s1`, { endpoint: 'https://fcm.googleapis.com/x' }, own.h);
   ok((await get(`${P}/pushSubs/s1`)) === 403 && (await get(`${P}/pushSubs`)) === 403 && (await get(`${P}/pushSubs`, own.h)) === 200, "a device cannot read the teacher's push addresses");
+  // 주인이 공동 관리자를 내보내고 매니저 코드를 바꾸면 옛 코드로는 다시 못 들어온다
+  const put2 = (h) => put(`${P}/managers/${co.uid}`, { proof, at: 3 }, h);
+  ok((await get(`${P}/managers`, own.h)) === 200 && (await del(`${P}/managers/${co.uid}`, evil.h)) === 403 && (await del(`${P}/managers/${co.uid}`, own.h)) === 200, 'only the owner removes a co-manager');
+  await put(`${P}/config/meta`, { hub: sha(sha('new')) }, own.h, '?updateMask.fieldPaths=hub');
+  ok((await put(`${P}/config/command`, { data: '{}' }, co.h)) === 403 && (await put2(co.h)) === 403, 'removed co-manager cannot write or come back with the old code');
+  await put(`${P}/config/meta`, { hub: hubHash }, own.h, '?updateMask.fieldPaths=hub');
+  ok((await put2(co.h)) === 200, 'with the right code again');
+  // 모든 기기 로그아웃 (owners/{uid}.since)
+  const cap = `owners/${own.uid}`, sec = Math.floor(Date.now() / 1000);
+  await put(cap, { since: sec + 60 }, O);
+  ok((await put(`${P}/config/command`, { data: '{}' }, own.h)) === 403 && (await get(`users/${own.uid}`, own.h)) === 403 && (await get(`${P}/pushSubs`, own.h)) === 403, 'a login older than "log out everywhere" is refused');
+  await put(cap, { since: sec - 60 }, O);
+  ok((await put(`${P}/config/command`, { data: '{}' }, own.h)) === 200 && (await get(`users/${own.uid}`, own.h)) === 404, 'a newer login works');
+  ok((await put(cap, { since: 0 }, own.h)) === 403, 'only the server writes it');
   // 운영자가 내보낸 계정은 남의 공간의 공동 관리자 자리와 초대로도 못 들어온다
   const cmd = `${P}/config/command`;
   ok((await put(cmd, { data: '{}' }, co.h)) === 200, 'co-manager writes');

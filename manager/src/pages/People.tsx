@@ -16,6 +16,7 @@ export function People() {
   const [adding, setAdding] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [showHub, setShowHub] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState('');
   const [pwKey, setPwKey] = useState(0); // 저장한 뒤 비밀번호 칸을 비운다
@@ -52,6 +53,25 @@ export function People() {
     const u = user ?? (await a.googleSignIn(fb));
     setUser(u);
     return u;
+  }
+
+  async function renewHub() {
+    if (locked && !pw) throw new Error(PW_ERROR);
+    const a = await loadAuth();
+    let u = user!;
+    if (!(await a.freshLogin(u))) u = await a.googleSignIn(fb);
+    if (!(await a.ownsSpace(fb, u, hub.cfg.hubId))) throw new Error('이 사람 목록을 처음 만든 구글 계정으로만 할 수 있어요.');
+    let others: string[] = [];
+    const next = await hub.renewHub(async (n, fids) => {
+      others = await a.evictManagers(fb, u, fids);
+      await a.linkHub(fb, u.uid, n.hubId, `${global.managerName}의 사람 목록 (${people.length}명)`, n.key && (await wrapKey(n.key, pw)));
+    });
+    saveHubConfig(next);
+    await a.unlinkHub(fb, u.uid, hub.cfg.hubId).catch(() => {});
+    await a.endSessions(fb).catch(() => alert('매니저 코드는 새로 만들었지만 다른 기기의 구글 로그인은 끊지 못했어요. 구글 계정 → 보안에서 잃어버린 기기를 로그아웃해 주세요.'));
+    const names = people.filter((p) => others.includes(p.id)).map((p) => p.name).join(', ');
+    if (names) alert(`${names}: 함께 관리하던 사람이 추가한 학생이에요. 설정 → 기기 → 「연결 코드 새로 만들기」까지 눌러야 그 사람이 완전히 끊겨요.`);
+    location.reload();
   }
 
   return (
@@ -150,7 +170,9 @@ export function People() {
             {locked && (
               <>
                 <p class="muted small">복구 비밀번호는 새 기기에서 되찾을 때 필요해요. 잊으면 아무도 못 풀어요. 여기서 새로 저장하면 예전 비밀번호는 못 써요.</p>
-                <NewPassword key={pwKey} onChange={setPw} />
+                <div class="form">
+                  <NewPassword key={pwKey} onChange={setPw} />
+                </div>
               </>
             )}
             <div class="row wrap">
@@ -222,6 +244,25 @@ export function People() {
             </button>
             <p class="alert warn small">이 코드는 모든 학생을 관리할 수 있는 열쇠예요. 학생 기기나 남에게 주지 마세요.</p>
           </div>
+        )}
+        {isService() && user && (
+          <>
+            <p class="muted small">코드가 다른 사람에게 알려졌거나 매니저 기기를 잃어버렸다면 새로 만드세요. 다른 매니저 기기가 모두 끊겨요.</p>
+            <button class="btn ghost small danger-text" onClick={() => setRenewing(!renewing)}>
+              {renewing ? '닫기' : '매니저 코드 새로 만들기'}
+            </button>
+            {renewing && (
+              <div class="subcard form">
+                <p class="small">
+                  학생 기기와 기록은 그대로예요. 복구 비밀번호는 새로 정하고, 끝나면 이 기기도 구글로 다시 로그인해요. 잃어버린 기기에서 학생 기록까지 빼 갔을까 걱정되면, 학생마다 「설정 → 기기 → 연결 코드 새로 만들기」도 눌러 주세요.
+                </p>
+                {locked && <NewPassword onChange={setPw} />}
+                <button class="btn danger" disabled={busy} onClick={() => act(renewHub)}>
+                  {busy ? '바꾸는 중…' : '새로 만들고 다른 기기 모두 끊기'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
 

@@ -397,6 +397,32 @@ export class Hub {
     await this.removePerson(id);
   }
 
+  /**
+   * 서비스 모드에서 매니저 코드가 새 나갔거나 매니저 기기를 잃어버렸을 때: 사람 목록을 새 공간·새 키로 옮기고 옛 공간을 닫는다.
+   * onCopied: 공동 관리자를 내보내고 계정에 새 링크를 저장한다. 거기까지 안 되면 옛 목록이 그대로 산다.
+   */
+  async renewHub(onCopied: (next: HubConfig, fids: string[]) => Promise<void>): Promise<HubConfig> {
+    const people = await this.readPeople();
+    const fids = [...people, ...this.parked].map((p) => p.id);
+    const next: HubConfig = { ...this.cfg, hubId: randomId(28), ...(this.cfg.key ? { key: newKey() } : {}) };
+    const h = new Hub(next);
+    try {
+      await claimSpaces([next.hubId], next.hubId);
+      await this.db.copyTo(h.db);
+      await h.db.writeJson('config/secrets', passSecrets(next.hubId));
+      await claimSpaces(fids, next.hubId); // 옛 코드로는 공동 관리자가 될 수 없게
+      for (const p of people) await this.person(p.id).clearPushSubs(); // 잃어버린 기기로 알림이 가지 않게
+      await onCopied(next, fids);
+    } catch (e) {
+      await h.db.wipe().catch(() => {});
+      throw e;
+    } finally {
+      await h.close();
+    }
+    await this.db.wipe();
+    return next;
+  }
+
   /** 기기 연결을 모두 끊고, 기록을 전부 지우고, 공간을 닫은 다음 목록에서 뺀다. 중간에 끊기면 목록에 남아서 다시 누를 수 있다 */
   async removePerson(id: string) {
     await this.clear(id);
@@ -772,6 +798,9 @@ export class Db {
   }
   async deletePushSub(id: string) {
     await deleteDoc(this.ref(`pushSubs/${id}`));
+  }
+  async clearPushSubs() {
+    for (const d of (await getDocsFromServer(collection(this.fs, `${this.base()}/pushSubs`))).docs) await deleteDoc(d.ref);
   }
 
   /** 학생 웹앱: 기기 상태 올리기 */

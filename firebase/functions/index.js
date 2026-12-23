@@ -117,6 +117,7 @@ async function relay(req, res) {
     return res.status(200).type('application/json').send(JSON.stringify({ key: k.publicKey }));
   }
   if (req.path.startsWith('/admin/')) return admin(req, res);
+  if (req.path === '/session/end' && req.method === 'POST') return endSessions(req, res);
   const r = route(req.path, req.method);
   if (!r) return send(404, 'not_found', '지원하지 않는 AI 주소예요.');
   const ip = clientIp(req.headers);
@@ -190,16 +191,28 @@ async function relay(req, res) {
   res.status(up.status).type('application/json').send(text);
 }
 
+/** 요청에 든 로그인 토큰. true: 로그아웃시킨(취소된) 로그인도 거절한다 */
+const signedIn = (req) =>
+  getAuth()
+    .verifyIdToken(String(req.headers.authorization || '').replace(/^bearer\s+/i, ''), true)
+    .catch(() => null);
+
+/** 「매니저 코드 새로 만들기」: 이 계정으로 로그인한 기기를 모두 로그아웃시킨다 (부른 기기도) */
+async function endSessions(req, res) {
+  const send = (code, o) => res.status(code).type('application/json').send(JSON.stringify(o));
+  const me = await signedIn(req);
+  // 켜 둔 채 잃어버린 기기로는 못 하게 방금 로그인한 사람만
+  if (!me || Date.now() / 1000 - me.auth_time > 600) return send(401, { error: '구글로 다시 로그인해 주세요.' });
+  await getAuth().revokeRefreshTokens(me.uid);
+  await db.doc(`owners/${me.uid}`).set({ since: Math.floor(Date.now() / 1000) }, { merge: true });
+  return send(200, {});
+}
+
 /** 총괄 페이지 (admin.js). 운영자의 구글 로그인 토큰이 있어야 한다 */
 async function admin(req, res) {
   const send = (code, o) => res.status(code).type('application/json').send(JSON.stringify(o));
-  let me = null;
-  try {
-    // true: 로그아웃시킨(취소된) 로그인도 거절한다
-    me = await getAuth().verifyIdToken(String(req.headers.authorization || '').replace(/^bearer\s+/i, ''), true);
-  } catch {
-    return send(401, { error: '구글로 다시 로그인해 주세요.' });
-  }
+  const me = await signedIn(req);
+  if (!me) return send(401, { error: '구글로 다시 로그인해 주세요.' });
   if (!isOperator(me, OPERATOR_EMAIL.value())) return send(403, { error: '이 계정은 운영자가 아니에요.' });
   // 켜 둔 채 잃어버린 기기에서 들어오지 못하게 하루에 한 번은 다시 로그인한다
   if (Date.now() / 1000 - me.auth_time > 24 * 3600) return send(401, { error: '로그인한 지 하루가 지났어요. 구글로 다시 로그인해 주세요.' });

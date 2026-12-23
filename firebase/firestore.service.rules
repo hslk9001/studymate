@@ -34,7 +34,12 @@ service cloud.firestore {
 
     // 구글로 로그인한 사람만 (이메일·익명 가입으로 계정을 마구 만들지 못하게)
     function google() {
-      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com' && !loggedOut();
+    }
+    // 「매니저 코드 새로 만들기」 전에 한 로그인인지 (서버가 owners/{uid}.since 를 적는다). 로그아웃시킨 기기의 토큰도 한 시간은 살아 있어서 여기서 막는다
+    function loggedOut() {
+      let mine = /databases/$(database)/documents/owners/$(request.auth.uid);
+      return exists(mine) && get(mine).data.get('since', 0) > request.auth.token.auth_time;
     }
 
     match /families/{fid}/config/meta {
@@ -58,6 +63,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['proof', 'at'])
         && hashing.sha256(request.resource.data.proof).toHexString().lower() == meta(fid).hub;
       allow delete: if google() && request.auth.uid == uid;
+      // 주인은 공동 관리자를 내보낼 수 있다
+      allow read, delete: if google() && meta(fid).owner == request.auth.uid;
     }
 
     // 공간 안의 문서. 읽기는 공간 id 를 아는 기기, 쓰기는 주인이 등록된 공간만
@@ -82,7 +89,7 @@ service cloud.firestore {
     match /service/ai {
       allow get: if true;
     }
-    // 선생님별 한도(capUsd)와 퇴장(blocked). 총괄 페이지 → 서버만 쓴다
+    // 선생님별 한도(capUsd), 퇴장(blocked), 이 시각 뒤에 로그인한 기기만(since). 서버만 쓴다
     match /owners/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
     }

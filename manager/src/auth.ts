@@ -6,11 +6,11 @@
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, deleteUser, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getFirestore, collection, doc, getDoc, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
 import { devFlag, randomId, safeJson } from './util';
-import { authAppName, isService } from './service';
+import { AI_BASE, authAppName, isService } from './service';
 
 export interface FbConfig {
   projectId: string;
@@ -282,6 +282,29 @@ export async function claimSpaces(c: FbConfig, fids: string[], hubId: string): P
   }
 }
 
+/** 이 공간들의 공동 관리자를 모두 내보낸다. 주인만 할 수 있다: 공동 관리자가 추가한 공간은 못 하고 돌려준다 */
+export async function evictManagers(c: FbConfig, u: User, fids: string[]): Promise<string[]> {
+  const { fs } = handle(c);
+  const notMine: string[] = [];
+  try {
+    for (const fid of fids) {
+      if (!(await ownsSpace(c, u, fid))) notMine.push(fid);
+      else for (const d of (await getDocsFromServer(collection(fs, `families/${fid}/managers`))).docs) await deleteDoc(d.ref);
+    }
+  } catch (e) {
+    explain(e);
+  }
+  return notMine;
+}
+
+/** 이 계정으로 로그인한 기기를 모두 로그아웃시킨다 (이 기기도) */
+export async function endSessions(c: FbConfig) {
+  const { auth } = handle(c);
+  const r = await fetch(`${AI_BASE}/session/end`, { method: 'POST', headers: { authorization: `Bearer ${await auth.currentUser!.getIdToken()}` } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  await signOut(auth);
+}
+
 const blockPaths = (uid: string, hubId: string | null) => [`owners/${uid}`, ...(hubId ? [`families/${hubId}/config/meta`] : [])];
 
 /** 운영자가 이 선생님(또는 이 공간)을 내보냈으면 cb. 기기에 남은 예전 값은 믿지 않는다 (되돌린 뒤에도 막힌 것으로 보인다) */
@@ -292,11 +315,11 @@ export function watchBlocked(c: FbConfig, uid: string, hubId: string, cb: () => 
   );
   return () => offs.forEach((f) => f());
 }
-/** 지금 막혀 있는지. 못 읽으면(인터넷 없음, 예전 규칙) 아니라고 본다. 진짜로 막는 것은 서버 규칙이다 */
-export async function isBlocked(c: FbConfig, uid: string, hubId: string | null): Promise<boolean> {
+/** 지금 막혀 있는지: 운영자가 막았으면 'blocked', 선생님이 이 사람 목록을 닫았으면 'closed'. 못 읽으면(인터넷 없음, 예전 규칙) 아니라고 본다. 진짜로 막는 것은 서버 규칙이다 */
+export async function isBlocked(c: FbConfig, uid: string, hubId: string | null): Promise<'' | 'blocked' | 'closed'> {
   const { fs } = handle(c);
-  const r = await Promise.all(blockPaths(uid, hubId).map((p) => getDoc(doc(fs, p)).then((s) => !!s.get('blocked'), () => false)));
-  return r.some(Boolean);
+  const r = await Promise.all(blockPaths(uid, hubId).map((p) => getDoc(doc(fs, p)).then((s) => s.get('blocked'), () => null)));
+  return r.some((b) => b && b !== 'removed') ? 'blocked' : r.includes('removed') ? 'closed' : '';
 }
 
 /** 이번 달 서비스 AI 사용액과 한도 (서버가 적는다). 없으면 null */

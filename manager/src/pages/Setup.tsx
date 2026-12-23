@@ -213,10 +213,12 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
             <div class="alert">이 계정에 저장된 사람 목록이 없어요. 원래 쓰던 기기에서 「사람 관리 → 구글 계정에 저장」을 눌러 주세요.</div>
           )}
           {hubs?.some((h) => h.wk) && (
-            <label>
-              복구 비밀번호 <span class="muted small">(자물쇠 표시된 목록)</span>
-              <input type="password" autocomplete="current-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
-            </label>
+            <div class="form">
+              <label>
+                복구 비밀번호 <span class="muted small">(자물쇠 표시된 목록)</span>
+                <input type="password" autocomplete="current-password" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
+              </label>
+            </div>
           )}
           <div class="choice-list">
             {(hubs ?? []).map((h) => (

@@ -168,7 +168,7 @@ export function App() {
  * 예전부터 쓰던 공간(진짜 키가 들어 있음)은 서버 주소·통행 키로 바꾼다.
  */
 function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDisconnect: () => void; children: preact.ComponentChildren }) {
-  const [state, setState] = useState<'check' | 'login' | 'fail' | 'ready' | 'blocked'>('check');
+  const [state, setState] = useState<'check' | 'login' | 'fail' | 'ready' | 'blocked' | 'closed'>('check');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -177,7 +177,8 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
     const c = a.bakedFirebase()!;
     const u = await a.currentUser(c);
     if (!u) return setState('login');
-    if (await a.isBlocked(c, u.uid, cfg.hubId)) return setState('blocked');
+    const no = await a.isBlocked(c, u.uid, cfg.hubId);
+    if (no) return setState(no);
     const hub = new Hub(cfg);
     try {
       await hub.syncBlocked();
@@ -241,6 +242,7 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
   };
 
   if (state === 'ready') return <>{children}</>;
+  if (state === 'closed') return <HubClosed onLeave={onDisconnect} />;
   if (state === 'blocked')
     return (
       <div class="center-page">
@@ -284,9 +286,25 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
   );
 }
 
+/** 다른 기기에서 매니저 코드를 새로 만들었거나 계정을 지웠다 */
+function HubClosed({ onLeave }: { onLeave: () => void }) {
+  return (
+    <div class="center-page">
+      <div class="card">
+        <h2>이 기기의 연결이 끊겼어요</h2>
+        <p class="muted">선생님이 매니저 코드를 새로 만들었거나 계정을 지웠어요. 내 계정이면 구글로 다시 로그인하고, 함께 관리하던 기기면 새 매니저 코드를 받아 주세요.</p>
+        <button class="btn primary" onClick={onLeave}>
+          처음으로
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; onDisconnect: () => void }) {
   const hub = useMemo(() => new Hub(cfg), [cfg]);
   const [people, setPeople] = useState<Person[] | null>(null);
+  const [gone, setGone] = useState(false);
   const [global, setGlobal] = useState<GlobalSettings>(defaultGlobal());
   const [hubSecrets, setHubSecrets] = useState<Secrets>({ claudeApiKey: '' });
   const [selected, setSelected] = useState(loadSelectedPerson());
@@ -296,7 +314,10 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
 
   useEffect(() => {
     const u1 = hub.watchPeople(
-      (list) => setPeople(list),
+      (list, exists) => {
+        setPeople(list);
+        setGone(isService() && !exists && !hub.db.wiped);
+      },
       (e) => setLoadErr(e.message),
     );
     const u2 = hub.watchGlobal(setGlobal);
@@ -377,7 +398,9 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     );
   }
   if (!people) return <Loading />;
+  if (gone) return <HubClosed onLeave={onDisconnect} />;
   if (people.length === 0) {
+    if (hub.db.wiped) return <Loading />; // 이 기기에서 지우거나 옮기는 중
     return <FirstPerson hub={hub} global={global} toast={toast} onAdded={(id) => selectPerson(id, { tab: 'settings', section: 'devices' })} onCancel={disconnect} />;
   }
   const person = people.find((p) => p.id === selected) ?? people[0];
