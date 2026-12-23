@@ -21,7 +21,7 @@ export function Review({ date }: { date: string }) {
   return (
     <div class="page">
       <DateNav date={date} onChange={(d) => go('review', { date: d })} />
-      <div class="row">
+      <div class="row" style={{ marginBottom: '12px' }}>
         <label class="toggle">
           <input type="checkbox" checked={showAttempts} onChange={(e) => setShowAttempts((e.target as HTMLInputElement).checked)} />
           AI가 반려한 사진도 보기 {hidden > 0 && !showAttempts ? `(${hidden}장)` : ''}
