@@ -48,7 +48,7 @@ import java.time.LocalTime
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
+@Config(sdk = [35], qualifiers = "ko-rKR-w1280dp-h800dp-land-mdpi")
 class ShotTest {
     @get:Rule val rule = createComposeRule()
 
@@ -123,7 +123,7 @@ class ShotTest {
         shot("home") { HomeScreen(state(now), now, Nav()) }
     }
 
-    @Test @Config(qualifiers = "w1280dp-h1900dp-mdpi")
+    @Test @Config(qualifiers = "ko-rKR-w1280dp-h1900dp-mdpi")
     fun homeFull() {
         val now = at(16, 42)
         shot("home-full") { HomeScreen(state(now), now, Nav()) }

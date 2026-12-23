@@ -84,7 +84,7 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
                         p.parsed.items.forEachIndexed { i, it ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(keep.getOrElse(i) { true }, { v -> if (i < keep.size) keep[i] = v })
-                                Text("${it.start}~${it.end}", fontSize = 15.sp, color = C.Muted, modifier = Modifier.width(110.dp))
+                                Text("${it.start}~${it.end}", fontSize = 15.sp, color = C.Muted, modifier = Modifier.width(textWidth(110.dp)))
                                 Column(Modifier.weight(1f)) {
                                     Text(it.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                     val tags = listOf(it.subject, it.detail).filter { s -> s.isNotBlank() && s != "기타" } +

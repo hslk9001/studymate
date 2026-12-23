@@ -143,7 +143,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                         }
                         sch?.items?.forEach { item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${item.start}~${item.end}", fontSize = 14.sp, color = C.Muted, modifier = Modifier.width(104.dp))
+                                Text("${item.start}~${item.end}", fontSize = 14.sp, color = C.Muted, modifier = Modifier.width(textWidth(104.dp)))
                                 Text(item.title, fontSize = 15.sp, modifier = Modifier.weight(1f))
                                 if (item.needsPhoto) MiniTag("인증")
                                 if (item.needsQuiz) MiniTag("퀴즈")
@@ -175,7 +175,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                                 .padding(vertical = 10.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.width(56.dp)) {
+                            Column(Modifier.width(textWidth(56.dp))) {
                                 Text(item.start, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
                                 Text(item.end, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Muted)
                             }

@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.student.Clock
@@ -100,8 +102,13 @@ object C {
     val Brand: Brush get() = SolidColor(Primary)
 }
 
+// 한국어를 낱말 중간에서 줄바꿈하지 않게 (「있 / 어요」). 예전 안드로이드에서는 그냥 무시된다
+private val Phrase = LineBreak.Paragraph.copy(wordBreak = LineBreak.WordBreak.Phrase)
+
 private val Type = Typography().let { t ->
     t.copy(
+        bodyLarge = t.bodyLarge.copy(lineBreak = Phrase),
+        bodyMedium = t.bodyMedium.copy(lineBreak = Phrase),
         headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
         headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
         headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
@@ -139,6 +146,10 @@ fun StudyTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/** 시각처럼 줄이 바뀌면 안 되는 글의 칸 너비. 태블릿 글자 크기를 키우면 같이 넓어진다 */
+@Composable
+fun textWidth(width: Dp): Dp = width * LocalDensity.current.fontScale
 
 @Composable
 fun rememberNow(periodMs: Long = 1000): State<Long> = produceState(Clock.now()) {

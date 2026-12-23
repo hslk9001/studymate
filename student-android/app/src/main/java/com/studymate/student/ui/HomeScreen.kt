@@ -519,7 +519,7 @@ private fun Timetable(st: LocalState, items: List<ScheduleItem>, minute: Int, mi
                         .alpha(if (past) 0.5f else 1f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.width(54.dp)) {
+                    Column(Modifier.width(textWidth(54.dp))) {
                         Text(item.start, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Text)
                         Text(item.end, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Muted)
                     }
