@@ -357,4 +357,33 @@ class EngineTest {
         val old = Pairing.parse("SM1." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("""{"p":"a","k":"b","f":"abcdefghijklmnopqrstuvwxyz12","m":"bogus"}""".toByteArray()))!!
         assertEquals("", old.mode)
     }
+
+    /** 저장소에서 어떤 이상한 값이 와도 잠금 판단이 멈추면(앱이 죽으면) 안 된다 */
+    @Test
+    fun oddDocumentsNeverCrash() {
+        val r = java.util.Random(7)
+        fun <T> pick(vararg v: T): T = v[r.nextInt(v.size)]
+        fun time() = pick("09:00", "24:00", "23:59", "00:00", "25:00", "99:99", "", "-1:00", "아홉시", "9:5", " 10:30 ", "10:30:00")
+        fun num() = pick(0, 1, -1, 3, 1000, Int.MAX_VALUE, Int.MIN_VALUE)
+        fun long() = pick(0L, -1L, 1L, day, Long.MAX_VALUE, Long.MIN_VALUE)
+        fun word() = pick("", " ", "수학", "a", "🔥", "null", "0".repeat(500))
+        repeat(20_000) {
+            val items = List(r.nextInt(5)) {
+                ScheduleItem(id = pick("", "a", "b"), start = time(), end = time(), title = word(), subject = word(), kind = pick("study", "quiz", "sleep", "", "x"), requirePhoto = r.nextBoolean(), quiz = QuizSpec(mode = word(), count = num()))
+            }
+            val sch = Schedule(date = pick(date, "", "2026-99-99"), items = items)
+            val s = Settings(graceMinutes = num(), maxRetakes = num(), remindBeforeEndMin = num(), repeatEveryMin = num(), distractionLockThreshold = num(), escalation = word())
+            val review = Review(status = pick("approved", "rejected", "exempt", "x"), at = long())
+            val cmd = Command(rev = long(), manualLock = ManualLock(r.nextBoolean(), word(), long()), forgiveRev = long(), reviews = mapOf(key("a") to review))
+            val prog = mapOf(key("a") to ItemProgress(date, "a", attempts = num(), photoState = pick("none", "accepted", "x"), lastSubmittedAt = long(), quizState = pick("pending", "done", "x"), quizScore = num(), distractions = num(), lastNagAt = long()))
+            val inp = input(t(0, 0) + r.nextInt(1440) * 60_000L, prog, cmd, s, pin = long()).copy(schedule = sch)
+            val o = Engine.run(inp)
+            Engine.forgive(inp)
+            Digest.dueMin(sch)
+            Digest.tomorrowLine(sch)
+            Digest.build(date, word(), sch, o.states, o.progress, exams = Exams.upcoming(listOf(Exam("e", word(), pick(date, "+999999999-01-01", "x"))), java.time.LocalDate.parse(date)))
+            Streak.dayResult(date, sch, emptyList(), cmd.reviews, date, num())
+            Streak.reward(RewardGoal(num(), word()), 5, "complete")
+        }
+    }
 }
