@@ -32,7 +32,7 @@ func appID(h uintptr) string {
 		p  *uint16
 		_  uintptr
 	}
-	if r := syscall_(o.vt[5], uintptr(unsafe.Pointer(o)), uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&pv))); r != 0 {
+	if r := syscall_(o.vt[5], uintptr(unsafe.Pointer(o)), uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&pv))); int32(r) < 0 {
 		return fmt.Sprintf("ERR2 %x", r)
 	}
 	defer call(pClear, uintptr(unsafe.Pointer(&pv)))
