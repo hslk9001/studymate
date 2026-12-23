@@ -140,4 +140,25 @@ class GuardWindowsTest {
         show(youtube, window(youtube))
         assertEquals(1, count())
     }
+
+    @Test
+    fun guestUserIsReportedOnceDuringStudyTime() {
+        val app = RuntimeEnvironment.getApplication()
+        val users = shadowOf(app.getSystemService(android.os.UserManager::class.java))
+        fun told(): Int {
+            Sync.otherUser(app, Store.current, Clock.now())
+            return java.io.File(Store.filesDir, "outbox").listFiles().orEmpty().count { "다른 사용자" in it.readText() && "tamper" in it.readText() }
+        }
+        assertEquals(0, told())
+        users.setUserForeground(false)
+        study(kind = "rest")
+        assertEquals("쉬는 시간에는 알리지 않는다", 0, told())
+        study()
+        assertEquals(1, told())
+        assertEquals("바꿔 둔 동안 한 번만", 1, told())
+        users.setUserForeground(true)
+        told()
+        users.setUserForeground(false)
+        assertEquals("돌아왔다가 또 바꾸면 다시", 2, told())
+    }
 }

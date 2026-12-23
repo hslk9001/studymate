@@ -54,7 +54,7 @@ jobs:
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: 테스트
-        run: ./gradlew --no-daemon :core:test
+        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest --tests '*GuardWindowsTest*'
 
       - name: APK 빌드
         env:

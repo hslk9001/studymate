@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.UserManager
 import android.util.Log
 import com.studymate.core.AppJson
 import com.studymate.core.Command
@@ -127,6 +129,7 @@ object Sync {
         lockTransitions(ctx, before, st, now)
         softTransitions(ctx, before, st, now)
         protections(ctx, st)
+        otherUser(ctx, st, now)
         ownerSuspend(ctx, Store.current, now)
         uploadStatus(ctx, fs, Store.current, now, dk)
         refreshStreak(fs, Store.current, now, dk)
@@ -440,6 +443,21 @@ object Sync {
         }
         if (p.deviceOwner && (!old.deviceOwner || !st.protectionsKnown)) Protect.applyOwnerPolicies(ctx)
         if (p != old || !st.protectionsKnown) Store.update { it.copy(protections = p, protectionsKnown = true) }
+    }
+
+    private var awayTold = false
+
+    /**
+     * 태블릿을 게스트나 다른 사용자로 바꾸면 이 앱은 그 화면을 보지도 막지도 못한다. 막아야 할 시간에 그러고 있으면 한 번 알린다.
+     * shortcut: 안드로이드 11 이하에는 물어볼 방법이 없어 넘어간다
+     */
+    internal fun otherUser(ctx: Context, st: LocalState, now: Long) {
+        if (Build.VERSION.SDK_INT < 31 || !st.setupDone || !st.monitors) return
+        if (ctx.getSystemService(UserManager::class.java).isUserForeground) awayTold = false
+        else if (!awayTold && ctx.getSystemService(PowerManager::class.java).isInteractive && (Policy.locked(st, now) || Policy.activeFocus(st, now) != null)) {
+            awayTold = true
+            reportTamper(ctx, "태블릿을 게스트나 다른 사용자로 바꿔서 쓰고 있어요 (그 화면에서는 막지 못해요)")
+        }
     }
 
     /** 기기 소유자 모드: 집중 시간 동안 딴짓 앱을 정지(회색 아이콘, 실행 불가)했다가 끝나면 푼다. */

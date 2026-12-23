@@ -76,7 +76,7 @@ object Protect {
 
     // ---- 기기 소유자(강력 잠금) 모드 ----
 
-    /** 기기 소유자일 때 한 번씩: 잠금 모드 허용, 삭제 막기, 안전 모드 막기 */
+    /** 기기 소유자일 때 한 번씩: 잠금 모드 허용, 삭제 막기, 안전 모드 막기, 게스트·다른 사용자 추가 막기 */
     fun applyOwnerPolicies(ctx: Context) {
         if (!isDeviceOwner(ctx)) return
         val d = dpm(ctx)
@@ -88,6 +88,7 @@ object Protect {
             }
             d.setUninstallBlocked(a, ctx.packageName, true)
             d.addUserRestriction(a, UserManager.DISALLOW_SAFE_BOOT)
+            d.addUserRestriction(a, UserManager.DISALLOW_ADD_USER)
         } catch (e: SecurityException) {
             Log.w("StudyMate", "owner policy", e)
         }
@@ -102,6 +103,7 @@ object Protect {
             setSuspended(ctx, Store.current.suspended, false)
             d.setUninstallBlocked(a, ctx.packageName, false)
             d.clearUserRestriction(a, UserManager.DISALLOW_SAFE_BOOT)
+            d.clearUserRestriction(a, UserManager.DISALLOW_ADD_USER)
             d.setLockTaskPackages(a, arrayOf())
             @Suppress("DEPRECATION")
             d.clearDeviceOwnerApp(ctx.packageName)
