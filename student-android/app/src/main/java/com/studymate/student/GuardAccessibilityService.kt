@@ -3,8 +3,13 @@ package com.studymate.student
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * 잠금과 딴짓 차단을 실제로 하는 곳.
@@ -12,7 +17,8 @@ import android.view.accessibility.AccessibilityEvent
  * - 집중 시간(쉬는 시간 계열이 아닌 일정)이면: 오락 앱(유튜브, 인스타, 게임 등)을 열면 되돌리고 경고한다.
  *   경고를 (잠금 기준 - 1)번 받고도 또 열면 엔진이 잠근다. 선생님한테는 잠길 때 알림이 간다.
  * - 목록에 없는 앱은 AI에게 한 번 물어본다 (AppJudge).
- * 화면 내용은 읽지 않는다. 지금 맨 앞에 뜬 앱의 이름(패키지)만 본다.
+ * - 맨 앞 앱만이 아니라 함께 보이는 창(분할 화면의 옆 칸, 유튜브 같은 작은 창)도 본다.
+ * 화면 내용은 읽지 않는다. 지금 화면에 뜬 앱의 이름(패키지)만 본다.
  */
 class GuardAccessibilityService : AccessibilityService() {
     companion object {
@@ -21,13 +27,22 @@ class GuardAccessibilityService : AccessibilityService() {
         @Volatile var foregroundPkg: String = ""
             private set
 
-        /** 잠금이 막 걸렸을 때 바로 확인하게 한다 */
-        fun enforceNow() {
-            instance?.let { s -> s.foreground()?.let { s.handle(it) } }
+        /** 앱을 바꾸는 동안 두 앱이 잠깐 겹쳐 보이는 시간. 이보다 오래 함께 보이면 따진다 */
+        const val SETTLE_MS = 1_500L
+        /** 옆에 띄워 둔 딴짓 창이 안 닫히면 이만큼 뒤에 한 번 더 센다 */
+        private const val BESIDE_AGAIN_MS = 60_000L
+
+        /** 새 화면이 뜨지 않아도 (잠금이 막 걸렸거나 공부 시간이 시작됐을 때) 지금 화면을 확인하게 한다 */
+        fun enforceNow(delayMs: Long = 0) {
+            instance?.let { s -> s.ui.postDelayed({ s.check(s.foreground()) }, delayMs) }
         }
     }
 
     private var lastBringBack = 0L
+    private val ui = Handler(Looper.getMainLooper())
+    private val recheck = Runnable { check(foreground()) }
+    /** 맨 앞 앱과 함께 보이는 앱 → 따질 시각 */
+    private var beside = emptyMap<String, Long>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -40,8 +55,8 @@ class GuardAccessibilityService : AccessibilityService() {
         val e = event ?: return
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
         val pkg = (if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) e.packageName?.toString() else null)
-            ?: foreground() ?: return
-        handle(pkg)
+            ?: foreground()
+        check(pkg)
     }
 
     private fun foreground(): String? = try {
@@ -50,31 +65,65 @@ class GuardAccessibilityService : AccessibilityService() {
         null
     }
 
-    fun handle(pkg: String) {
-        val ctx: Context = applicationContext
-        if (pkg == packageName) {
-            foregroundPkg = pkg
+    /** 맨 앞 앱(front)과, 함께 보이는 창들을 살핀다 */
+    private fun check(front: String?) {
+        val st = Store.current
+        val clock = Clock.now()
+        val locked = Policy.locked(st, clock)
+        // 화면을 꺼 둔 동안은 켜 두고 나온 앱이 있어도 보고 있는 게 아니다
+        if (!locked && !getSystemService(PowerManager::class.java).isInteractive) return
+        if (front != null) {
+            if (front == packageName || !Policy.isAlwaysAllowed(applicationContext, front)) foregroundPkg = front
+            judge(front)
+        }
+        ui.removeCallbacks(recheck)
+        if (!locked && (!st.monitors || Policy.activeFocus(st, clock) == null)) {
+            beside = emptyMap()
             return
         }
-        if (Policy.isAlwaysAllowed(ctx, pkg)) return
-        foregroundPkg = pkg
+        val wins = try {
+            windows
+        } catch (e: Exception) {
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val side = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { w -> w.root?.packageName?.toString()?.let { it to w } }
+            .filter { (pkg, _) -> pkg != front }
+            .toMap()
+        beside = side.mapValues { (pkg, _) -> beside[pkg] ?: (now + SETTLE_MS) }
+        for ((pkg, w) in side) {
+            if (now < beside.getValue(pkg) || !judge(pkg)) continue
+            beside = beside + (pkg to now + BESIDE_AGAIN_MS)
+            // 우리 앱을 앞으로 가져와도 옆 칸과 작은 창은 남아 있어서 따로 닫는다
+            if (w.isInPictureInPictureMode) w.root?.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
+            else if (wins.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }) performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+        }
+        beside.values.filter { it > now }.minOrNull()?.let { ui.postDelayed(recheck, it - now) }
+    }
+
+    /** 지금 보면 안 되는 앱이면 되돌리고 true */
+    private fun judge(pkg: String): Boolean {
+        val ctx: Context = applicationContext
+        if (Policy.isAlwaysAllowed(ctx, pkg)) return false
         val st = Store.current
-        if (st.pairing == null || !st.setupDone) return
+        if (st.pairing == null || !st.setupDone) return false
         val now = Clock.now()
         if (Policy.locked(st, now)) {
-            if (Policy.isSettings(pkg) && now < st.settingsAllowedUntil) return
+            if (Policy.isSettings(pkg) && now < st.settingsAllowedUntil) return false
             bringBack("")
-            return
+            return true
         }
-        if (!st.monitors) return // 과외용: 앱을 보지 않는다
-        val focus = Policy.activeFocus(st, now) ?: return
+        if (!st.monitors) return false // 과외용: 앱을 보지 않는다
+        val focus = Policy.activeFocus(st, now) ?: return false
         val why = Policy.distractingWhy(ctx, st, pkg)
         if (why != null) {
             Sync.onDistraction(ctx, pkg, focus, why)
             bringBack(pkg)
-        } else if (Policy.needsAiCheck(ctx, st, pkg)) {
-            AppJudge.request(ctx, pkg)
+            return true
         }
+        if (Policy.needsAiCheck(ctx, st, pkg)) AppJudge.request(ctx, pkg)
+        return false
     }
 
     private fun bringBack(blockedPkg: String) {
@@ -102,6 +151,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        ui.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 }

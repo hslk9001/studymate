@@ -1,0 +1,143 @@
+package com.studymate.student
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Application
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import com.studymate.core.LockReason
+import com.studymate.core.Modes
+import com.studymate.core.Pairing
+import com.studymate.core.Schedule
+import com.studymate.core.ScheduleItem
+import com.studymate.core.Settings
+import com.studymate.core.progressKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
+
+/** 맨 앞 앱이 아니어도 함께 보이는 딴짓 창(작은 창·분할 화면 옆 칸)을 잡는지. 실행: ./gradlew :app:testDebugUnitTest --tests '*GuardWindowsTest*' */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class GuardWindowsTest {
+    private val youtube = "com.google.android.youtube"
+    private val book = "com.example.book"
+    private lateinit var guard: GuardAccessibilityService
+    private lateinit var key: String
+
+    @Before
+    fun start() {
+        Clock.onServerTime(1_800_000_000_000L) // 2027-01-15 17:00. 이제 시각이 시험용 시계를 따라 흐른다
+        Store.init(RuntimeEnvironment.getApplication())
+        val day = Clock.today().toString()
+        key = progressKey(day, "a")
+        study()
+        guard = Robolectric.buildService(GuardAccessibilityService::class.java).create().get()
+    }
+
+    private fun study(kind: String = "study", mode: String = Modes.STRONG, locked: Boolean = false) {
+        val day = Clock.today().toString()
+        Store.update {
+            LocalState(
+                pairing = Pairing("demo", "demo", "f".repeat(24), mode = mode), deviceId = "t", setupDone = true,
+                settings = Settings(aiAppCheck = false, distractionLockThreshold = 3),
+                schedules = mapOf(day to Schedule(day, listOf(ScheduleItem("a", "00:00", "24:00", "수학", "수학", kind = kind)))),
+                lockReasons = if (locked) listOf(LockReason(type = "manual")) else emptyList(),
+            )
+        }
+    }
+
+    private val closed = mutableListOf<String>()
+
+    private fun window(pkg: String, pip: Boolean = false): AccessibilityWindowInfo {
+        val root = AccessibilityNodeInfo().apply { packageName = pkg }
+        shadowOf(root).setOnPerformActionListener { action, _ -> (action == AccessibilityNodeInfo.ACTION_DISMISS).also { if (it) closed += pkg } }
+        val w = AccessibilityWindowInfo()
+        shadowOf(w).apply { setType(AccessibilityWindowInfo.TYPE_APPLICATION); setRoot(root); setPictureInPicture(pip) }
+        return w
+    }
+
+    private fun show(front: String, vararg all: AccessibilityWindowInfo) {
+        shadowOf(guard).setRootInActiveWindow(AccessibilityNodeInfo().apply { packageName = front })
+        shadowOf(guard).setWindows(all.toList())
+        guard.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    }
+
+    private fun later(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
+    private fun count() = Store.current.progress[key]?.distractions ?: 0
+
+    @Test
+    fun smallVideoWindowIsClosedAndCountedOnce() {
+        val pip = window(youtube, pip = true)
+        show(book, window(book), pip)
+        assertEquals("앱을 바꾸는 동안 잠깐 겹친 것은 세지 않는다", 0, count())
+        later(2_000)
+        assertEquals(1, count())
+        assertEquals(listOf(youtube), closed)
+        assertEquals(youtube, shadowOf(guard).nextStartedActivity?.getStringExtra(MainActivity.EXTRA_BLOCKED))
+        repeat(5) { show(book, window(book), pip); later(6_000) }
+        assertEquals("안 닫혀도 1분에 한 번만 센다", 1, count())
+        later(40_000)
+        assertEquals(2, count())
+    }
+
+    @Test
+    fun windowThatGoesAwayInTimeIsNotCounted() {
+        show(book, window(book), window(youtube))
+        later(500)
+        show(book, window(book))
+        later(5_000)
+        assertEquals(0, count())
+    }
+
+    @Test
+    fun splitScreenIsClosedOnlyWhenThereIsOne() {
+        val divider = AccessibilityWindowInfo().also { shadowOf(it).setType(AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER) }
+        show(book, window(book), window(youtube))
+        later(2_000)
+        assertEquals(emptyList<Int>(), shadowOf(guard).globalActionsPerformed)
+        study()
+        show(book, window(book))
+        show(book, window(book), window(youtube), divider)
+        later(2_000)
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN), shadowOf(guard).globalActionsPerformed)
+    }
+
+    @Test
+    fun lockedTabletClosesAnySmallWindow() {
+        study(locked = true)
+        val pip = window(book, pip = true)
+        show(guard.packageName, window(guard.packageName), pip)
+        later(2_000)
+        assertEquals(listOf(book), closed)
+        assertNotNull(shadowOf(guard).nextStartedActivity)
+        assertEquals(0, count())
+    }
+
+    @Test
+    fun restTimeAndTutorModeDoNotLook() {
+        for ((kind, mode) in listOf("rest" to Modes.STRONG, "study" to Modes.TUTOR)) {
+            study(kind, mode)
+            show(youtube, window(youtube), window(youtube, pip = true))
+            later(5_000)
+            assertEquals(0, count())
+            assertNull(shadowOf(guard).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun frontAppIsCountedAtOnce() {
+        show(youtube, window(youtube))
+        assertEquals(1, count())
+    }
+}

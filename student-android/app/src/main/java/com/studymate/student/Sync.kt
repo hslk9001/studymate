@@ -136,7 +136,8 @@ object Sync {
 
         Alarms.schedule(ctx, o.nextWakeAt)
         Notifier.refreshOngoing(ctx)
-        if (Policy.locked(Store.current, now)) GuardAccessibilityService.enforceNow()
+        // 공부 시간이 되기 전부터 켜 둔 영상도 걸리게 늘 본다. 방금 우리 앱을 앞으로 가져왔으면 화면이 바뀔 틈을 준다
+        GuardAccessibilityService.enforceNow(if (Policy.locked(Store.current, now)) 0 else GuardAccessibilityService.SETTLE_MS)
         Qna.maybeRefresh(ctx, fs, now)
         Updater.maybeCheck(ctx)
     }
