@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -358,6 +359,24 @@ func installService(exe string) error {
 	return nil
 }
 
+var safeBootKeys = []string{
+	`SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\` + serviceName,
+	`SYSTEM\CurrentControlSet\Control\SafeBoot\Network\` + serviceName,
+}
+
+// registerSafeMode: 안전 모드에서도 서비스가 켜지게 한다 (선생님에게 알리려고. guard.OnSafeMode)
+func registerSafeMode() {
+	for _, key := range safeBootKeys {
+		k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, key, registry.SET_VALUE)
+		if err != nil {
+			log.Printf("안전 모드 등록 실패: %v", err)
+			return
+		}
+		_ = k.SetStringValue("", "Service")
+		k.Close()
+	}
+}
+
 func withService(f func(*mgr.Service) error) error {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -447,7 +466,9 @@ func doUninstall() (string, error) {
 		return "", fmt.Errorf("서비스를 지우지 못했어요: %v", err)
 	}
 	killProcesses(func(exe string) bool { return strings.EqualFold(exe, exeName) }, windows.GetCurrentProcessId())
-	_ = registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
+	for _, key := range append(safeBootKeys, uninstallKey) {
+		_ = registry.DeleteKey(registry.LOCAL_MACHINE, key)
+	}
 	_ = os.RemoveAll(dir)
 	inst := installDir()
 	self, _ := os.Executable()

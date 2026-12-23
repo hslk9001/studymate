@@ -604,6 +604,20 @@ func TestUninstallNotifiesOnceAndStopIsQuiet(t *testing.T) {
 	}
 }
 
+// 안전 모드: 선생님에게 알리고, 못 보냈으면 남겨 둔다. 잠그지는 않는다 (고칠 길)
+func TestSafeModeIsReportedAndKeptWhenOffline(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	g.BaseURL = "http://127.0.0.1:1"
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	g.OnSafeMode(ctx)
+	b, _ := json.Marshal(g.st.Outbox)
+	if n := strings.Count(string(b), "안전 모드로 켰어요"); n < 2 {
+		t.Fatalf("기록과 알림이 있어야 함: %s", b)
+	}
+}
+
 // ---------------------------------------------------------------- AI 판단
 
 type fakeAI struct {

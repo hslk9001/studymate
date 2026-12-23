@@ -1186,6 +1186,27 @@ func (g *Guard) OnPortTaken(exe string) {
 	go g.Kick()
 }
 
+// OnSafeMode: 윈도우를 안전 모드로 켰다. 알리기만 하고 잠그거나 막지 않는다: 지킴이가 고장 났을 때 PC 를 고칠 길이다.
+// 인터넷이 없는 안전 모드면 다음에 보통으로 켰을 때 보낸다.
+func (g *Guard) OnSafeMode(ctx context.Context) {
+	g.mu.Lock()
+	if g.cfg.Paired() {
+		g.eventLocked("tamper", "💻 PC를 안전 모드로 켰어요 (안전 모드에서는 잠금과 차단이 안 돼요)", nil)
+		g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 안전 모드", Message: "PC를 안전 모드로 켰어요. 안전 모드에서는 잠금과 차단이 안 돼요.", Priority: 4})
+		g.saveLocked()
+	}
+	g.mu.Unlock()
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		g.flushOutbox(ctx)
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+}
+
 // OnServiceStopping: 관리자가 서비스를 멈출 때 (학생 계정은 못 한다)
 func (g *Guard) OnServiceStopping(ctx context.Context, shutdown bool) {
 	g.mu.Lock()

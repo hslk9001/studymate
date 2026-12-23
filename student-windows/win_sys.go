@@ -332,6 +332,9 @@ func battery() (int, bool) {
 	return int(s.Percent), s.ACLine == 1
 }
 
+// safeMode: 윈도우를 안전 모드로 켰는지 (SM_CLEANBOOT)
+func safeMode() bool { return call(pGetSystemMetrics, 67) != 0 }
+
 // osName: "Windows 11 Home 24H2 (26100)"
 func osName() string {
 	v := windows.RtlGetVersion()

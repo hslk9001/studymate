@@ -65,21 +65,8 @@ func runService() int {
 	return 0
 }
 
-func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
-	st <- svc.Status{State: svc.StartPending}
-	dir := dataDir()
-	_ = os.MkdirAll(dir, 0o700)
-	cleanupOldExe()
-	s.plat = &winPlatform{}
-	s.g = guard.New(dir, s.plat)
-	s.wake = make(chan struct{}, 1)
-	s.agents = map[uint32]*agentProc{}
-	s.quickCrashes = map[uint32]int{}
-	s.nextSpawn = map[uint32]time.Time{}
-	s.restart = make(chan struct{}, 1)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
+// start: 보통으로 켰을 때 하는 일들
+func (s *service) start(ctx context.Context, wg *sync.WaitGroup) {
 	wg.Add(4)
 	go func() { defer wg.Done(); s.updater(ctx) }()
 	go func() { defer wg.Done(); s.g.Run(ctx) }()
@@ -101,6 +88,31 @@ func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.
 		}
 	}()
 	go func() { defer wg.Done(); s.supervise(ctx) }()
+}
+
+func (s *service) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
+	st <- svc.Status{State: svc.StartPending}
+	dir := dataDir()
+	_ = os.MkdirAll(dir, 0o700)
+	cleanupOldExe()
+	s.plat = &winPlatform{}
+	s.g = guard.New(dir, s.plat)
+	s.wake = make(chan struct{}, 1)
+	s.agents = map[uint32]*agentProc{}
+	s.quickCrashes = map[uint32]int{}
+	s.nextSpawn = map[uint32]time.Time{}
+	s.restart = make(chan struct{}, 1)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	if safeMode() {
+		wg.Go(func() { s.g.OnSafeMode(ctx) })
+	} else {
+		if s.g.State().Paired {
+			registerSafeMode()
+		}
+		s.start(ctx, &wg)
+	}
 
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
 	for {
