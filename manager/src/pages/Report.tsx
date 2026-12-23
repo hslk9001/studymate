@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
-import { addDays, copyText, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingExams } from '../util';
+import { addDays, copyText, dateKey, ddayLabel, koError, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
 import { MonthView } from './Month';
@@ -228,7 +228,7 @@ export function Report({ date }: { date: string }) {
         setReview(saved.review);
         setSentAt(saved.sentAt ?? 0);
       } catch (e) {
-        if (alive) setErr((e as Error).message);
+        if (alive) setErr(koError(e));
       }
     })();
     return () => {

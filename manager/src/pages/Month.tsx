@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { dayResult, type DayResult } from '../outcomes';
 import type { Schedule, Submission } from '../types';
-import { dateKey } from '../util';
+import { dateKey, koError } from '../util';
 import { Icon } from '../icons';
 
 type Lite = Omit<Submission, 'photo'>;
@@ -107,7 +107,7 @@ export function MonthView() {
     const dates = monthDates(month).filter((d) => d <= today);
     Promise.all([db.readSchedulesIn(dates), db.readSubmissionsLite(dates)])
       .then(([schedules, subs]) => alive && setData({ month, schedules, subs }))
-      .catch((e) => alive && setErr((e as Error).message));
+      .catch((e) => alive && setErr(koError(e)));
     return () => {
       alive = false;
     };

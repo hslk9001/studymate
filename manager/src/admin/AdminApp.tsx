@@ -12,7 +12,7 @@ import { shiftMonth, tok } from '../pages/AiUsage';
 import { usdLabel } from '../prices';
 import { AI_BASE, isService } from '../service';
 import { AI_FEATURES, type AiProvider, defaultGlobal, type DeviceMode, MODE_LABEL, PERSON_KIND_LABEL, type PersonKind, type ServiceAi } from '../types';
-import { agoLabel, dateKey } from '../util';
+import { agoLabel, dateKey, koError } from '../util';
 
 interface Use {
   usd: number;
@@ -110,7 +110,7 @@ export function AdminApp() {
         setOk(done);
       } catch (e) {
         if (e instanceof Denied) setDenied(e.message);
-        else setErr((e as Error).message || String(e));
+        else setErr(koError(e));
       } finally {
         setBusy(false);
       }
@@ -123,7 +123,7 @@ export function AdminApp() {
     void currentUser(bakedFirebase()!)
       .then(setUser)
       .catch((e) => {
-        setErr((e as Error).message);
+        setErr(koError(e));
         setUser(null);
       });
   }, []);
@@ -535,7 +535,7 @@ function StudentRow({ s, use, teacherBlocked, busy, change }: { s: Student; use?
           <b>{name}</b> {s.kind && <span class="chip">{PERSON_KIND_LABEL[s.kind as PersonKind] ?? s.kind}</span>} {s.blocked && <span class="chip bad">퇴장</span>}
         </span>
         <span class="row">
-          <button class="btn ghost small" disabled={busy} onClick={() => void call<SpaceStats>(`space?fid=${s.fid}`).then(setStats, (e) => setErr((e as Error).message))}>
+          <button class="btn ghost small" disabled={busy} onClick={() => void call<SpaceStats>(`space?fid=${s.fid}`).then(setStats, (e) => setErr(koError(e)))}>
             활동 보기
           </button>
           {!teacherBlocked && (

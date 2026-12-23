@@ -4,7 +4,7 @@ import type { AiFeature, Person, UsageDoc } from '../types';
 import { AI_FEATURES, PROVIDER_LABEL } from '../types';
 import { costUsd, usdLabel } from '../prices';
 import { modelLabel } from './AiFields';
-import { dateKey } from '../util';
+import { dateKey, koError } from '../util';
 import { Icon } from '../icons';
 
 const FEATURE_LABEL: Record<string, string> = Object.fromEntries(AI_FEATURES.map((f) => [f.id, f.label]));
@@ -47,7 +47,7 @@ export function AiUsageCard() {
     setErr('');
     Promise.all(people.map(async (p) => ({ person: p, list: await hub.person(p.id).readUsage(month) })))
       .then((r) => alive && setRows(r))
-      .catch((e) => alive && setErr((e as Error).message));
+      .catch((e) => alive && setErr(koError(e)));
     return () => {
       alive = false;
     };

@@ -165,7 +165,7 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 		delete(g.aiInFlight, key)
 		if err != nil {
 			g.aiFailedAt[key] = g.now()
-			log.Printf("AI 판단 실패 %s: %v", key, err)
+			log.Printf("AI 판단 실패 %s: %s", key, shortErr(err)) // 주소에 AI 키가 들어 있을 수 있다
 			g.mu.Unlock()
 			return
 		}

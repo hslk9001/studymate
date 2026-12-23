@@ -14,6 +14,7 @@ import (
 	"maps"
 	"math/big"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -470,12 +471,17 @@ func (g *Guard) oddEditLocked(sameRev bool, now int64) {
 	g.pushLocked(pushMsg{Title: "⚠️ " + g.st.Settings.StudentName + ": 다른 곳에서 일정이 바뀌었어요", Message: "없어졌거나 느슨해진 일정\n" + cut(odd, 300) + "\n학생이 앱에서 고친 게 아니면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.", Priority: 4})
 }
 
+// shortErr: 화면에 보일 이유만. url.Error 는 주소(공간 번호가 들어 있다)로 80자를 다 채우므로 속 이유를 꺼낸다
 func shortErr(err error) string {
-	s := err.Error()
-	if len(s) > 80 {
-		s = s[:80]
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
 	}
-	return s
+	r := []rune(err.Error())
+	if len(r) > 80 {
+		r = r[:80]
+	}
+	return string(r)
 }
 
 func (g *Guard) deviceName() string {
