@@ -1102,6 +1102,25 @@ func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
 	}
 }
 
+// 프로그램으로 쉬지 않고 꺼도 기록이 넘쳐서 다른 기록을 밀어내지 않는다
+func TestEndlessKillsDoNotFloodTheRecord(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	for i := 0; i < 600; i++ { // 5초마다 한 번씩 50분
+		g.OnAgentKilled("학생", "loop")
+		now = now.Add(5 * time.Second)
+	}
+	n := 0
+	for _, op := range g.st.Outbox {
+		if op.Strings["type"] == "tamper" {
+			n++
+		}
+	}
+	if n < 10 || n > 16 || g.st.AgentKills != 600 {
+		t.Fatalf("기록 %d개, 센 횟수 %d", n, g.st.AgentKills)
+	}
+}
+
 // 서버(push.js payloadOf)는 제목 600자, 내용 2400자에서 자른다. 잠긴 글이 거기서 잘리면 선생님 기기가 못 푼다
 func TestLongPushStillOpensAfterTheServerCut(t *testing.T) {
 	now := at(9, 10)
