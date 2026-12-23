@@ -124,8 +124,12 @@ class Ai(
                 (Regex("api key|credential|ACCESS_TOKEN_TYPE", RegexOption.IGNORE_CASE).containsMatchIn(msg) || reason.contains("API_KEY") || reason.contains("ACCESS_TOKEN"))
         }
 
+        /** 우리 중계 서버가 쓴 한글 안내 (한도를 다 썼을 때 등). 회사 오류는 영어라 섞이지 않는다 */
+        private fun relayMsg(msg: String): String? = msg.takeIf { Regex("[가-힣]").containsMatchIn(it) }
+
         fun explainGemini(code: Int, raw: String, model: String = ""): String {
             val (msg, status, reason) = errorParts(raw)
+            relayMsg(msg)?.let { return it }
             val tag = (reason.ifBlank { status }).let { if (it.isBlank()) "" else " [$it]" }
             val all = msg + reason
             return when {
@@ -171,6 +175,7 @@ class Ai(
         fun explainOpenAi(code: Int, raw: String): String {
             val e = runCatching { AppJson.parseToJsonElement(raw).jsonObject["error"]?.jsonObject }.getOrNull()
             val msg = e?.get("message")?.jsonPrimitive?.content ?: ""
+            relayMsg(msg)?.let { return it }
             val c = (e?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: (e?.get("type") as? JsonPrimitive)?.content ?: ""
             val tag = if (c.isBlank()) "" else " [$c]"
             return when {
@@ -344,16 +349,18 @@ class Ai(
         val blocks = parts.map { p -> if (p is Part.Image) image(p.b64) else text((p as Part.Text).text) }
         val msg = try {
             client.beta().messages().create(buildParams(system, blocks, schema, effort))
-        } catch (e: UnauthorizedException) {
-            throw AiException("Claude API 키가 맞지 않아요", e)
-        } catch (e: PermissionDeniedException) {
-            throw AiException("이 API 키로는 ${model} 모델을 쓸 수 없어요", e)
-        } catch (e: RateLimitException) {
-            throw AiException("요청이 너무 많아요. 잠시 뒤에 다시 해 주세요", e)
-        } catch (e: BadRequestException) {
-            throw AiException("Claude 요청 오류: ${e.message}", e)
         } catch (e: AnthropicServiceException) {
-            throw AiException("Claude 서버 오류 (${e.statusCode()})", e)
+            val ours = runCatching { e.body().asObject().get()["error"]!!.asObject().get()["message"]!!.asStringOrThrow() }.getOrNull()?.let(::relayMsg)
+            throw AiException(
+                ours ?: when (e) {
+                    is UnauthorizedException -> "Claude API 키가 맞지 않아요"
+                    is PermissionDeniedException -> "이 API 키로는 ${model} 모델을 쓸 수 없어요"
+                    is RateLimitException -> "요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
+                    is BadRequestException -> "Claude 요청 오류: ${e.message}"
+                    else -> "Claude 서버 오류 (${e.statusCode()})"
+                },
+                e,
+            )
         } catch (e: AnthropicIoException) {
             throw AiException("인터넷 연결을 확인해 주세요", e)
         }

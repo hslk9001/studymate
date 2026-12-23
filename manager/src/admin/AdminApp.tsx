@@ -45,6 +45,9 @@ interface Teacher {
 interface Overview {
   offered: AiProvider[];
   defaultCapUsd: number;
+  /** 모든 선생님을 합친 한 달 한도와, 한도 계산에 잡힌 값 (예전 서버는 안 보낸다) */
+  totalCapUsd?: number;
+  totalUsd?: number;
   ai: ServiceAi | null;
   teachers: Teacher[];
 }
@@ -207,6 +210,11 @@ export function AdminApp() {
             {err}
           </div>
         )}
+        {data?.totalCapUsd !== undefined && month === dateKey().slice(0, 7) && (data.totalUsd ?? 0) >= data.totalCapUsd * 0.8 && (
+          <div class="alert warn" role="status">
+            {(data.totalUsd ?? 0) >= data.totalCapUsd ? '이번 달 전체 AI 한도를 다 써서 모든 선생님의 AI가 멈췄어요.' : '이번 달 전체 AI 한도의 80%를 넘었어요.'} 늘리려면 서버의 TOTAL_CAP_USD 를 바꿔 다시 배포해요.
+          </div>
+        )}
         {ok && (
           <div class="alert" role="status">
             {ok}
@@ -285,7 +293,9 @@ function Stats({ data, month, setMonth, busy, reload }: { data: Overview; month:
         <div class="stat">
           <span class="stat-label">{label} AI 비용</span>
           <span class="stat-val">{usdLabel(usd)}</span>
-          <span class="stat-sub">{calls.toLocaleString('ko-KR')}번 부름</span>
+          <span class="stat-sub">
+            {calls.toLocaleString('ko-KR')}번 부름{data.totalCapUsd !== undefined ? ` · 전체 한도 $${data.totalCapUsd}` : ''}
+          </span>
         </div>
       </div>
 

@@ -43,9 +43,9 @@ import { othersAttention, usePeopleGlance, type Glance } from './glance';
 
 // 서비스 모드: 새 공간에 쓰기 전에 로그인한 선생님을 주인으로 등록한다
 if (isService())
-  setSpaceClaimer(async (fids) => {
+  setSpaceClaimer(async (fids, hubId) => {
     const a = await import('./auth');
-    await a.claimSpaces(a.bakedFirebase()!, fids);
+    await a.claimSpaces(a.bakedFirebase()!, fids, hubId);
   });
 
 interface ToastMsg {
@@ -181,7 +181,7 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
     try {
       await hub.syncBlocked();
       const people = await hub.readPeople();
-      await a.claimSpaces(c, [cfg.hubId, ...people.map((p) => p.id)]);
+      await a.claimSpaces(c, [cfg.hubId, ...people.map((p) => p.id)], cfg.hubId);
       const sec = await hub.readSecrets();
       const g = await hub.readGlobal();
       if (!isPassKey(sec.claudeApiKey) || !g.aiBase) await hub.saveGlobal(g);

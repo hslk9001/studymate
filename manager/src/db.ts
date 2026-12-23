@@ -1,4 +1,4 @@
-import { initializeApp, type FirebaseApp, deleteApp } from 'firebase/app';
+import { initializeApp, getApps, type FirebaseApp, deleteApp } from 'firebase/app';
 import {
   getFirestore,
   doc,
@@ -45,7 +45,7 @@ import {
   emptyCommand,
 } from './types';
 import { upgradeModels } from './models';
-import { AI_BASE, isService, passSecrets } from './service';
+import { AI_BASE, authAppName, isService, passSecrets } from './service';
 import { addDays, b64urlDecode, b64urlEncode, dateKey, randomId, safeJson } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 
@@ -147,12 +147,13 @@ export function parseHubCode(code: string): HubConfig | null {
 }
 
 // 서비스 모드: 새 공간에 쓰기 전에 주인(config/meta)을 등록한다 (app.tsx 가 로그인한 선생님으로 채운다)
-let spaceClaimer: ((fids: string[]) => Promise<void>) | null = null;
-export function setSpaceClaimer(fn: ((fids: string[]) => Promise<void>) | null) {
+type SpaceClaimer = (fids: string[], hubId: string) => Promise<void>;
+let spaceClaimer: SpaceClaimer | null = null;
+export function setSpaceClaimer(fn: SpaceClaimer | null) {
   spaceClaimer = fn;
 }
-export async function claimSpaces(fids: string[]) {
-  if (spaceClaimer) await spaceClaimer(fids);
+export async function claimSpaces(fids: string[], hubId: string) {
+  if (spaceClaimer) await spaceClaimer(fids, hubId);
 }
 
 /** 서비스 모드에서는 공간에 진짜 키를 두지 않고 그 공간의 통행 키와 서버 주소를 둔다 */
@@ -318,7 +319,7 @@ export class Hub {
     // 사람 목록이 잠겨 있으면 새 사람도 처음부터 잠근다 (키는 잠긴 목록에만 저장된다)
     const p: Person = { id: randomId(28), name: name.trim() || '학생', kind, defaultMode, createdAt: Date.now(), ...(this.cfg.key ? { key: newKey() } : {}) };
     if (p.key) this.keys.set(p.id, p.key);
-    await claimSpaces([p.id]);
+    await claimSpaces([p.id], this.cfg.hubId);
     const d = this.person(p.id);
     const s: Settings = { ...defaultSettings(), ...(base ?? {}), studentName: p.name };
     // 과외 학생은 기본으로 잠금 없이, PIN 없이 시작
@@ -379,7 +380,7 @@ export async function migrateLegacy(old: LocalConfig): Promise<HubConfig> {
   const hub: HubConfig = { projectId: old.projectId, apiKey: old.apiKey, hubId: randomId(28) };
   const h = new Hub(hub);
   try {
-    await claimSpaces([hub.hubId, old.fid]);
+    await claimSpaces([hub.hubId, old.fid], hub.hubId);
     const d = h.person(old.fid);
     const s = { ...defaultSettings(), ...(await d.readJson<Partial<Settings>>('config/settings', {})) };
     const sec = await d.readSecrets();
@@ -412,7 +413,8 @@ export class LockedError extends Error {
 // 같은 Firebase 프로젝트의 공간(사람)들은 Firestore 연결 하나를 같이 쓴다.
 // 사람마다 따로 열면 연결이 너무 많아져서 브라우저가 기다리게 된다.
 interface SharedFs {
-  app: FirebaseApp;
+  /** 다 쓰면 닫을 앱. 로그인 앱을 빌려 쓰는 중이면 없다 */
+  app?: FirebaseApp;
   fs: Firestore;
   refs: number;
 }
@@ -420,6 +422,9 @@ const sharedFs = new Map<string, SharedFs>();
 let appSeq = 0;
 
 function acquireFs(cfg: { projectId: string; apiKey: string }): SharedFs {
+  // 서비스 모드: 구글로 로그인한 앱으로 읽고 써야 규칙이 선생님인 줄 안다
+  const signedIn = isService() ? getApps().find((a) => a.name === authAppName(cfg.projectId)) : undefined;
+  if (signedIn) return { fs: getFirestore(signedIn), refs: 1 };
   const key = `${cfg.projectId}|${cfg.apiKey}`;
   let s = sharedFs.get(key);
   if (!s) {
@@ -438,22 +443,25 @@ function acquireFs(cfg: { projectId: string; apiKey: string }): SharedFs {
   return s;
 }
 
-async function releaseFs(cfg: { projectId: string; apiKey: string }) {
-  const key = `${cfg.projectId}|${cfg.apiKey}`;
-  const s = sharedFs.get(key);
-  if (!s) return;
-  if (--s.refs > 0) return;
-  sharedFs.delete(key);
+async function releaseFs(s: SharedFs) {
+  if (--s.refs > 0 || !s.app) return;
+  for (const [k, v] of sharedFs) if (v === s) sharedFs.delete(k);
   await deleteApp(s.app);
 }
 
 export class Db {
   readonly fs: Firestore;
+  private shared: SharedFs;
   private closed = false;
   private k: Key | null;
 
-  constructor(readonly cfg: LocalConfig) {
-    this.fs = acquireFs(cfg).fs;
+  /** student: 학생 웹이 연 공간 */
+  constructor(
+    readonly cfg: LocalConfig,
+    private student = false,
+  ) {
+    this.shared = acquireFs(cfg);
+    this.fs = this.shared.fs;
     this.k = keyOf(cfg.key);
   }
 
@@ -477,7 +485,7 @@ export class Db {
   async close() {
     if (this.closed) return;
     this.closed = true;
-    await releaseFs(this.cfg);
+    await releaseFs(this.shared);
   }
 
   private base() {
@@ -560,6 +568,8 @@ export class Db {
     return this.watchJson<Command>('config/command', emptyCommand(), (c) => cb(normCommand(c)));
   }
   async bump(mutate: (c: Command) => Command | void) {
+    // 서비스 규칙에서 명령은 선생님만 쓴다. 학생이 바꾼 것은 다른 기기가 10분 안에 스스로 다시 받는다
+    if (this.student && isService()) return;
     const ref = this.ref('config/command');
     await runTransaction(this.fs, async (tx) => {
       const snap = await tx.get(ref);

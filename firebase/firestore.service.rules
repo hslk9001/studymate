@@ -5,6 +5,8 @@ rules_version = '2';
 // 바뀐 점
 //   - 새 공간은 구글로 로그인한 선생님만 만든다: 공간마다 config/meta {owner: 선생님 uid} 가 먼저 있어야 쓸 수 있다.
 //   - meta 는 처음 한 번만 만들고 고칠 수 없다 (주인 바꾸기는 관리자만 콘솔에서).
+//   - 설정·잠금 명령·AI 키 자리(config/…)와 지우기는 선생님만 한다: 주인이거나, 매니저 연결 코드로 들어온 공동 관리자
+//     (managers/{uid}). 학생 기기는 공간 id 를 알아도 잠금을 풀거나 기록을 지울 수 없다.
 //   - 운영자가 내보낸 공간(meta.blocked, 서버만 적음)은 쓸 수 없고, 사진·질문·기록도 읽을 수 없다.
 //     config 와 schedules 는 읽게 둔다: 기기가 「연결 끊김」 명령을 받아야 잠금을 풀고 멈춘다.
 //   - config/roster 는 총괄 페이지에 보일 호칭·학생 이름이다 (잠그지 않는다).
@@ -21,19 +23,50 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/owners/$(uid)) && 'blocked' in get(/databases/$(database)/documents/owners/$(uid)).data;
     }
 
+    function meta(fid) {
+      return get(/databases/$(database)/documents/families/$(fid)/config/meta).data;
+    }
+    // 이 공간의 선생님: 주인, 또는 매니저 연결 코드를 가진 공동 관리자
+    function teaches(fid) {
+      return google() && (meta(fid).owner == request.auth.uid
+        || exists(/databases/$(database)/documents/families/$(fid)/managers/$(request.auth.uid)));
+    }
+
+    // 구글로 로그인한 사람만 (이메일·익명 가입으로 계정을 마구 만들지 못하게)
+    function google() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
     match /families/{fid}/config/meta {
       allow get: if fid.size() >= 24;
-      allow create: if request.auth != null && fid.size() >= 24
+      allow create: if google() && fid.size() >= 24
         && request.resource.data.owner == request.auth.uid
         && !teacherBlocked(request.auth.uid)
         && request.resource.data.keys().hasOnly(['owner', 'createdAt']);
+      // hub: 매니저 연결 코드를 가졌다는 증거(proof)의 해시. 공동 관리자를 확인하는 데만 쓴다 (manager/src/auth.ts claimSpaces)
+      allow update: if google() && resource.data.owner == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hub'])
+        && request.resource.data.hub is string && request.resource.data.hub.size() == 64;
     }
 
-    // 공간 안의 문서: id 를 아는 기기는 읽고 쓸 수 있다 (예전과 같음). 단 주인이 등록된 공간만 쓸 수 있다.
+    // 공동 관리자 (보호자 휴대폰처럼 다른 구글 계정). 매니저 연결 코드의 공간 id 를 알아야만 증거를 만들 수 있다
+    match /families/{fid}/managers/{uid} {
+      allow create, update: if google() && request.auth.uid == uid && hasMeta(fid) && !blocked(fid)
+        && request.resource.data.keys().hasOnly(['proof', 'at'])
+        && hashing.sha256(request.resource.data.proof).toHexString().lower() == meta(fid).hub;
+    }
+
+    // 공간 안의 문서. 읽기는 공간 id 를 아는 기기, 쓰기는 주인이 등록된 공간만
     match /families/{fid}/{col}/{docId} {
-      allow read: if fid.size() >= 24 && !(col == 'config' && docId == 'meta')
+      function open() {
+        return fid.size() >= 24 && col != 'managers' && !(col == 'config' && docId == 'meta') && hasMeta(fid) && !blocked(fid);
+      }
+      allow read: if fid.size() >= 24 && col != 'managers' && !(col == 'config' && docId == 'meta')
         && (col in ['config', 'schedules'] || !blocked(fid));
-      allow write: if fid.size() >= 24 && !(col == 'config' && docId == 'meta') && hasMeta(fid) && !blocked(fid);
+      allow write: if open() && teaches(fid);
+      // 학생 기기가 쓰는 것. 지우기는 없다
+      allow create, update: if open()
+        && col in ['schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests', 'notify'];
     }
 
     // 이번 달 AI 사용액: 서버만 쓰고, 본인 것만 읽는다
@@ -50,14 +83,14 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if google() && request.auth.uid == uid;
     }
 
     match /invites/{email} {
-      allow get: if request.auth != null
+      allow get: if google()
         && ((request.auth.token.email_verified == true && request.auth.token.email.lower() == email)
           || resource.data.owner == request.auth.uid);
-      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow create: if google() && request.resource.data.owner == request.auth.uid;
       allow update: if request.auth != null && resource.data.owner == request.auth.uid
         && request.resource.data.owner == request.auth.uid;
       allow delete: if request.auth != null && resource.data.owner == request.auth.uid;

@@ -423,7 +423,7 @@ function GlobalSetup({
       try {
         if (isService()) {
           // 주인 등록 → 공통 설정(서버 주소·통행 키는 saveGlobal 이 채운다) → 내 구글 계정에 묶기
-          await claimSpaces([h.hubId]);
+          await claimSpaces([h.hubId], h.hubId);
           await hub.saveGlobal({ ...g, managerName: name });
           await hub.savePeople([]);
           if (user) await (await loadAuth()).linkHub(fb, user.uid, h.hubId, `${name}의 학생들`, await wrapKey(h.key!, pw));

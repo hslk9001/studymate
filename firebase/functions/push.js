@@ -15,12 +15,17 @@ export function payloadOf(fid, d) {
   return JSON.stringify({ f: fid, t: cut(d.t, 600), b: cut(d.b, 2400), p: Number(d.p) || 3, at: Number(d.at) || Date.now() });
 }
 
-/** 구독 문서가 쓸 만한지 (이상한 주소로 보내지 않게) */
+/** 브라우저 회사들의 푸시 서버. 다른 주소는 받지 않는다 (우리 서버를 시켜 아무 데나 부르게 하지 못하게) */
+const PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)+(push\.apple\.com|notify\.windows\.com))$/;
+
+/** 구독 문서가 쓸 만한지 */
 export function subOf(d) {
   const endpoint = String(d?.endpoint || '');
   const p256dh = String(d?.p256dh || '');
   const auth = String(d?.auth || '');
-  if (!/^https:\/\/[^\s/]+\//.test(endpoint) || !p256dh || !auth) return null;
+  if (!URL.canParse(endpoint) || !p256dh || !auth) return null;
+  const u = new URL(endpoint);
+  if (u.protocol !== 'https:' || u.port || !PUSH_HOST.test(u.hostname)) return null;
   return { endpoint, keys: { p256dh, auth } };
 }
 

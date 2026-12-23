@@ -3,7 +3,7 @@
 // 운영자만 부를 수 있다: OPERATOR_EMAIL 에 적은 구글 계정으로 로그인한 토큰을 여기서 확인한다.
 // 대화(qna)·사진(submissions, qnaPhotos)·일과표 내용은 여기서 읽지 않는다. 개수와 시각만 센다.
 import { FieldValue } from 'firebase-admin/firestore';
-import { monthKey } from './relay.js';
+import { monthKey, PRICES } from './relay.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -43,20 +43,14 @@ export function cleanAi(b, offered) {
 
 /**
  * 운영자가 고른 모델만 쓰게 한다. 기기가 아직 예전 모델을 부르면 그 회사의 기본 모델로 바꿔 보낸다.
- * ai: service/ai 문서 (없으면 그대로 보낸다). 돌려주는 값: { upstream, body, headers, model }
+ * j: cleanBody 를 지난 요청, ai: service/ai 문서 (없으면 가격을 아는 모델만 그대로, 모르는 모델은 null).
+ * 돌려주는 값: { upstream, body, headers, model }
  */
-export function enforceModel(r, rawBody, headers, ai) {
-  const same = { upstream: r.upstream, body: rawBody, headers, model: r.model || '' };
-  let j;
-  try {
-    j = JSON.parse(rawBody?.toString('utf8') || '{}');
-  } catch {
-    return same; // JSON 이 아니면 회사가 400 을 준다
-  }
-  const asked = r.model || String(j?.model || '');
-  same.model = asked;
+export function enforceModel(r, j, headers, ai) {
+  const asked = r.model || String(j.model || '');
+  const same = { upstream: r.upstream, body: JSON.stringify(j), headers, model: asked };
   const base = ai?.[MODEL_FIELD[r.provider]];
-  if (!base) return same;
+  if (!base) return Object.hasOwn(PRICES, asked) ? same : null;
   const allowed = new Set([base, ...Object.values(ai.aiRoutes || {}).filter((x) => x.provider === r.provider).map((x) => x.model || base)]);
   if (allowed.has(asked)) return same;
   const out = { ...same, model: base };
@@ -99,15 +93,16 @@ async function scanSpaces(db) {
   return spaces;
 }
 
-async function overview({ db, auth, offered, defaultCapUsd }, me, query) {
+async function overview({ db, auth, offered, defaultCapUsd, totalCapUsd }, me, query) {
   const month = /^\d{6}$/.test(query.month || '') ? query.month : monthKey();
-  const [spaces, devices, usage, owners, users, ai] = await Promise.all([
+  const [spaces, devices, usage, owners, users, ai, total] = await Promise.all([
     scanSpaces(db),
     db.collectionGroup('devices').select('updatedAt').get(),
     db.collection('usage').where('month', '==', month).get(),
     db.collection('owners').get(),
     db.collection('users').get(),
     db.doc('service/ai').get(),
+    db.doc(`service/usage_${month}`).get(),
   ]);
 
   // 이름표는 선생님 앱이 적은 것이라, 자기 학생을 적은 것을 먼저 믿는다
@@ -176,7 +171,7 @@ async function overview({ db, auth, offered, defaultCapUsd }, me, query) {
       })),
     };
   });
-  return { month, offered, defaultCapUsd, ai: ai.exists ? ai.data() : null, teachers };
+  return { month, offered, defaultCapUsd, totalCapUsd, totalUsd: num(total.get('usd')), ai: ai.exists ? ai.data() : null, teachers };
 }
 
 /** 학생 한 명의 활동 개수 (내용은 안 읽는다) */

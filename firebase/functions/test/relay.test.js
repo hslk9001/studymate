@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
-import { PRICES, costUsd, familyFromRequest, monthKey, priceOf, route, upstreamHeaders, usageOf } from '../relay.js';
+import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -9,7 +9,6 @@ test('pass key from every provider header', () => {
   assert.equal(familyFromRequest({ 'x-api-key': `smp.${FID}` }), FID);
   assert.equal(familyFromRequest({ authorization: `Bearer smp.${FID}` }), FID);
   assert.equal(familyFromRequest({ 'x-goog-api-key': `smp.${FID}` }), FID);
-  assert.equal(familyFromRequest({}, { key: `smp.${FID}` }), FID);
 });
 
 test('real keys and short ids are refused', () => {
@@ -21,7 +20,7 @@ test('real keys and short ids are refused', () => {
 test('only known paths are relayed', () => {
   assert.equal(route('/claude/v1/messages', 'POST').upstream, 'https://api.anthropic.com/v1/messages');
   assert.equal(route('/openai/v1/responses', 'POST').provider, 'openai');
-  assert.equal(route('/openai/v1/chat/completions', 'POST').billable, true);
+  assert.equal(route('/openai/v1/chat/completions', 'POST'), null);
   assert.equal(route('/openai/v1/models', 'GET').billable, false);
   const g = route('/gemini/v1beta/models/gemini-3.8-flash:generateContent', 'POST');
   assert.equal(g.model, 'gemini-3.8-flash');
@@ -53,10 +52,64 @@ test('month key uses Korea time', () => {
 });
 
 test('real key only goes upstream, client key never forwarded', () => {
-  const h = upstreamHeaders('claude', 'REAL', { 'x-api-key': `smp.${FID}`, 'anthropic-beta': 'b1', 'anthropic-dangerous-direct-browser-access': 'true' });
+  const h = upstreamHeaders('claude', 'REAL', { 'x-api-key': `smp.${FID}`, 'anthropic-beta': 'fast-mode-2026-02-01, server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' });
   assert.equal(h['x-api-key'], 'REAL');
-  assert.equal(h['anthropic-beta'], 'b1');
+  assert.equal(h['anthropic-beta'], 'server-side-fallback-2026-07-01');
   assert.equal(h['anthropic-dangerous-direct-browser-access'], undefined);
   assert.equal(upstreamHeaders('openai', 'REAL', { authorization: `Bearer smp.${FID}` }).authorization, 'Bearer REAL');
   assert.equal(upstreamHeaders('gemini', 'REAL', {})['x-goog-api-key'], 'REAL');
+});
+
+const raw = (o) => Buffer.from(JSON.stringify(o));
+
+test('only what our apps send reaches the AI company', () => {
+  const c = cleanBody('claude', raw({
+    model: 'm', max_tokens: 900000, stream: true, speed: 'fast', tools: [{ type: 'web_search_20260318' }], service_tier: 'priority', mcp_servers: [],
+    system: 's', output_config: { effort: 'low', format: { type: 'json_schema' }, task_budget: 1 }, fallbacks: 'default',
+    messages: [{ role: 'user', content: [{ type: 'text', text: '안녕' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'x'.repeat(9000) } }] }],
+  }));
+  assert.deepEqual(Object.keys(c.body).sort(), ['fallbacks', 'max_tokens', 'messages', 'model', 'output_config', 'system']);
+  assert.equal(c.body.max_tokens, 16000);
+  assert.deepEqual(c.body.output_config, { effort: 'low', format: { type: 'json_schema' } });
+  assert.ok(c.inTok > 5000 && c.inTok < 6000); // 사진 한 장 + 글 (사진 글자 수로 세지 않는다)
+
+  const o = cleanBody('openai', raw({ model: 'm', input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'data:image/jpeg;base64,AAAA' }] }], stream: true, background: true, store: true, previous_response_id: 'r', tools: [], max_output_tokens: 8000, reasoning: { effort: 'low' }, text: {} }));
+  assert.deepEqual(Object.keys(o.body).sort(), ['input', 'max_output_tokens', 'model', 'reasoning', 'store', 'text']);
+  assert.equal(o.body.store, false);
+  assert.equal(o.body.max_output_tokens, 8000);
+
+  const g = cleanBody('gemini', raw({ systemInstruction: { parts: [{ text: 's' }] }, contents: [{ role: 'user', parts: [{ text: 'a' }, { inlineData: { mimeType: 'image/jpeg', data: 'AA' } }] }], tools: [{ googleSearch: {} }], generationConfig: { candidateCount: 8, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } } }));
+  assert.deepEqual(g.body.generationConfig, { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' }, maxOutputTokens: 32000 });
+  assert.equal(g.body.tools, undefined);
+});
+
+test('content whose cost cannot be known is refused', () => {
+  const claude = (p) => cleanBody('claude', raw({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: [p] }] }));
+  assert.ok(claude({ type: 'text', text: 'a' }));
+  assert.ok(cleanBody('claude', raw({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: '연결 테스트' }] })));
+  assert.equal(claude({ type: 'document', source: { type: 'url', url: 'https://x/big.pdf' } }), null);
+  assert.equal(claude({ type: 'image', source: { type: 'url', url: 'https://x/a.jpg' } }), null);
+  assert.equal(cleanBody('gemini', raw({ contents: [{ parts: [{ fileData: { fileUri: 'https://youtu.be/x' } }] }] })), null);
+  assert.equal(cleanBody('gemini', raw({ systemInstruction: { parts: [{ fileData: {} }] }, contents: [{ parts: [{ text: 'a' }] }] })), null);
+  assert.equal(cleanBody('openai', raw({ model: 'm', input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'https://x/a.jpg' }] }] })), null);
+  assert.equal(cleanBody('openai', raw({ model: 'm', input: 'text' })), null);
+  for (const bad of ['', 'null', '[]', '{', '{"messages":[]}']) assert.equal(cleanBody('claude', Buffer.from(bad)), null, bad);
+  assert.equal(cleanBody('claude', undefined), null);
+  assert.equal(cleanBody('claude', Buffer.alloc(9 * 1024 * 1024, 32)), null);
+});
+
+test('company errors never carry our key or account to a device', () => {
+  assert.equal(safeError(400, '{"error":{"message":"Unsupported parameter: reasoning.effort"}}'), null);
+  for (const [status, text] of [[401, 'Incorrect API key provided: sk-proj-ab***yz'], [400, 'API key not valid'], [429, 'Rate limit reached for organization org-abc'], [403, 'x'], [500, 'x'], [404, 'x']]) {
+    const e = safeError(status, text);
+    assert.ok(e && !/sk-|org-/.test(e[2]), `${status}`);
+  }
+});
+
+test('one space cannot burst past the per-minute limit', () => {
+  const t = 60000 * 100;
+  for (let i = 0; i < PER_MINUTE; i++) assert.equal(tooFast('a', t + i), false);
+  assert.equal(tooFast('a', t + 100), true);
+  assert.equal(tooFast('b', t + 100), false);
+  assert.equal(tooFast('a', t + 60000), false);
 });

@@ -221,15 +221,22 @@ function fallbackParams(model: string) {
   return FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {};
 }
 
+/** 우리 서버(AI 중계)가 쓴 한글 안내. 회사 오류가 아니므로 그대로 보여 준다 (한도를 다 썼을 때 등) */
+const relayMsg = (msg: unknown) => (AI_BASE && typeof msg === 'string' && /[가-힣]/.test(msg) ? msg : '');
+
 function explainClaude(e: unknown): never {
   if (e instanceof AiError) throw e;
+  if (e instanceof Anthropic.APIError) {
+    const m = relayMsg((e.error as { error?: { message?: string } } | undefined)?.error?.message);
+    if (m) throw new AiError(m);
+  }
   if (e instanceof Anthropic.AuthenticationError) throw new AiError('Claude API 키가 맞지 않아요.');
   if (e instanceof Anthropic.PermissionDeniedError) throw new AiError('이 API 키로는 이 모델을 쓸 수 없어요.');
   if (e instanceof Anthropic.RateLimitError) throw new AiError('잠깐 요청이 너무 많아요. 조금 뒤에 다시 해 주세요.');
   if (e instanceof Anthropic.BadRequestError) throw new AiError(`요청 오류: ${e.message}`);
   if (e instanceof Anthropic.APIError) throw new AiError(`Claude 오류 (${e.status ?? '?'}): ${e.message}`);
   if (e instanceof Anthropic.AnthropicError) throw new AiError('AI 답을 읽지 못했어요. 다시 시도해 주세요.'); // SDK 가 JSON 을 못 읽음
-  throw new AiError(`Claude에 연결하지 못했어요: ${(e as Error)?.message ?? e}`);
+  throw new AiError(AI_BASE ? 'AI 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.' : `Claude에 연결하지 못했어요: ${(e as Error)?.message ?? e}`);
 }
 
 async function claudeStructured<T>(cfg: AiConfig, system: string, parts: Part[], schema: z.ZodType<T>, effort: 'low' | 'medium'): Promise<T> {
@@ -276,6 +283,7 @@ const isKeyRejected = (status: number, j: GeminiError) =>
 /** 구글이 알려 준 오류를 선생님이 고칠 수 있는 말로 바꾼다 */
 export function explainGemini(status: number, j: GeminiError): string {
   const msg = j?.error?.message ?? `HTTP ${status}`;
+  if (relayMsg(msg)) return msg;
   const reason = (j?.error?.details ?? []).map((d) => d.reason).find(Boolean) ?? j?.error?.status ?? '';
   const tag = reason ? ` [${reason}]` : '';
   if (isKeyRejected(status, j))
@@ -316,11 +324,12 @@ async function geminiFetch(rawKey: string, path: string, init?: RequestInit): Pr
   };
   let r = await call(false);
   // 키를 헤더로 보냈는데 거절되거나, 사파리가 응답을 못 읽으면(Load failed) 주소(?key=)로 한 번 더 보내 본다
-  if ('net' in r || (!r.res.ok && isKeyRejected(r.res.status, r.j))) {
+  // (우리 서버로 보낼 때는 하지 않는다: 통행 키가 주소에 남는다)
+  if (!AI_BASE && ('net' in r || (!r.res.ok && isKeyRejected(r.res.status, r.j)))) {
     const r2 = await call(true);
     if (!('net' in r2) || 'net' in r) r = r2;
   }
-  if ('net' in r) throw new AiError(`제미나이에 연결하지 못했어요 (${r.net}). ${GEMINI_NET_HELP}`);
+  if ('net' in r) throw new AiError(AI_BASE ? 'AI 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.' : `제미나이에 연결하지 못했어요 (${r.net}). ${GEMINI_NET_HELP}`);
   if (!r.res.ok) throw new AiError(explainGemini(r.res.status, r.j));
   return r.j;
 }
@@ -378,6 +387,7 @@ class OpenAiHttpError extends AiError {
 /** OpenAI 가 알려 준 오류를 선생님이 고칠 수 있는 말로 바꾼다 */
 export function explainOpenAi(status: number, j: OpenAiError): string {
   const msg = j?.error?.message ?? `HTTP ${status}`;
+  if (relayMsg(msg)) return msg;
   const code = j?.error?.code ?? j?.error?.type ?? '';
   const tag = code ? ` [${code}]` : '';
   if (status === 401) return `OpenAI가 이 키를 받지 않았어요${tag}. platform.openai.com/api-keys 에서 키(sk- 로 시작) 전체를 다시 복사해 넣어 주세요.`;
@@ -402,7 +412,7 @@ async function openaiFetch(rawKey: string, path: string, init?: RequestInit): Pr
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, ...((init?.headers as Record<string, string>) ?? {}) },
     });
   } catch (e) {
-    throw new AiError(`OpenAI에 연결하지 못했어요 (${(e as Error).message || e}). 인터넷 연결과 키를 확인해 주세요.`);
+    throw new AiError(AI_BASE ? 'AI 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.' : `OpenAI에 연결하지 못했어요 (${(e as Error).message || e}). 인터넷 연결과 키를 확인해 주세요.`);
   }
   const j = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) throw new OpenAiHttpError(res.status, j as OpenAiError);

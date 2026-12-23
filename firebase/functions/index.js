@@ -12,7 +12,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { adminApi, ApiError, enforceModel, isOperator } from './admin.js';
-import { costUsd, dayKey, errorBody, familyFromRequest, monthKey, route, upstreamHeaders, usageOf } from './relay.js';
+import { cleanBody, costUsd, dayKey, errorBody, familyFromRequest, monthKey, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
 
 initializeApp();
 const db = getFirestore();
@@ -22,6 +22,8 @@ const OPENAI = defineSecret('OPENAI_API_KEY');
 const GEMINI = defineSecret('GEMINI_API_KEY');
 /** 선생님 한 명(구글 계정)이 한 달에 쓸 수 있는 AI 비용(달러). owners/{uid}.capUsd 로 사람마다 바꿀 수 있다 */
 const CAP = defineString('MONTHLY_CAP_USD', { default: '3' });
+/** 모든 선생님을 합친 한 달 한도(달러). 누가 구글 계정을 여러 개 만들어 써도 여기서 멈춘다 */
+const TOTAL_CAP = defineString('TOTAL_CAP_USD', { default: '30' });
 /** 총괄 페이지(…/admin/)에 들어갈 수 있는 구글 계정. 저장소에 올리지 않는 functions/.env 에 적는다. 비면 아무도 못 들어간다 */
 const OPERATOR_EMAIL = defineString('OPERATOR_EMAIL', { default: '' });
 /** 테스트용: 회사 주소 대신 보낼 곳 (예: http://127.0.0.1:9911). 실제 배포에서는 비워 둔다 */
@@ -40,11 +42,45 @@ async function docOf(path) {
   return data;
 }
 
-const defaultCap = () => {
-  const d = Number(CAP.value());
-  return Number.isFinite(d) ? d : 3;
+const dollars = (p, fallback) => {
+  const v = p.value().trim();
+  return v !== '' && Number(v) >= 0 ? Number(v) : fallback;
 };
+const defaultCap = () => dollars(CAP, 3);
+const totalCap = () => dollars(TOTAL_CAP, 30);
 const capOf = (o) => (Number.isFinite(o?.capUsd) && o.capUsd >= 0 ? o.capUsd : defaultCap());
+
+const totalRef = (now) => db.doc(`service/usage_${monthKey(now)}`);
+
+/** 선생님 사용액과 전체 합계를 같이 고친다. detail: 총괄 페이지에 보일 모델·학생·날짜별 기록 */
+function charge(owner, now, usd, detail = {}) {
+  const add = { usd: FieldValue.increment(usd), updatedAt: now };
+  const b = db.batch();
+  b.set(db.doc(`usage/${owner}_${monthKey(now)}`), { owner, month: monthKey(now), ...add, ...detail }, { merge: true });
+  b.set(totalRef(now), add, { merge: true });
+  return b.commit();
+}
+
+/**
+ * 부르기 전에 「가장 비쌀 때」 값(usd)을 먼저 적은 다음 한도를 본다. 끝나면 실제 값으로 고친다.
+ * 먼저 적고 나서 읽으므로 한꺼번에 몰아 불러도 한도를 넘지 않고, 답을 못 받아 얼마인지 모를 때는 비싼 쪽으로 남는다.
+ * shortcut: 전체 합계를 문서 하나에 적는다. 1초에 여러 번씩 계속 부를 만큼 커지면 나눠 적기
+ */
+async function reserve(owner, now, usd) {
+  await charge(owner, now, usd);
+  const [o, used, total] = await db.getAll(db.doc(`owners/${owner}`), db.doc(`usage/${owner}_${monthKey(now)}`), totalRef(now));
+  const no = refusal(o, Number(used.get('usd') || 0) - usd, Number(total.get('usd') || 0) - usd);
+  if (no) await charge(owner, now, -usd);
+  return no;
+}
+function refusal(o, spent, spentAll) {
+  const cap = capOf(o.data());
+  if (o.get('blocked')) return [403, 'permission_error', '운영자가 이용을 중지한 공간이에요.'];
+  if (cap === 0) return [403, 'permission_error', '이 계정은 아직 AI를 쓸 수 없어요. 운영자에게 켜 달라고 해 주세요.'];
+  if (spent >= cap) return [429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`];
+  if (spentAll >= totalCap()) return [429, 'rate_limit_error', '이번 달 서비스 전체 AI 한도를 다 썼어요. 운영자에게 알려 주세요.'];
+  return null;
+}
 
 // 제공하지 않는 회사는 비밀 값을 none 으로 넣어 둔다 (배포하려면 세 비밀이 모두 있어야 해서)
 function secretValue(provider) {
@@ -66,88 +102,109 @@ export const ai = onRequest(
     maxInstances: 20,
   },
   async (req, res) => {
-    const send = (code, type, msg) => res.status(code).type('application/json').send(errorBody(type, msg));
-    // 푸시 구독에 쓰는 공개 열쇠 (매니저 앱이 「이 기기로 알림 받기」에서 받아 간다). 공개해도 되는 값이다
-    if (req.path === '/push/key' && req.method === 'GET') {
-      const k = await vapidKeys(db);
-      return res.status(200).type('application/json').send(JSON.stringify({ key: k.publicKey }));
-    }
-    if (req.path.startsWith('/admin/')) return admin(req, res);
-    const r = route(req.path, req.method);
-    if (!r) return send(404, 'not_found', '지원하지 않는 AI 주소예요.');
-    const fid = familyFromRequest(req.headers, req.query);
-    if (!fid) return send(401, 'authentication_error', '통행 키가 없어요. 매니저 앱에서 다시 연결해 주세요.');
-    const meta = await docOf(`families/${fid}/config/meta`);
-    const owner = String(meta?.owner || '');
-    if (!owner) return send(403, 'permission_error', '등록되지 않은 공간이에요. 선생님이 매니저 앱에 구글로 로그인하면 풀려요.');
-    const stopped = '운영자가 이용을 중지한 공간이에요.';
-    if (meta.blocked) return send(403, 'permission_error', stopped);
-    const key = secretValue(r.provider);
-    if (!key) return send(503, 'not_configured', `이 서비스는 ${PROVIDER_NAME[r.provider]}를 제공하지 않아요. 선생님이 매니저 앱을 한 번 열면 맞춰져요.`);
-
-    const now = Date.now();
-    const usageRef = db.doc(`usage/${owner}_${monthKey(now)}`);
-    if (r.billable) {
-      const [o, used] = await Promise.all([db.doc(`owners/${owner}`).get(), usageRef.get()]);
-      if (o.get('blocked')) return send(403, 'permission_error', stopped);
-      const cap = capOf(o.data());
-      const spent = used.exists ? Number(used.get('usd') || 0) : 0;
-      if (spent >= cap) return send(429, 'rate_limit_error', `이번 달 AI 한도($${cap})를 다 썼어요. 다음 달 1일에 다시 풀려요.`);
-    }
-
-    const go = r.billable ? enforceModel(r, req.rawBody, req.headers, await docOf('service/ai')) : { upstream: r.upstream, headers: req.headers, model: '' };
-    let upstream = go.upstream;
-    const base = UPSTREAM_BASE.value().trim();
-    if (base) upstream = base.replace(/\/$/, '') + new URL(upstream).pathname + new URL(upstream).search;
-    let up;
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     try {
-      up = await fetch(upstream, {
-        method: req.method,
-        headers: upstreamHeaders(r.provider, key, go.headers),
-        body: go.body,
-        signal: AbortSignal.timeout(170 * 1000),
-      });
+      await relay(req, res);
     } catch (e) {
-      logger.warn('upstream failed', { provider: r.provider, err: String(e) });
-      return send(502, 'api_error', 'AI 회사 서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.');
+      logger.error('relay failed', { path: req.path, err: String(e?.stack || e) });
+      if (!res.headersSent) res.status(503).type('application/json').send(errorBody('api_error', '서버가 잠깐 바빠요. 조금 뒤에 다시 해 주세요.'));
     }
-    const text = await up.text();
-    if (r.billable && up.ok) {
-      const u = usageOf(r.provider, text, go.model);
-      const usd = costUsd(u.model || go.model, u.inTok, u.outTok);
-      const add = { usd: FieldValue.increment(usd), calls: FieldValue.increment(1) };
-      await usageRef
-        .set(
-          {
-            owner,
-            month: monthKey(now),
-            ...add,
-            byModel: { [go.model.slice(0, 80) || '?']: { ...add, inTok: FieldValue.increment(u.inTok), outTok: FieldValue.increment(u.outTok) } },
-            byFid: { [fid]: add },
-            byDay: { [dayKey(now)]: add },
-            updatedAt: now,
-          },
-          { merge: true },
-        )
-        .catch((e) => logger.error('usage write failed', { err: String(e) }));
-    }
-    res.status(up.status).type(up.headers.get('content-type') || 'application/json').send(text);
   },
 );
+
+async function relay(req, res) {
+  const send = (code, type, msg) => res.status(code).type('application/json').send(errorBody(type, msg));
+  // 푸시 구독에 쓰는 공개 열쇠 (매니저 앱이 「이 기기로 알림 받기」에서 받아 간다). 공개해도 되는 값이다
+  if (req.path === '/push/key' && req.method === 'GET') {
+    const k = await vapidKeys(db);
+    return res.status(200).type('application/json').send(JSON.stringify({ key: k.publicKey }));
+  }
+  if (req.path.startsWith('/admin/')) return admin(req, res);
+  const r = route(req.path, req.method);
+  if (!r) return send(404, 'not_found', '지원하지 않는 AI 주소예요.');
+  const fid = familyFromRequest(req.headers);
+  if (!fid) return send(401, 'authentication_error', '통행 키가 없어요. 매니저 앱에서 다시 연결해 주세요.');
+  if (tooFast(fid, Date.now())) return send(429, 'rate_limit_error', '한꺼번에 너무 많이 불렀어요. 1분 뒤에 다시 해 주세요.');
+  const meta = await docOf(`families/${fid}/config/meta`);
+  const owner = String(meta?.owner || '');
+  if (!owner) return send(403, 'permission_error', '등록되지 않은 공간이에요. 선생님이 매니저 앱에 구글로 로그인하면 풀려요.');
+  const stopped = '운영자가 이용을 중지한 공간이에요.';
+  if (meta.blocked) return send(403, 'permission_error', stopped);
+  const key = secretValue(r.provider);
+  if (!key) return send(503, 'not_configured', `이 서비스는 ${PROVIDER_NAME[r.provider]}를 제공하지 않아요. 선생님이 매니저 앱을 한 번 열면 맞춰져요.`);
+
+  const now = Date.now();
+  let go = { upstream: r.upstream, headers: req.headers, model: '' };
+  let held = 0;
+  if (r.billable) {
+    const c = cleanBody(r.provider, req.rawBody);
+    if (!c) return send(400, 'invalid_request_error', '이 서버가 받지 않는 요청이에요. 앱을 새 버전으로 바꿔 주세요.');
+    go = enforceModel(r, c.body, req.headers, await docOf('service/ai'));
+    if (!go) return send(400, 'invalid_request_error', '이 서비스에서 쓸 수 없는 AI 모델이에요.');
+    held = costUsd(go.model, c.inTok, c.maxOut);
+    const no = await reserve(owner, now, held);
+    if (no) return send(...no);
+  }
+  // 실제 값으로 고친다
+  const settle = (usd, detail) => charge(owner, now, usd - held, detail).catch((e) => logger.error('usage write failed', { err: String(e) }));
+
+  let upstream = go.upstream;
+  const base = UPSTREAM_BASE.value().trim();
+  if (base) upstream = base.replace(/\/$/, '') + new URL(upstream).pathname + new URL(upstream).search;
+  let up;
+  try {
+    up = await fetch(upstream, {
+      method: req.method,
+      headers: upstreamHeaders(r.provider, key, go.headers),
+      body: go.body,
+      signal: AbortSignal.timeout(170 * 1000),
+    });
+  } catch (e) {
+    logger.warn('upstream failed', { provider: r.provider, err: String(e) });
+    return send(502, 'api_error', 'AI 회사 서버에 닿지 못했어요. 잠시 뒤 다시 해 주세요.');
+  }
+  let text;
+  try {
+    text = await up.text();
+  } catch (e) {
+    logger.warn('upstream cut', { provider: r.provider, err: String(e) });
+    return send(502, 'api_error', 'AI 답이 중간에 끊겼어요. 다시 해 주세요.');
+  }
+  if (!up.ok) {
+    if (r.billable) await settle(0); // 회사가 거절한 요청은 값을 받지 않는다
+    logger.warn('upstream error', { provider: r.provider, status: up.status, body: text.slice(0, 500) });
+    const e = safeError(up.status, text);
+    if (e) return send(...e);
+  } else if (r.billable) {
+    const u = usageOf(r.provider, text, go.model);
+    const usd = u.inTok || u.outTok ? costUsd(u.model || go.model, u.inTok, u.outTok) : held;
+    const add = { usd: FieldValue.increment(usd), calls: FieldValue.increment(1) };
+    await settle(usd, {
+      calls: FieldValue.increment(1),
+      byModel: { [go.model.slice(0, 80) || '?']: { ...add, inTok: FieldValue.increment(u.inTok), outTok: FieldValue.increment(u.outTok) } },
+      byFid: { [fid]: add },
+      byDay: { [dayKey(now)]: add },
+    });
+  }
+  res.status(up.status).type('application/json').send(text);
+}
 
 /** 총괄 페이지 (admin.js). 운영자의 구글 로그인 토큰이 있어야 한다 */
 async function admin(req, res) {
   const send = (code, o) => res.status(code).type('application/json').send(JSON.stringify(o));
   let me = null;
   try {
-    me = await getAuth().verifyIdToken(String(req.headers.authorization || '').replace(/^bearer\s+/i, ''));
+    // true: 로그아웃시킨(취소된) 로그인도 거절한다
+    me = await getAuth().verifyIdToken(String(req.headers.authorization || '').replace(/^bearer\s+/i, ''), true);
   } catch {
     return send(401, { error: '구글로 다시 로그인해 주세요.' });
   }
   if (!isOperator(me, OPERATOR_EMAIL.value())) return send(403, { error: '이 계정은 운영자가 아니에요.' });
+  // 켜 둔 채 잃어버린 기기에서 들어오지 못하게 하루에 한 번은 다시 로그인한다
+  if (Date.now() / 1000 - me.auth_time > 24 * 3600) return send(401, { error: '로그인한 지 하루가 지났어요. 구글로 다시 로그인해 주세요.' });
   try {
     const offered = Object.keys(secretOf).filter(secretValue);
-    const out = await adminApi({ db, auth: getAuth(), offered, defaultCapUsd: defaultCap() }, me, req.method, req.path, req.query, req.body);
+    const out = await adminApi({ db, auth: getAuth(), offered, defaultCapUsd: defaultCap(), totalCapUsd: totalCap() }, me, req.method, req.path, req.query, req.body);
     if (req.method === 'POST') {
       cache.clear();
       logger.info('admin', { path: req.path, uid: req.body?.uid, fid: req.body?.fid, on: req.body?.on });

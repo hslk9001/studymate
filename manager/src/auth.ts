@@ -6,11 +6,11 @@
 //   invites/{메일}   — 그 메일로 로그인한 사람만 읽고, 만든 사람(owner)만 고친다
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import type { DeviceMode } from './types';
 import { parseReturn } from './loginReturn';
 import { randomId, safeJson } from './util';
-import { isService } from './service';
+import { authAppName, isService } from './service';
 
 export interface FbConfig {
   projectId: string;
@@ -35,7 +35,7 @@ const handles = new Map<string, AuthHandle>();
 function handle(c: FbConfig): AuthHandle {
   let h = handles.get(c.projectId);
   if (!h) {
-    const name = `studymate-auth-${c.projectId}`;
+    const name = authAppName(c.projectId);
     const app =
       getApps().find((a) => a.name === name) ?? initializeApp({ apiKey: c.apiKey, projectId: c.projectId, authDomain: `${c.projectId}.firebaseapp.com` }, name);
     h = { app, auth: getAuth(app), fs: getFirestore(app) };
@@ -230,27 +230,33 @@ export async function myInvite(c: FbConfig, user: User): Promise<Invite | null> 
 
 // ---------------------------------------------------------------- 서비스 모드: 공간의 주인 등록 (config/meta)
 
+const sha256 = async (t: string) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 /**
  * 서비스 모드 규칙에서는 공간마다 config/meta {owner} 가 있어야 쓸 수 있다.
- * 로그인한 선생님이 자기 공간들에 주인을 적는다. 이미 있으면 그대로 둔다.
- * 다른 선생님 것으로 등록된 공간의 id 를 돌려준다.
+ * 로그인한 선생님이 자기 공간들에 주인을 적는다. 이미 다른 계정이 주인이면(보호자 휴대폰 등) 공동 관리자로 등록한다:
+ * 매니저 연결 코드의 공간 id(hubId)를 안다는 증거를 낸다. 학생 기기는 hubId 를 몰라서 만들 수 없다.
  */
-export async function claimSpaces(c: FbConfig, fids: string[]): Promise<string[]> {
+export async function claimSpaces(c: FbConfig, fids: string[], hubId: string): Promise<void> {
   const { auth, fs } = handle(c);
   const u = auth.currentUser ?? (await currentUser(c));
   if (!u) throw new AuthError('구글로 로그인해야 해요.');
-  const foreign: string[] = [];
+  const proof = await sha256(`${hubId}:manager`);
+  const hub = await sha256(proof);
   try {
     for (const fid of [...new Set(fids)].filter((f) => f.length >= 24)) {
       const ref = doc(fs, `families/${fid}/config/meta`);
       const snap = await getDoc(ref);
       if (!snap.exists()) await setDoc(ref, { owner: u.uid, createdAt: Date.now() });
-      else if (snap.get('owner') !== u.uid) foreign.push(fid);
+      // 예전 규칙에서는 hub 를 못 적는다. 그때는 공동 관리자 확인도 하지 않으니 넘어간다
+      if (!snap.exists() || snap.get('owner') === u.uid) {
+        if (snap.get('hub') !== hub) await updateDoc(ref, { hub }).catch(() => {});
+      } else if (snap.get('hub') === hub) await setDoc(doc(fs, `families/${fid}/managers/${u.uid}`), { proof, at: Date.now() }).catch(() => {});
     }
   } catch (e) {
     explain(e);
   }
-  return foreign;
 }
 
 const blockPaths = (uid: string, hubId: string | null) => [`owners/${uid}`, ...(hubId ? [`families/${hubId}/config/meta`] : [])];

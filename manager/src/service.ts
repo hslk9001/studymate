@@ -35,3 +35,6 @@ export function passSecrets(fid: string): Secrets {
   const k = passKey(fid);
   return { claudeApiKey: k, geminiApiKey: k, openaiApiKey: k };
 }
+
+/** 구글로 로그인한 Firebase 앱의 이름 (auth.ts 가 만들고 db.ts 가 같이 쓴다) */
+export const authAppName = (projectId: string) => `studymate-auth-${projectId}`;

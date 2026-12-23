@@ -42,7 +42,7 @@ export const PRICES = {
 /** 모르는 모델도 한도에 들어가게 넉넉히 잡는다 */
 export function priceOf(model) {
   const m = String(model || '').toLowerCase().replace(/^models\//, '').replace(/-\d{4}-?\d{2}-?\d{2}$/, ''); // 답에는 날짜 붙은 이름이 오기도 한다
-  if (PRICES[m]) return PRICES[m];
+  if (Object.hasOwn(PRICES, m)) return PRICES[m];
   if (m.startsWith('gemini') && /flash|lite/.test(m)) return [1.5, 7.5];
   if (m.startsWith('gemini')) return [4, 20];
   return [10, 50];
@@ -64,13 +64,13 @@ export const dayKey = (now = Date.now()) => new Date(now + 9 * 3600 * 1000).toIS
 
 const PASS = /^smp\.([A-Za-z0-9]{24,64})$/;
 
-/** 요청에서 통행 키를 꺼내 공간 id 를 돌려준다. 없거나 모양이 틀리면 null */
-export function familyFromRequest(headers, query = {}) {
+/** 요청에서 통행 키를 꺼내 공간 id 를 돌려준다. 없거나 모양이 틀리면 null. 주소(?key=)로는 받지 않는다 (서버 기록에 남아서) */
+export function familyFromRequest(headers) {
   const h = (k) => {
     const v = headers[k] ?? headers[k.toLowerCase()];
     return Array.isArray(v) ? v[0] : v;
   };
-  const cands = [h('x-api-key'), h('x-goog-api-key'), query.key];
+  const cands = [h('x-api-key'), h('x-goog-api-key')];
   const auth = h('authorization');
   if (auth && /^bearer\s+/i.test(auth)) cands.push(auth.replace(/^bearer\s+/i, ''));
   for (const c of cands) {
@@ -83,20 +83,99 @@ export function familyFromRequest(headers, query = {}) {
 /**
  * 경로를 회사 주소로 바꾼다. 허용한 경로만 통과.
  *   /claude/v1/messages
- *   /openai/v1/chat/completions · /openai/v1/responses · /openai/v1/models
+ *   /openai/v1/responses · /openai/v1/models
  *   /gemini/v1beta/models · /gemini/v1beta/models/<모델>:generateContent
  */
 export function route(path, method) {
   const p = String(path || '').replace(/\/{2,}/g, '/');
   let m;
   if (method === 'POST' && p === '/claude/v1/messages') return { provider: 'claude', upstream: 'https://api.anthropic.com/v1/messages', billable: true };
-  if (method === 'POST' && (m = p.match(/^\/openai\/v1\/(chat\/completions|responses)$/)))
-    return { provider: 'openai', upstream: `https://api.openai.com/v1/${m[1]}`, billable: true };
+  if (method === 'POST' && p === '/openai/v1/responses') return { provider: 'openai', upstream: 'https://api.openai.com/v1/responses', billable: true };
   if (method === 'GET' && p === '/openai/v1/models') return { provider: 'openai', upstream: 'https://api.openai.com/v1/models', billable: false };
   if (method === 'POST' && (m = p.match(/^\/gemini\/v1beta\/models\/([A-Za-z0-9._-]+):generateContent$/)))
     return { provider: 'gemini', upstream: `https://generativelanguage.googleapis.com/v1beta/models/${m[1]}:generateContent`, billable: true, model: m[1] };
   if (method === 'GET' && p === '/gemini/v1beta/models') return { provider: 'gemini', upstream: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', billable: false };
   return null;
+}
+
+// 기기가 실제로 쓰는 만큼에 여유를 둔 상한. 제미나이만 넉넉한 것은 생각한 글자도 여기에 들어가서다
+const MAX_OUT = { claude: 16000, openai: 16000, gemini: 32000 };
+const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGES = 12;
+const IMAGE_TOKENS = 5000;
+
+const only = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+const capped = (n, max) => (Number.isInteger(n) && n > 0 ? Math.min(n, max) : max);
+const isImage = (mime, data) => /^image\/[a-z0-9.+-]+$/.test(mime || '') && typeof data === 'string';
+/** 글과 (주소가 아니라 내용이 든) 사진만. 주소로 부르는 문서·영상은 토큰이 얼마나 나올지 알 수 없다 */
+const PART_OK = {
+  claude: (p) => (p.type === 'text' ? typeof p.text === 'string' : p.type === 'image' && p.source?.type === 'base64' && isImage(p.source.media_type, p.source.data) && 'image'),
+  openai: (p) => (p.type === 'input_text' ? typeof p.text === 'string' : p.type === 'input_image' && /^data:image\/[a-z0-9.+-]+;base64,/.test(p.image_url || '') && 'image'),
+  gemini: (p) => (p.inlineData ? Object.keys(p).length === 1 && isImage(p.inlineData.mimeType, p.inlineData.data) && 'image' : Object.keys(p).length === 1 && typeof p.text === 'string'),
+};
+
+/**
+ * 우리 앱이 쓰는 모양만 남긴다. 통행 키를 가진 사람이 앱 밖에서 직접 불러도 도구(웹 검색·코드 실행), 빠른 모드, 스트리밍,
+ * 여러 답 같은 비싼 것이나 한도 계산을 피하는 것은 회사로 가지 않는다. 받을 수 없는 요청이면 null.
+ * 돌려주는 값: { body, maxOut, inTok(넉넉히 잡은 입력 토큰) }
+ */
+export function cleanBody(provider, raw) {
+  let j;
+  try {
+    if (raw.length > MAX_BYTES) return null;
+    j = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== 'object') return null;
+  if (j.systemInstruction && !(Array.isArray(j.systemInstruction.parts) && j.systemInstruction.parts.every((p) => PART_OK.gemini(p) === true))) return null;
+  const maxOut = capped(provider === 'claude' ? j.max_tokens : provider === 'openai' ? j.max_output_tokens : j.generationConfig?.maxOutputTokens, MAX_OUT[provider]);
+  const turns = provider === 'claude' ? j.messages : provider === 'openai' ? j.input : j.contents;
+  if (!Array.isArray(turns) || !turns.length) return null;
+  let images = 0;
+  const clean = [];
+  for (const t of turns) {
+    const c = provider === 'gemini' ? t?.parts : t?.content;
+    if (typeof c === 'string' && provider !== 'gemini') {
+      clean.push({ role: t.role, content: c });
+      continue;
+    }
+    if (!Array.isArray(c)) return null;
+    for (const p of c) {
+      const ok = p && typeof p === 'object' && PART_OK[provider](p);
+      if (!ok) return null;
+      if (ok === 'image') images++;
+    }
+    clean.push(provider === 'gemini' ? { role: t.role, parts: c } : { role: t.role, content: c });
+  }
+  if (images > MAX_IMAGES) return null;
+  let body;
+  if (provider === 'claude') {
+    body = { ...only(j, ['model', 'system']), max_tokens: maxOut, messages: clean };
+    if (j.fallbacks === 'default') body.fallbacks = 'default';
+    if (j.output_config) body.output_config = only(j.output_config, ['effort', 'format']);
+  } else if (provider === 'openai') {
+    body = { ...only(j, ['model', 'instructions', 'text']), input: clean, max_output_tokens: maxOut, store: false };
+    if (j.reasoning) body.reasoning = only(j.reasoning, ['effort']);
+  } else {
+    body = {
+      ...only(j, ['systemInstruction']),
+      contents: clean,
+      generationConfig: { ...only(j.generationConfig, ['responseMimeType', 'responseJsonSchema', 'thinkingConfig']), maxOutputTokens: maxOut },
+    };
+  }
+  // 사진을 뺀 글자 하나를 토큰 하나로 친다 (보통은 이보다 적다)
+  const chars = JSON.stringify(body, (k, v) => (k === 'data' || k === 'image_url' ? '' : v)).length;
+  return { body, maxOut, inTok: chars + images * IMAGE_TOKENS };
+}
+
+/** 회사가 준 오류를 기기로 넘겨도 되는지. 키·조직 이름이 섞여 나올 수 있어서, 요청 모양 오류(400)만 넘긴다 */
+export function safeError(status, text) {
+  if (status === 400 && !/api.?key|organization|\b(sk|org|proj)-/i.test(text)) return null;
+  if (status === 429) return [429, 'rate_limit_error', 'AI 회사에 잠깐 요청이 몰렸어요. 조금 뒤에 다시 해 주세요.'];
+  if (status === 404) return [404, 'not_found', '운영자가 고른 AI 모델을 쓸 수 없대요. 운영자에게 알려 주세요.'];
+  if (status >= 500) return [502, 'api_error', 'AI 회사 서버가 잠깐 멈췄어요. 조금 뒤에 다시 해 주세요.'];
+  return [503, 'not_configured', '서버의 AI 설정에 문제가 있어요. 운영자에게 알려 주세요.'];
 }
 
 /** 회사 응답에서 (모델, 입력 토큰, 출력 토큰) 을 꺼낸다 */
@@ -137,12 +216,28 @@ export function upstreamHeaders(provider, key, inHeaders) {
   if (provider === 'claude') {
     h['x-api-key'] = key;
     h['anthropic-version'] = pick('anthropic-version') || '2023-06-01';
-    const beta = pick('anthropic-beta');
-    if (beta) h['anthropic-beta'] = beta;
+    // 우리 앱이 쓰는 베타만 (빠른 모드 같은 비싼 것은 뗀다)
+    const beta = String(pick('anthropic-beta') || '').split(',').map((x) => x.trim()).filter((x) => /^(server-side-fallback|structured-outputs)-/.test(x));
+    if (beta.length) h['anthropic-beta'] = beta.join(',');
   } else if (provider === 'openai') {
     h.authorization = `Bearer ${key}`;
   } else {
     h['x-goog-api-key'] = key;
   }
   return h;
+}
+
+/** 한 공간이 1분에 부를 수 있는 횟수. 통행 키가 새어도 한 달 치를 몇 분 만에 쓰지 못하게 */
+export const PER_MINUTE = 40;
+const hits = { minute: 0, by: new Map() };
+// shortcut: 서버 한 대의 메모리에서만 센다. 서버가 여러 대로 늘면 Firestore 나 Redis 로 세기 (돈은 월 한도가 막는다)
+export function tooFast(fid, now) {
+  const minute = Math.floor(now / 60000);
+  if (hits.minute !== minute) {
+    hits.minute = minute;
+    hits.by.clear();
+  }
+  const n = (hits.by.get(fid) || 0) + 1;
+  hits.by.set(fid, n);
+  return n > PER_MINUTE;
 }

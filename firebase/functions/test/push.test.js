@@ -5,6 +5,11 @@ import { payloadOf, sendAll, subOf } from '../push.js';
 test('subOf: 쓸 만한 구독만 받는다', () => {
   assert.equal(subOf({ endpoint: 'http://x/1', p256dh: 'a', auth: 'b' }), null);
   assert.equal(subOf({ endpoint: 'https://web.push.apple.com/abc', p256dh: '', auth: 'b' }), null);
+  // 브라우저 회사의 푸시 서버가 아니면 부르지 않는다
+  for (const bad of ['https://example.com/1', 'https://169.254.169.254/x', 'https://fcm.googleapis.com.evil.com/x', 'https://x@evil.com/fcm.googleapis.com/', 'https://push.apple.com:8443/x'])
+    assert.equal(subOf({ endpoint: bad, p256dh: 'a', auth: 'b' }), null, bad);
+  for (const good of ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-pn1p.notify.windows.com/w/?token=x'])
+    assert.ok(subOf({ endpoint: good, p256dh: 'a', auth: 'b' }), good);
   assert.deepEqual(subOf({ endpoint: 'https://web.push.apple.com/abc', p256dh: 'a', auth: 'b' }), {
     endpoint: 'https://web.push.apple.com/abc',
     keys: { p256dh: 'a', auth: 'b' },
@@ -33,10 +38,10 @@ function fakeDb(subs) {
 
 test('sendAll: 구독마다 보내고 없어진 구독은 지운다', async () => {
   const db = fakeDb([
-    { endpoint: 'https://a.example/1', p256dh: 'k', auth: 'a', origin: 'https://site.example' },
-    { endpoint: 'https://a.example/2', p256dh: 'k', auth: 'a' },
+    { endpoint: 'https://a.push.apple.com/1', p256dh: 'k', auth: 'a', origin: 'https://site.example' },
+    { endpoint: 'https://a.push.apple.com/2', p256dh: 'k', auth: 'a' },
     { endpoint: 'bad', p256dh: 'k', auth: 'a' },
-    { endpoint: 'https://a.example/3', p256dh: 'k', auth: 'a' },
+    { endpoint: 'https://a.push.apple.com/3', p256dh: 'k', auth: 'a' },
   ]);
   const calls = [];
   const send = async (sub, body, opt) => {
@@ -45,7 +50,7 @@ test('sendAll: 구독마다 보내고 없어진 구독은 지운다', async () =
     if (sub.endpoint.endsWith('/3')) throw Object.assign(new Error('bad jwt'), { statusCode: 403 });
   };
   const r = await sendAll(db, 'fam', { t: 'T', b: 'B', p: 4 }, send);
-  assert.deepEqual(r, { sent: 1, gone: 1, failed: ['a.example 403'] });
+  assert.deepEqual(r, { sent: 1, gone: 1, failed: ['a.push.apple.com 403'] });
   assert.equal(calls.length, 3);
   assert.equal(calls[0].opt.urgency, 'high');
   assert.equal(calls[0].opt.vapidDetails.subject, 'https://site.example');

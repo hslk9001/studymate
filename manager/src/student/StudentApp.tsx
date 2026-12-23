@@ -176,7 +176,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
 type Toast = { id: number; text: string; err?: boolean };
 
 function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
-  const db = useMemo(() => new Db(conn.cfg), [conn.cfg.fid]);
+  const db = useMemo(() => new Db(conn.cfg, true), [conn.cfg.fid]);
   useEffect(() => () => void db.close(), [db]);
   setPushSink((t, m, p) => db.notify(t, m, p));
   const [now, setNow] = useState(Date.now());
