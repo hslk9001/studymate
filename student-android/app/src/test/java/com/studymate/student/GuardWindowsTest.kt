@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -24,12 +25,27 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /** 맨 앞 앱이 아니어도 함께 보이는 딴짓 창(작은 창·분할 화면 옆 칸)을 잡는지. 실행: ./gradlew :app:testDebugUnitTest --tests '*GuardWindowsTest*' */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class GuardWindowsTest {
+    companion object {
+        /** 뒤에서 도는 동기화가 진짜 서버에 닿으면 서버 시각이 시험용 시계를 덮어써서 가끔 실패한다 */
+        @BeforeClass @JvmStatic
+        fun offline() = ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI) = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 9)))
+            override fun connectFailed(uri: URI, sa: SocketAddress, e: IOException) {}
+        })
+    }
+
     private val youtube = "com.google.android.youtube"
     private val book = "com.example.book"
     private val whale = "com.naver.whale"
