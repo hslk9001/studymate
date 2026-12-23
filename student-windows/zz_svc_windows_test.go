@@ -136,10 +136,9 @@ func TestZzWindows(t *testing.T) {
 
 // 보통 수준의 학생 계정으로 명령을 돌린다: ZZCMD
 func TestZzLim(t *testing.T) {
-	tok, err := windows.OpenCurrentProcessToken()
-	var p windows.Token
-	fmt.Println("ZZ dup", err, windows.DuplicateTokenEx(windows.GetCurrentProcessToken(), windows.MAXIMUM_ALLOWED, nil, windows.SecurityAnonymous, windows.TokenPrimary, &p))
-	_ = tok
+	var tok, p windows.Token
+	err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &tok)
+	fmt.Println("ZZ dup", err, windows.DuplicateTokenEx(tok, windows.MAXIMUM_ALLOWED, nil, windows.SecurityAnonymous, windows.TokenPrimary, &p))
 	c := exec.Command("cmd", "/c", os.Getenv("ZZCMD"))
 	c.SysProcAttr = &windows.SysProcAttr{Token: syscall.Token(zzLimited(p))}
 	out, err := c.CombinedOutput()

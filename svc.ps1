@@ -26,7 +26,7 @@ Write-Host '=== planted dll'; Get-Process StudyMatePC | ForEach-Object { $_.Modu
 UI
 Write-Host "EnableLUA $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA)"
 function Lim($n, $c) { Write-Host "=== $n"; $env:ZZCMD = $c; & $t '-test.run=TestZzLim' 2>$null }
-Lim 'who' 'whoami /groups | findstr /i "Label Administrators"'
+Lim 'who' 'whoami /groups | findstr Label'
 Log 8
 Lim 'hide' "$t -test.run=TestZzHide"
 Lim 'kill webview' 'taskkill /f /im msedgewebview2.exe'
