@@ -233,6 +233,12 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [err, setErr] = useState('');
   const [blocked, setBlocked] = useState('');
+  // 막힌 동안 끊긴 사진·질문 듣기는 풀려도 다시 이어지지 않는다
+  const wasBlocked = useRef(false);
+  useEffect(() => {
+    if (blocked) wasBlocked.current = true;
+    else if (wasBlocked.current) location.reload();
+  }, [blocked]);
   useEffect(() => {
     const u = [
       db.watchSettings(
