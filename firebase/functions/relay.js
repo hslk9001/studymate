@@ -178,6 +178,13 @@ export function safeError(status, text) {
   return [503, 'not_configured', '서버의 AI 설정에 문제가 있어요. 운영자에게 알려 주세요.'];
 }
 
+/** 서버 기록에 남길 오류 글. 회사들은 틀린 값을 그대로 되돌려 주기도 해서, 학생 글(한글)과 사진(긴 덩어리)은 뗀다 */
+export const logText = (text) =>
+  String(text)
+    .replace(/[^\x20-\x7e]+/g, ' ')
+    .replace(/\S{60,}/g, '...')
+    .slice(0, 300);
+
 /** 회사 응답에서 (모델, 입력 토큰, 출력 토큰) 을 꺼낸다 */
 export function usageOf(provider, body, fallbackModel = '') {
   try {

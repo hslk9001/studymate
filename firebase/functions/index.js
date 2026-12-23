@@ -12,7 +12,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { adminApi, ApiError, enforceModel, isOperator } from './admin.js';
-import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, monthKey, noisy, refusal, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
+import { cleanBody, clientIp, costUsd, dayKey, errorBody, familyFromRequest, knocked, knocking, logText, monthKey, noisy, refusal, route, safeError, tooFast, upstreamHeaders, usageOf } from './relay.js';
 
 initializeApp();
 const db = getFirestore();
@@ -173,7 +173,7 @@ async function relay(req, res) {
   }
   if (!up.ok) {
     if (r.billable) await settle(0); // 회사가 거절한 요청은 값을 받지 않는다
-    logger.warn('upstream error', { provider: r.provider, status: up.status, body: text.slice(0, 500) });
+    logger.warn('upstream error', { provider: r.provider, status: up.status, body: logText(text) });
     const e = safeError(up.status, text);
     if (e) return send(...e);
   } else if (r.billable) {

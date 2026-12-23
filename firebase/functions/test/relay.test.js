@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRICES as WEB_PRICES } from '../../../manager/src/prices.ts';
-import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking, noisy, refusal } from '../relay.js';
+import { PER_MINUTE, PRICES, cleanBody, costUsd, familyFromRequest, monthKey, priceOf, route, safeError, tooFast, upstreamHeaders, usageOf, clientIp, knocked, knocking, logText, noisy, refusal } from '../relay.js';
 
 const FID = 'abcdefghijklmnopqrstuvwxyz12';
 
@@ -104,6 +104,12 @@ test('company errors never carry our key or account to a device', () => {
     const e = safeError(status, text);
     assert.ok(e && !/sk-|org-/.test(e[2]), `${status}`);
   }
+});
+
+test('server logs keep the reason but not what a student wrote or photographed', () => {
+  const out = logText('{"error":{"message":"Invalid value at contents[0]: 피타고라스 정리가 \\"' + 'iVBORw0KGgo'.repeat(20) + '\\""}}');
+  assert.match(out, /Invalid value at contents\[0\]/);
+  assert.doesNotMatch(out, /피타|iVBOR/);
 });
 
 test('one space cannot burst past the per-minute limit', () => {

@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.studymate.student.Clock
 import com.studymate.student.Flows
 import kotlinx.coroutines.launch
@@ -35,6 +37,7 @@ fun PinDialog(
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn), // 화면 녹화로 PIN 을 알아내지 못하게
         title = { Text(title) },
         text = {
             Column {
