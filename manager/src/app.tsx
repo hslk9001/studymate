@@ -343,15 +343,16 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       : '이 기기에서 매니저 연결을 끊을까요? 데이터는 지워지지 않아요. 매니저 코드나 구글 계정으로 다시 들어올 수 있어요.';
     if (hub.cfg.key) {
       // 키가 이 기기에만 있으면, 지운 다음에는 아무도 기록을 못 연다
-      const a = await import('./auth');
       const fb = { projectId: hub.cfg.projectId, apiKey: hub.cfg.apiKey };
-      const saved = await a
-        .currentUser(fb)
-        .then(async (u) => !!u && (await a.readLinks(fb, u.uid)).hubs.some((h) => h.hubId === hub.cfg.hubId && h.wk))
-        .catch(() => false);
+      const saved = await import('./auth')
+        .then(async (a) => {
+          const u = await a.currentUser(fb);
+          return !!u && (await a.readLinks(fb, u.uid)).hubs.some((h) => h.hubId === hub.cfg.hubId && h.wk);
+        })
+        .catch(() => null);
       ask = saved
         ? ask + ' (복구 비밀번호가 필요해요)'
-        : '복구 비밀번호가 저장돼 있지 않아요. 지금 나가면 다른 기기에 연결해 둔 것이 없는 한 학생 기록을 다시 열 수 없어요. 먼저 「사람 관리 → 구글 계정」에서 복구 비밀번호를 저장해 주세요. 그래도 나갈까요?';
+        : (saved === null ? '인터넷이 끊겨서 복구 비밀번호가 저장돼 있는지 확인하지 못했어요. 저장돼 있지 않은데' : '복구 비밀번호가 저장돼 있지 않아요.') + ' 지금 나가면 다른 기기에 연결해 둔 것이 없는 한 학생 기록을 다시 열 수 없어요. 먼저 「사람 관리 → 구글 계정」에서 복구 비밀번호를 저장해 주세요. 그래도 나갈까요?';
     }
     if (!confirm(ask)) return;
     if (pushOnHere()) await disablePush(hub, people ?? []).catch(() => {});

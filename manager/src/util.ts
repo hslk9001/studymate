@@ -200,6 +200,16 @@ export function safeJson<T>(text: unknown, fallback: T): T {
   }
 }
 
+/** 잊어도 괜찮은 것을 이 브라우저에 적어 둔다. 저장 공간이 꽉 차도 하던 일은 이어지게 한다. 적었으면 true */
+export function remember(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 오늘부터 그 날까지 며칠 남았나 (지났으면 음수) */
 export function daysUntil(key: string, today: string = dateKey()): number {
   const [y1, m1, d1] = today.split('-').map(Number);

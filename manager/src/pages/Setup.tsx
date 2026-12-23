@@ -112,9 +112,9 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
   /** Firebase 설정이 필요한 단계로 간다. 빌드에 들어 있으면 붙여넣기를 건너뛴다 */
   async function needFirebase(next: 'global' | 'google') {
     setAfter(next);
-    const baked = (await loadAuth()).bakedFirebase();
-    if (!baked) return setStep('firebase');
     await run(async () => {
+      const baked = (await loadAuth()).bakedFirebase();
+      if (!baked) return setStep('firebase');
       await checkFirebase(baked);
       setFb(baked);
       setStep(next);

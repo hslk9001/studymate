@@ -48,7 +48,7 @@ import {
 } from './types';
 import { upgradeModels } from './models';
 import { AI_BASE, authAppName, isService, passSecrets, SERVICE_PROJECT } from './service';
-import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, safeJson, saving } from './util';
+import { addDays, b64urlDecode, b64urlEncode, dateKey, devFlag, randomId, remember, safeJson, saving } from './util';
 import { type Key, keyOf, newKey, open, sealFields } from './e2ee';
 import { DEVICE, QUESTION, SCHEDULE, shape, SUBMISSION, USAGE } from './shape';
 
@@ -142,7 +142,7 @@ export function loadSelectedPerson(): string {
   return localStorage.getItem(PERSON_KEY) ?? '';
 }
 export function saveSelectedPerson(id: string) {
-  if (id) localStorage.setItem(PERSON_KEY, id);
+  if (id) remember(PERSON_KEY, id);
   else localStorage.removeItem(PERSON_KEY);
 }
 
@@ -924,7 +924,7 @@ export class Db {
       }
       await updateDoc(d.ref, { photo: deleteField() });
     }
-    localStorage.setItem(mark, String(next));
+    remember(mark, String(next));
 
     // 질문 사진은 따로 모여 있어서 남은 것만 본다 (지우고 나면 몇 개 안 된다)
     const photos = await getDocs(query(collection(this.fs, `${this.base()}/qnaPhotos`), where('createdAt', '<', cutoff)));

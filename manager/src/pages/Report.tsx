@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
-import { addDays, copyText, dateKey, ddayLabel, koError, randomId, sortItems, toMinutes, upcomingExams } from '../util';
+import { addDays, copyText, dateKey, ddayLabel, koError, randomId, remember, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
 import { MonthView } from './Month';
@@ -198,7 +198,7 @@ export function Report({ date }: { date: string }) {
   const [view, setViewRaw] = useState<'week' | 'month'>(() => (localStorage.getItem('studymate.reportView') === 'month' ? 'month' : 'week'));
   const setView = (v: 'week' | 'month') => {
     setViewRaw(v);
-    localStorage.setItem('studymate.reportView', v);
+    remember('studymate.reportView', v);
   };
   const thisWeek = weekStart(dateKey());
   const shown = useRef(start); // AI 가 쓰는 사이 다른 주로 넘겼으면 그 주에 보이지 않게

@@ -33,7 +33,7 @@ import {
   type SubmissionStatus,
 } from '../types';
 import { useUnsaved, leaveOk } from '../unsaved';
-import { addDays, agoLabel, bigDate, dateKey, ddayLabel, josa, jpegSrc, koError, minuteOfDay, normalizeEnd, normalizeTime, pad2, randomId, safeJson, sortItems, timeInput, timeLabel, toMinutes, upcomingExams } from '../util';
+import { addDays, agoLabel, bigDate, dateKey, ddayLabel, josa, jpegSrc, koError, minuteOfDay, normalizeEnd, normalizeTime, pad2, randomId, remember, safeJson, sortItems, timeInput, timeLabel, toMinutes, upcomingExams } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -46,12 +46,8 @@ interface Conn {
 }
 const LS = 'studymate.student.v1';
 const loadConn = (): Conn | null => {
-  try {
-    const c = JSON.parse(localStorage.getItem(LS) || 'null') as Conn | null;
-    return c && c.cfg?.fid && c.deviceId ? c : null;
-  } catch {
-    return null;
-  }
+  const c = safeJson<Conn | null>(localStorage.getItem(LS), null);
+  return c && c.cfg?.fid && c.deviceId ? c : null;
 };
 /** 끊을 때는 풀다 만 문제 같은 것까지 다 지운다: 같은 기기를 다른 학생이 쓸 수 있다 */
 const saveConn = (c: Conn | null) => {
@@ -322,8 +318,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
       mode: 'tutor',
     };
     db.saveDeviceStatus(d).catch(() => {});
-    if (!localStorage.getItem(`${LS}.started.${conn.deviceId}`)) {
-      localStorage.setItem(`${LS}.started.${conn.deviceId}`, '1');
+    if (!localStorage.getItem(`${LS}.started.${conn.deviceId}`) && remember(`${LS}.started.${conn.deviceId}`, '1')) {
       db.addEvent('app_started', `${josa(deviceName(), '이', '가')} 연결됐어요`, {}, conn.deviceId).catch(() => {});
       pushSend(s, `📱 ${s.studentName}: 새 기기가 연결됐어요`, `${deviceName()} (학생 웹앱). 모르는 기기면 설정 → 기기 → 「연결 코드 새로 만들기」를 눌러 주세요.`, 3);
     }
@@ -344,7 +339,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
       if (nowMin >= st && nowMin < st + 3) add(`${v.item.id}s`, `${v.item.title} 시작 (~${v.item.end})`);
       if (nowMin >= en && nowMin < en + 3 && v.action) add(`${v.item.id}e`, `${v.item.title} 끝! ${v.action === 'quiz' ? '복습 문제를 풀어요' : '인증 사진을 찍어요'}`);
     }
-    localStorage.setItem(seenKey, JSON.stringify([...seen]));
+    remember(seenKey, JSON.stringify([...seen]));
   }, [date, nowMin, views.length]);
 
   const [tab, setTab] = useState<StudentTab>('today');
@@ -761,7 +756,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
   const answer = (i: number, v: string) => {
     const next = Object.assign([...answers], { [i]: v });
     setAnswers(next);
-    localStorage.setItem(cacheKey + '.a', JSON.stringify(next));
+    remember(cacheKey + '.a', JSON.stringify(next));
   };
   const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState('');
@@ -792,7 +787,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
           list = await generateQuiz(aiConfig(s, ctx.secrets, 'quiz'), { item: target, count, photos });
         }
         if (dead) return;
-        localStorage.setItem(cacheKey, JSON.stringify(list));
+        remember(cacheKey, JSON.stringify(list));
         localStorage.removeItem(cacheKey + '.a');
         setAnswers([]);
         setQs(list);
@@ -930,7 +925,7 @@ function useSeenAnswers(deviceId: string) {
       if ((m.get(id) ?? 0) >= n) return;
       const next = new Map(m);
       next.set(id, n);
-      localStorage.setItem(key, JSON.stringify(Object.fromEntries(next)));
+      remember(key, JSON.stringify(Object.fromEntries(next)));
       setM(next);
     },
   });
@@ -1314,7 +1309,7 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
     // 연달아 고칠 때 알림이 쏟아지지 않게 같은 날짜는 10분에 한 번만
     const pk = `${LS}.planPush.${k}`;
     if (Date.now() - Number(localStorage.getItem(pk) || 0) > 10 * 60_000) {
-      localStorage.setItem(pk, String(Date.now()));
+      remember(pk, String(Date.now()));
       pushSend(s, `✏️ ${s.studentName}: ${label} 일정을 바꿨어요`, `${change} · 지금 ${sch.items.length}개. 관리 앱 일과표에서 볼 수 있어요.`, 2);
     }
     return true;
