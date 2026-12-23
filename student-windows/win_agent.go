@@ -324,6 +324,7 @@ func primaryScreen() rect {
 func showLock(h windows.HWND) {
 	setLong(h, gwlStyle, wsPopup|wsVisible)
 	setLong(h, gwlExStyle, wsExTopmost|wsExToolWindow)
+	call(pSetWindowDisplayAffinity, uintptr(h), 1) // WDA_MONITOR: 화면 녹화로 보호자가 누르는 PIN 을 알아내지 못하게 (녹화에는 까맣게 나온다)
 	setPos(h, hwndTopmost, primaryScreen(), swpFrameChanged|swpShowWindow)
 	forceForeground(h)
 }

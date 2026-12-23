@@ -62,6 +62,7 @@ var (
 	pInvalidateRect                = user32.NewProc("InvalidateRect")
 	pLoadCursorW                   = user32.NewProc("LoadCursorW")
 	pPostMessageW                  = user32.NewProc("PostMessageW")
+	pSetWindowDisplayAffinity      = user32.NewProc("SetWindowDisplayAffinity")
 
 	pGlobalLock           = kernel32.NewProc("GlobalLock")
 	pGlobalUnlock         = kernel32.NewProc("GlobalUnlock")

@@ -1052,7 +1052,7 @@ func (g *Guard) Pin(pin string) Result {
 	}
 	if !policy.CheckPin(s, strings.TrimSpace(pin)) {
 		g.st.PinFailures++
-		msg := "PIN이 틀렸어요"
+		msg := fmt.Sprintf("PIN이 틀렸어요 (%d번 남음)", 5-g.st.PinFailures)
 		if g.st.PinFailures >= 5 {
 			block := []int64{5, 15, 60}[min(g.st.PinBlocks, 2)]
 			g.st.PinFailures = 0
