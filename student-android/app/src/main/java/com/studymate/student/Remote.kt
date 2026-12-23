@@ -45,8 +45,18 @@ object Outbox {
         }
     }
 
+    private var last = 0L
+
+    /** 이름의 숫자가 곧 보내는 순서다. 서버 시각을 받아 시계가 뒤로 가도, 같은 순간에 둘이 와도 넣은 순서를 지킨다 */
+    @Synchronized
+    private fun next(): Long {
+        if (last == 0L) last = dir.list().orEmpty().maxOfOrNull { it.substringBefore('_').toLongOrNull() ?: 0 } ?: 0
+        last = maxOf(Clock.now(), last + 1)
+        return last
+    }
+
     fun add(op: OutboxOp) {
-        val f = File(dir, "%013d_%s.json".format(Clock.now(), Ids.random(6)))
+        val f = File(dir, "%013d_%s.json".format(next(), Ids.random(6)))
         // 다 쓴 다음에 이름을 바꿔서, 쓰는 중인 것을 flush 가 읽지 않게
         val tmp = File(f.path + ".tmp")
         tmp.writeText(AppJson.encodeToString(op))

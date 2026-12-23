@@ -257,10 +257,7 @@ class GuardWindowsTest {
         fun left() = java.io.File(Store.filesDir, "outbox").listFiles { f -> f.name.endsWith(".json") }!!.count { "\"submissions/" in it.readText() }
         Outbox.clear()
         try {
-            for (id in mine) {
-                Outbox.add(OutboxOp(kind = "fs", path = "submissions/$id", strings = mapOf("data" to "{}"), createdAt = Clock.now()))
-                Thread.sleep(2) // 파일 이름의 시각으로 순서를 매긴다
-            }
+            for (id in mine) Outbox.add(OutboxOp(kind = "fs", path = "submissions/$id", strings = mapOf("data" to "{}"), createdAt = Clock.now()))
             Outbox.flush(pairing, FirestoreRest(pairing, http))
             assertEquals(3, left())
             closed = false
