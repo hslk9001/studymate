@@ -239,7 +239,7 @@ async function admin(req, res) {
   }
 }
 
-/** 매일 새벽: 7일이 넘은 사진 지우기 (photos.js) */
+/** 매일 새벽: 7일이 넘은 사진과 닫은 공간에 남은 기록 지우기 (photos.js) */
 export const cleanup = onSchedule(
   { schedule: 'every day 04:10', timeZone: 'Asia/Seoul', region: 'asia-northeast3', timeoutSeconds: 540, maxInstances: 1 },
   async () => {

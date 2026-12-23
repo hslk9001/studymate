@@ -439,6 +439,7 @@ export class Hub {
   }
   private async clear(id: string) {
     const d = this.person(id);
+    if ((await getDoc(d.ref('config/meta'))).get('blocked') === 'removed') return; // 지난번에 여기까지 지웠다
     for (const dev of await d.listDeviceIds()) await d.removeDevice(dev);
     await d.wipe();
   }
