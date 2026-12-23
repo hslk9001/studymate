@@ -23,6 +23,9 @@ import (
 // exitFrozen: 멈춰 있어서 서비스가 끔
 const exitFrozen = 4
 
+// exitBlank: WebView2 가 꺼졌거나 멈춰서 화면이 비어 있다
+const exitBlank = 5
+
 type agentProc struct {
 	h          windows.Handle
 	pid        uint32
@@ -220,6 +223,15 @@ func (s *service) superviseOnce() {
 					}
 				})
 			}
+		case code == exitBlank:
+			log.Printf("WebView2 가 꺼져서 다시 켬 (세션 %d)", sid)
+			go s.g.OnAgentKilled(a.user, "blank")
+			// 5분 안에 두 번이면 WebView2 없이 켠다. 그 화면은 따로 꺼질 것이 없다
+			if ran < 5*time.Minute {
+				s.quickCrashes[sid]++
+			} else {
+				s.quickCrashes[sid] = 0
+			}
 		case !reported && (ran < 20*time.Second || code == exitFrozen):
 			// 켜자마자 죽음: 화면 구성 요소(WebView2) 문제일 수 있다
 			s.quickCrashes[sid]++
@@ -240,7 +252,7 @@ func (s *service) superviseOnce() {
 				go s.g.OnAgentKilled(a.user, why)
 			}
 		}
-		if ran > time.Minute {
+		if ran > time.Minute && code != exitBlank {
 			s.quickCrashes[sid] = 0
 		}
 	}

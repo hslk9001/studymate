@@ -161,6 +161,9 @@ func (a *agent) wait(d time.Duration) {
 func (a *agent) apply(st guard.AgentState) {
 	h := a.ui.HWND()
 	now := time.Now()
+	if u, ok := a.ui.(*webUI); ok {
+		u.ping()
+	}
 	switch {
 	case st.Locked:
 		blockMinimize.Store(true)
@@ -418,11 +421,20 @@ type webUI struct {
 	w        webview2.WebView
 	hwnd     windows.HWND
 	loaded   bool
+	ticks    int // 1초에 하나씩
+	unheard  int // 대답 없는 확인 횟수
 	pending  string
 	onLoaded func()
 }
 
-func init() { dropWebviewEnv() } // WebView2 가 있는지 보기 전에
+// WebView2 가 있는지 보기 전에
+func init() {
+	dropWebviewEnv()
+	// go-webview2 는 WebView2Loader.dll 을 PATH 에서 먼저 찾는다. 학생이 계정 PATH 에 넣어 둔 가짜를 불러오지 않게 시스템 폴더만 본다
+	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
+		log.Printf("DLL 찾는 곳을 못 정함: %v", err)
+	}
+}
 
 // dropWebviewEnv: 학생이 계정 환경 변수(setx)로 WebView2 를 바꾸지 못하게 한다. 디버그 포트를 열면 보호자가 치는 PIN 을 엿볼 수 있고,
 // 브라우저 폴더를 바꾸면 우리 프로그램 안에서 학생 코드가 돈다
@@ -459,8 +471,23 @@ func newWebUI(bind map[string]any) *webUI {
 			u.pending = ""
 		}
 	})
+	_ = w.Bind("smAlive", func() { u.unheard = 0 })
 	w.SetHtml(uiHTML)
 	return u
+}
+
+// ping: WebView2 는 따로 도는 프로그램이라 그것만 꺼지면 잠금 화면이 빈 화면으로 남는다. 10초마다 물어봐서 1분 동안 대답이 없으면 끝낸다 (서비스가 다시 켠다)
+func (u *webUI) ping() {
+	if u.ticks++; u.ticks%10 != 0 {
+		return
+	}
+	if u.unheard++; u.unheard > 6 {
+		log.Print("WebView2 가 대답하지 않음 → 끝냄")
+		os.Exit(exitBlank)
+	}
+	if u.loaded {
+		u.w.Eval("smAlive()")
+	}
 }
 
 func (u *webUI) HWND() windows.HWND { return u.hwnd }

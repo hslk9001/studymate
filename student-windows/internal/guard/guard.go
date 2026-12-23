@@ -1160,7 +1160,7 @@ func (s *Silence) Stuck(lastReport int64) bool {
 }
 
 // OnAgentKilled: 화면 쪽 프로그램이 로그아웃이 아닌데 꺼졌다 (작업 관리자 등). 서비스가 바로 다시 켠다.
-// why: frozen(꺼진 게 아니라 멈춰 있어서 서비스가 끄고 다시 켰다) | loop(켜질 때마다 바로 꺼진다) | ""
+// why: frozen(꺼진 게 아니라 멈춰 있어서 서비스가 끄고 다시 켰다) | blank(WebView2 만 꺼졌다) | loop(켜질 때마다 바로 꺼진다) | ""
 func (g *Guard) OnAgentKilled(user, why string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -1179,6 +1179,8 @@ func (g *Guard) OnAgentKilled(user, why string) {
 	case "frozen":
 		event = "PC 지킴이 화면이 멈춰 있었어요"
 		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이 멈춤", "지킴이를 일시 중단했거나 PC가 아주 느려서 멈췄어요. 다시 켰어요."
+	case "blank":
+		event = "PC 지킴이 화면을 그리는 프로그램(WebView2)이 꺼졌어요"
 	case "loop":
 		event = "PC 지킴이 화면이 켜지자마자 계속 꺼져요"
 		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이가 안 켜져요", "켜질 때마다 바로 꺼져서 잠금 화면을 띄울 수 없어요. 누가 계속 끄고 있거나 PC에 문제가 있어요."

@@ -24,10 +24,7 @@ $old = [Environment]::GetEnvironmentVariable('Path', 'User')
 sc.exe start StudyMatePC | Out-Null; Start-Sleep 15
 Write-Host '=== planted dll'; Get-Process StudyMatePC | ForEach-Object { $_.Modules } | Where-Object FileName -match 'plant|WebView' | ForEach-Object FileName
 UI
-Write-Host '=== kill webview'; runas /trustlevel:0x20000 "taskkill /f /im msedgewebview2.exe"; Start-Sleep 20; Log 6; UI
-Write-Host '=== kill renderer'; $r = Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object CommandLine -match 'type=renderer' | Select-Object -First 1; $r.ProcessId; Stop-Process -Id $r.ProcessId -Force; Start-Sleep 20; Log 6; UI
-Write-Host '=== runasadmin layer'; sc.exe stop StudyMatePC | Out-Null; Start-Sleep 4
-New-Item -Force 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers' | Out-Null
-New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers' -Name "$p\StudyMatePC.exe" -Value '~ RUNASADMIN' | Out-Null
-sc.exe start StudyMatePC | Out-Null; Start-Sleep 15; Show 'layer'; Log 6
+Write-Host '=== kill renderer'; $r = Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object CommandLine -match 'type=renderer' | Select-Object -First 1; $r.ProcessId; Stop-Process -Id $r.ProcessId -Force; Start-Sleep 95; Log 6; UI
+Write-Host '=== kill webview'; runas /trustlevel:0x20000 "taskkill /f /im msedgewebview2.exe"; Start-Sleep 95; Log 6; UI; Show 'after two'
+(Get-Content "$d\state.json" -Raw -Encoding utf8 | ConvertFrom-Json).outbox | ForEach-Object { $_.strings.text }
 exit 0
