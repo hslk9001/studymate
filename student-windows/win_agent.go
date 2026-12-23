@@ -390,6 +390,18 @@ type webUI struct {
 	onLoaded func()
 }
 
+func init() { dropWebviewEnv() } // WebView2 가 있는지 보기 전에
+
+// dropWebviewEnv: 학생이 계정 환경 변수(setx)로 WebView2 를 바꾸지 못하게 한다. 디버그 포트를 열면 보호자가 치는 PIN 을 엿볼 수 있고,
+// 브라우저 폴더를 바꾸면 우리 프로그램 안에서 학생 코드가 돈다
+func dropWebviewEnv() {
+	for _, e := range os.Environ() {
+		if k, _, _ := strings.Cut(e, "="); strings.HasPrefix(strings.ToUpper(k), "WEBVIEW2_") {
+			_ = os.Unsetenv(k)
+		}
+	}
+}
+
 func newWebUI(bind map[string]any) *webUI {
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus:     true,

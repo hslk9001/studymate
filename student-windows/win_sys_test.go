@@ -57,3 +57,18 @@ func TestEvictPort(t *testing.T) {
 		}
 	}
 }
+
+func TestDropWebviewEnv(t *testing.T) {
+	t.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--remote-debugging-port=9222")
+	t.Setenv("WebView2_Browser_Executable_Folder", `C:\Users\student\fake`)
+	t.Setenv("SMPC_KEEP", "1")
+	dropWebviewEnv()
+	for _, k := range []string{"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s 가 남아 있다: %q", k, v)
+		}
+	}
+	if os.Getenv("SMPC_KEEP") != "1" {
+		t.Error("다른 변수까지 지웠다")
+	}
+}
