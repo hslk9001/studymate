@@ -476,8 +476,10 @@ object Sync {
         val old = st.protections
         if (st.protectionsKnown && st.setupDone && st.mode != Modes.TUTOR) {
             val strong = st.strong
+            val stuck = Protect.accessibilityStuck(ctx)
+            if (old.accessibility && stuck) reportTamper(ctx, "접근성 서비스가 켜져 있는데 멈췄어요. 태블릿 설정 → 접근성에서 「스터디메이트 지킴이」를 껐다가 다시 켜 주세요")
             val lost = buildList {
-                if (old.accessibility && !p.accessibility) add("접근성 서비스")
+                if (old.accessibility && !p.accessibility && !stuck) add("접근성 서비스")
                 if (strong && old.deviceAdmin && !p.deviceAdmin) add("기기 관리자")
                 if (strong && old.overlay && !p.overlay) add("다른 앱 위에 표시")
                 if (old.notifications && !p.notifications) add("알림")

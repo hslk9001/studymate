@@ -352,6 +352,25 @@ class GuardWindowsTest {
         }
     }
 
+    /** 설정에는 켜져 있는데 안드로이드가 서비스를 안 돌리면 아무것도 막지 못한다. 켜져 있다고 믿지 않고 알린다 */
+    @Test
+    fun stoppedAccessibilityServiceIsReported() {
+        val app = RuntimeEnvironment.getApplication()
+        android.provider.Settings.Secure.putString(app.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/com.studymate.student.GuardAccessibilityService")
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any?>(guard, "onServiceConnected")
+        later(120_000)
+        assertTrue(Protect.check(app).accessibility)
+        guard.onUnbind(null)
+        assertTrue("다시 붙기를 잠깐 기다린다", Protect.check(app).accessibility)
+        later(61_000)
+        assertTrue(Protect.accessibilityStuck(app))
+        assertEquals(false, Protect.check(app).accessibility)
+        Store.update { it.copy(protections = it.protections.copy(accessibility = true), protectionsKnown = true) }
+        Outbox.clear()
+        kotlinx.coroutines.runBlocking { Sync.tick(app) }
+        assertEquals(1, java.io.File(Store.filesDir, "outbox").listFiles().orEmpty().count { "멈췄어요" in it.readText() && "tamper" in it.readText() })
+    }
+
     @Test
     fun oldPhotosAreRemoved() {
         val old = java.io.File(Store.photosDir, "old.jpg").apply { writeText("x"); setLastModified(Clock.now() - 49 * 3600_000L) }

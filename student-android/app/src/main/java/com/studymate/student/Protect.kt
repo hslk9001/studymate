@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
@@ -31,7 +32,7 @@ object Protect {
         val pm = ctx.getSystemService(PowerManager::class.java)
         val am = ctx.getSystemService(AlarmManager::class.java)
         return Protections(
-            accessibility = accessibilityOn(ctx),
+            accessibility = accessibilityOn(ctx) && !accessibilityStuck(ctx),
             deviceAdmin = dpm(ctx).isAdminActive(admin(ctx)),
             overlay = Settings.canDrawOverlays(ctx),
             notifications = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
@@ -54,6 +55,11 @@ object Protect {
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
     }
+
+    /** 설정에는 켜져 있는데 서비스가 안 도는 상태 (기기 오류나 강제 종료). 앱이 새로 뜨면 1분은 다시 붙기를 기다린다 */
+    fun accessibilityStuck(ctx: Context) = accessibilityOn(ctx) && GuardAccessibilityService.instance == null &&
+        SystemClock.elapsedRealtime() - GuardAccessibilityService.goneAt > 60_000 &&
+        (Build.VERSION.SDK_INT < 31 || ctx.getSystemService(UserManager::class.java).isUserForeground)
 
     fun isDeviceOwner(ctx: Context) = dpm(ctx).isDeviceOwnerApp(ctx.packageName)
 

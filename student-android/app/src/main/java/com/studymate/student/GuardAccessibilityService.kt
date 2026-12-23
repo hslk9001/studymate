@@ -35,6 +35,9 @@ class GuardAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile var instance: GuardAccessibilityService? = null
             private set
+        /** 서비스가 안 돌기 시작한 때 (앱이 새로 떴으면 그때) */
+        @Volatile var goneAt = SystemClock.elapsedRealtime()
+            private set
         @Volatile var foregroundPkg: String = ""
             private set
 
@@ -228,6 +231,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        goneAt = SystemClock.elapsedRealtime()
         ui.removeCallbacksAndMessages(null)
         runCatching { cover(emptySet()) }
         Sync.kick(applicationContext) // 보호 기능이 꺼진 걸 바로 알린다

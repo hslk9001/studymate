@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.delay
 
 private fun open(ctx: Context, i: Intent) {
     try {
@@ -61,6 +63,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
+    LaunchedEffect(Unit) { while (true) { delay(2_000); tick++ } } // 접근성 서비스는 켜고 나서 조금 뒤에 붙는다
     val p = remember(tick) { Protect.check(ctx) }
     val camOk = remember(tick) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
@@ -105,7 +108,8 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
             if (monitors) Step(
                 num() + "접근성 서비스 켜기",
                 "설정 → 접근성 → 설치된 앱(또는 설치된 서비스) → 「스터디메이트 지킴이」 → 켜기.\n" +
-                    "켜기가 회색으로 막혀 있으면: 아래 「앱 정보」 → 오른쪽 위 ⋮ → 「제한된 설정 허용」을 누른 뒤 다시 해 보세요.",
+                    "켜기가 회색으로 막혀 있으면: 아래 「앱 정보」 → 오른쪽 위 ⋮ → 「제한된 설정 허용」을 누른 뒤 다시 해 보세요.\n" +
+                    "이미 켜져 있다고 나오면: 껐다가 다시 켜 주세요.",
                 p.accessibility,
                 extra = { TextButton({ open(ctx, Protect.appDetails(ctx)) }) { Text("앱 정보 열기") } },
             ) { open(ctx, Protect.accessibilitySettings()) }
