@@ -96,7 +96,7 @@ export const ai = onRequest(
     timeoutSeconds: 180,
     memory: '1GiB', // 큰 사진 요청이 한꺼번에 와도 넘치지 않게
     concurrency: 8, // 구글이 받아 주는 가장 큰 요청(32MB)이 이만큼 겹쳐도 메모리가 넘치지 않게
-    maxInstances: 20,
+    maxInstances: 5, // AI 요청 40개까지 한꺼번에. 누가 마구 불러도 서버 요금이 이만큼에서 멈춘다 (선생님이 수백 명이 되면 올리기)
   },
   async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });

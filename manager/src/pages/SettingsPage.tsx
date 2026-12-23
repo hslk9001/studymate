@@ -263,6 +263,7 @@ function DevicesSection() {
             <button class="btn ghost small" onClick={() => copy(web, '링크를 복사했어요')}>
               링크 복사 (카톡으로 보내기)
             </button>
+            <p class="muted small">링크를 가진 사람은 누구나 {person.name}의 기기로 들어올 수 있어요. {person.name}에게만 보내고, 연결한 뒤에는 대화방에서 지워 주세요.</p>
           </>
         )}
 
