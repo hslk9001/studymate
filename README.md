@@ -509,6 +509,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui -s -w" -o StudyMatePC
 ```
 
 - PC 지킴이는 SYSTEM 권한 윈도우 서비스(동기화·판단·프로그램 끄기)와, 로그인한 화면에서 도는 프로그램(잠금 화면·안내·창 정보 보내기)으로 나뉘어 `127.0.0.1:47391` 로 이야기해요. 웹페이지가 이 주소를 부르지 못하게 막아 두었어요.
+- 라이브러리를 새로 넣으면 저작권 표시도 넣어요: 태블릿 `app/src/main/assets/licenses.txt`(관리자 메뉴에서 보여요), PC `student-windows/licenses.txt`(`StudyMatePC.exe licenses`). 웹은 빌드할 때 저절로 만들어져요.
 - 윈도우에서 확인: `StudyMatePC.exe selftest` (아무것도 안 바꿈), `StudyMatePC.exe selftest-service` (관리자, 시험용 서비스를 만들었다 지움).
 
 - 앱들이 주고받는 데이터 모양은 `manager/src/types.ts`, `student-android/core/.../Model.kt`, `student-windows/internal/model/model.go` 가 같아야 해요. 기기마다 `devices/{기기 id}` 문서에 상태를 올리고, 선생님의 기기별 잠금은 `config/command` 의 `deviceLocks` 에 있어요.

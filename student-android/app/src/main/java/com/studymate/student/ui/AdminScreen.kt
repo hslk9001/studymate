@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -51,6 +53,7 @@ fun AdminScreen(nav: Nav) {
     val st by Store.state.collectAsStateWithLifecycle()
     var confirmUnpair by remember { mutableStateOf(false) }
     var confirmOwner by remember { mutableStateOf(false) }
+    var licenses by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     BackHandler { nav.home() }
 
@@ -127,11 +130,23 @@ fun AdminScreen(nav: Nav) {
                     })
                 }
             }
-            Text("스터디메이트 ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = C.Muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("스터디메이트 ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = C.Muted)
+                TextButton({ licenses = true }) { Text("오픈소스 라이선스", fontSize = 13.sp, color = C.Muted) }
+            }
             if (msg.isNotBlank()) Alert(msg, fg = C.Primary, bg = C.PrimarySoft)
         }
     }
 
+    if (licenses) {
+        val lines = remember { ctx.assets.open("licenses.txt").bufferedReader().use { it.readText() }.split("\n\n") }
+        AlertDialog(
+            onDismissRequest = { licenses = false },
+            title = { Text("오픈소스 라이선스") },
+            text = { LazyColumn { items(lines) { Text(it, Modifier.padding(bottom = 10.dp), fontSize = 12.sp, lineHeight = 17.sp) } } },
+            confirmButton = { TextButton({ licenses = false }) { Text("닫기") } },
+        )
+    }
     if (confirmUnpair) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },

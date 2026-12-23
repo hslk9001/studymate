@@ -191,6 +191,11 @@ class ShotTest {
         shot("plan-week", state(now, Modes.WEAK)) { ScheduleScreen(Nav(), startWeek = true) }
     }
 
+    @Test fun admin() {
+        val now = at(15, 0)
+        shot("admin", state(now)) { AdminScreen(Nav()) }
+    }
+
     @Test fun setup() {
         shot("setup") { SetupScreen(firstTime = true, onDone = {}) }
     }
