@@ -255,7 +255,7 @@ class GuardWindowsTest {
 
     @Test
     fun oldPhotosAreRemoved() {
-        val old = java.io.File(Store.photosDir, "old.jpg").apply { writeText("x"); setLastModified(Clock.now() - 10 * 24 * 3600_000L) }
+        val old = java.io.File(Store.photosDir, "old.jpg").apply { writeText("x"); setLastModified(Clock.now() - 49 * 3600_000L) }
         val new = java.io.File(Store.photosDir, "new.jpg").apply { writeText("x"); setLastModified(Clock.now()) }
         Sync.cleanedDay = ""
         kotlinx.coroutines.runBlocking { Sync.tick(RuntimeEnvironment.getApplication()) }

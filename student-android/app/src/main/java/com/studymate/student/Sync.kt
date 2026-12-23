@@ -333,7 +333,7 @@ object Sync {
     }
 
     private fun cleanupFiles(today: LocalDate) {
-        val cutoff = Clock.dayStart(today.minusDays(8))
+        val cutoff = Clock.dayStart(today.minusDays(1)) // 그날 퀴즈를 만들 때만 쓴다
         Store.photosDir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
         Store.update { s -> s.copy(hashes = s.hashes.filter { it.at >= Clock.dayStart(today.minusDays(30)) }.takeLast(300)) }
     }
