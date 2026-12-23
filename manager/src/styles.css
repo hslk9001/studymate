@@ -289,19 +289,6 @@ ul.plain {
   color: var(--muted);
   letter-spacing: 0.02em;
 }
-/* 「D-330」처럼 테두리만 있는 알약 */
-.title-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  border: 1.5px solid var(--ink);
-  border-radius: 999px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0;
-  color: var(--text);
-}
 .tabbar {
   position: fixed;
   left: 50%;

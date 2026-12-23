@@ -35,7 +35,7 @@ object Plans {
         return (0L until 7L).map { mon.plusDays(it) }
     }
 
-    private fun newest(vararg s: Schedule?): Schedule? = s.filterNotNull().maxByOrNull { it.updatedAt }
+    fun newest(vararg s: Schedule?): Schedule? = s.filterNotNull().maxByOrNull { it.updatedAt }
 
     fun cached(date: String, st: LocalState = Store.current): Schedule? = newest(local[date], st.schedules[date])
 
@@ -80,11 +80,10 @@ object Plans {
         }
     }
 
-    /** 학생이 바꾼 일정을 저장한다. 과목 규칙(복습 퀴즈는 탐구·한국사만)은 자동으로 다시 맞춘다 */
-    fun save(ctx: Context, date: String, items: List<ScheduleItem>, change: String, note: String? = null, paperSubmissionId: String? = null): Schedule {
+    /** 학생이 바꾼 일정을 저장한다. 과목 규칙(복습 퀴즈는 탐구·한국사만)은 자동으로 다시 맞춘다. [prev]: 고치기 전 일정 (메모를 이어받는다) */
+    fun save(ctx: Context, date: String, prev: Schedule?, items: List<ScheduleItem>, change: String, note: String? = null, paperSubmissionId: String? = null): Schedule {
         val st = Store.current
         val now = Clock.now()
-        val prev = cached(date, st)
         val q = st.settings.defaultQuizCount
         val sch = Schedule(
             date = date,

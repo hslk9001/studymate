@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.studymate.core.QuizQuestion
 import com.studymate.student.ui.AdminScreen
 import com.studymate.student.ui.C
 import com.studymate.student.ui.CaptureScreen
@@ -53,6 +54,10 @@ class Nav {
     var blockedAt by mutableLongStateOf(0L)
     var focusItem by mutableStateOf("")
 
+    /** 쓰다 만 글: 뒤로 갔다 와도 남아 있게 */
+    var qnaDraft by mutableStateOf("")
+    var quizDraft: Pair<List<QuizQuestion>, List<String>>? = null
+
     fun home() {
         screen = Screen.Home
     }
@@ -87,6 +92,12 @@ class MainActivity : ComponentActivity() {
             GuardService.start(this)
             Sync.kick(this)
         }
+    }
+
+    /** 보호자가 관리자 메뉴를 열어 둔 채 나가도 학생이 이어서 쓰지 못하게 */
+    override fun onStop() {
+        super.onStop()
+        if (nav.screen == Screen.Admin) nav.home()
     }
 
     private fun handle(i: Intent?) {

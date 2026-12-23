@@ -352,11 +352,10 @@ object Flows {
         raw.delete()
         val st = Store.current
         val claude = Remote.ai(AiFeatures.SCHEDULE) ?: throw AiException("AI 키가 설정되지 않아서 일과표를 읽을 수 없어요. ${st.settings.managerName}한테 사진을 보내 달라고 해요.")
-        val existing = try {
-            Plans.load(listOf(targetDate)).schedules[targetDate]
-        } catch (e: Exception) {
-            Plans.cached(targetDate)
-        }
+        val day = Plans.load(listOf(targetDate))
+        val existing = day.schedules[targetDate]
+        // 모르고 올리면 이미 있던 일정이 지워진다
+        if (day.offline && existing == null) throw AiException("그날 일정이 있는지 확인하지 못했어요. 인터넷을 확인하고 다시 찍어 주세요.")
         val parsed = try {
             claude.parseSchedule(b64(prep.jpeg), targetDate, st.settings.defaultQuizCount) { Ids.random(12) }
         } catch (e: Exception) {
@@ -398,7 +397,7 @@ object Flows {
             merge -> "사진으로 일정 ${items.size}개를 더했어요"
             else -> "사진으로 일과표를 새로 바꿨어요 (${items.size}개)"
         }
-        Plans.save(ctx, paper.targetDate, all, what, note = paper.parsed.note.ifBlank { null }, paperSubmissionId = subId)
+        Plans.save(ctx, paper.targetDate, existing, all, what, note = paper.parsed.note.ifBlank { null }, paperSubmissionId = subId)
         Remote.event("schedule_submitted", "$title: $what", now = now)
         Sync.kick(ctx)
         return true

@@ -50,6 +50,7 @@ import com.studymate.student.Nav
 import com.studymate.student.Plans
 import com.studymate.student.Screen
 import com.studymate.student.Store
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -66,7 +67,7 @@ private val SUBJECTS = listOf("국어", "수학", "영어", "과학", "사회", 
 @Composable
 fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false) {
     val ctx = LocalContext.current
-    val st = Store.current
+    val st by Store.state.collectAsStateWithLifecycle()
     val editable = Plans.canEdit(st)
     val today = Clock.today()
     var week by remember { mutableStateOf(startWeek) }
@@ -89,8 +90,11 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
     }
     BackHandler { if (week || date == today) nav.home() else date = today }
 
+    // 오늘·내일은 보고 있는 동안 선생님이 바꾼 것도 바로 보인다 (모르고 덮어쓰지 않게)
+    fun scheduleOf(key: String) = Plans.newest(data[key], Plans.cached(key, st))
+
     fun saveDay(d: LocalDate, items: List<ScheduleItem>, change: String) {
-        val sch = Plans.save(ctx, d.toString(), items, change)
+        val sch = Plans.save(ctx, d.toString(), scheduleOf(d.toString()), items, change)
         data = data + (d.toString() to sch)
         message = "저장했어요 · $change"
     }
@@ -125,7 +129,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
 
             if (week) {
                 days.forEach { d ->
-                    val sch = data[d.toString()]
+                    val sch = scheduleOf(d.toString())
                     Section(container = if (d == today) C.PrimarySoft else Color.White) {
                         Row(
                             Modifier.fillMaxWidth().clickable {
@@ -150,11 +154,14 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                 if (loading) Busy("일정 불러오는 중…")
             } else {
                 val key = date.toString()
-                val sch = data[key]
+                val sch = scheduleOf(key)
+                // 있는지 모르는 날에 새로 넣으면 이미 있던 일정이 지워진다
+                val unknown = sch == null && (loading || offline)
                 val items = sch?.items.orEmpty()
                 Section {
                     when {
                         loading && sch == null -> Busy("일정 불러오는 중…")
+                        unknown -> Text("인터넷이 되면 이 날 일정을 보고 고칠 수 있어요.", fontSize = 16.sp, color = C.Muted)
                         items.isEmpty() -> Text("이 날은 아직 일정이 없어요.", fontSize = 16.sp, color = C.Muted)
                     }
                     items.forEachIndexed { i, item ->
@@ -192,7 +199,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (editable) {
+                    if (editable && !unknown) {
                         BigButton("+ 일정 추가", {
                             val last = items.maxByOrNull { it.endMin }
                             val start = last?.end?.takeIf { it < "23:00" } ?: "09:00"
@@ -200,9 +207,9 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                         })
                     }
                     SoftButton("사진으로 올리기", { nav.screen = Screen.Paper(key, back = Screen.Plan(key)) })
-                    if (editable && items.isEmpty()) {
+                    if (editable && !unknown && items.isEmpty()) {
                         val prevKey = date.minusDays(1).toString()
-                        val prev = data[prevKey]
+                        val prev = scheduleOf(prevKey)
                         val src = prev?.items.orEmpty()
                         SoftButton("전날 일정 가져오기", {
                             saveDay(date, src.map { it.copy(id = Ids.random(12)) }, "전날 일정 ${src.size}개를 가져왔어요")
@@ -222,13 +229,13 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
 
     val e = editing
     if (e != null) {
-        val items = data[date.toString()]?.items.orEmpty()
+        val items = scheduleOf(date.toString())?.items.orEmpty()
         ItemEditor(
             item = e,
             onDismiss = { editing = null },
             onSave = { it ->
                 editing = null
-                if (e.id.isBlank()) {
+                if (items.none { x -> x.id == e.id }) {
                     saveDay(date, items + it.copy(id = Ids.random(12)), "「${it.title}」 ${it.start}~${it.end} 추가")
                 } else {
                     saveDay(date, items.map { x -> if (x.id == e.id) it else x }, "「${it.title}」 ${it.start}~${it.end} 로 고침")

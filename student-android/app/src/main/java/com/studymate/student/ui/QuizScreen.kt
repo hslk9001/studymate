@@ -58,7 +58,7 @@ fun QuizScreen(itemId: String, nav: Nav) {
         load = null
         val l = Flows.loadQuiz(itemId)
         answers.clear()
-        answers.addAll(List(l.questions.size) { "" })
+        answers.addAll(nav.quizDraft?.takeIf { it.first == l.questions }?.second ?: List(l.questions.size) { "" })
         load = l
     }
     BackHandler(enabled = !grading) { nav.home() }
@@ -114,7 +114,10 @@ fun QuizScreen(itemId: String, nav: Nav) {
                 }
                 else -> {
                     l.questions.forEachIndexed { i, q ->
-                        QuestionCard(i, q, answers.getOrElse(i) { "" }) { v -> if (i < answers.size) answers[i] = v }
+                        QuestionCard(i, q, answers.getOrElse(i) { "" }) { v ->
+                            if (i < answers.size) answers[i] = v
+                            nav.quizDraft = l.questions to answers.toList()
+                        }
                     }
                     if (grading) Section { Busy("채점하는 중…") } else BigButton(
                         "제출하기",

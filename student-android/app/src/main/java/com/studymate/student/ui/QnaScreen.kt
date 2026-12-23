@@ -64,8 +64,8 @@ private fun whenText(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDe
 fun QnaScreen(st: LocalState, nav: Nav) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var writing by remember { mutableStateOf(st.questions.isEmpty()) }
-    var text by remember { mutableStateOf("") }
+    var writing by remember { mutableStateOf(st.questions.isEmpty() || nav.qnaDraft.isNotBlank()) }
+    var text by nav::qnaDraft
     var subject by remember { mutableStateOf("") }
     var camera by remember { mutableStateOf(false) }
     var raw by remember { mutableStateOf<File?>(null) }

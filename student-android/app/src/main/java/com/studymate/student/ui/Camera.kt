@@ -96,7 +96,9 @@ fun CameraView(
     DisposableEffect(owner, analyzer) {
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
+        var gone = false
         future.addListener({
+            if (gone) return@addListener // 켜지기 전에 화면을 나갔다. 여기서 켜면 카메라가 계속 켜져 있다
             try {
                 val p = future.get()
                 provider = p
@@ -120,6 +122,7 @@ fun CameraView(
             }
         }, ContextCompat.getMainExecutor(ctx))
         onDispose {
+            gone = true
             provider?.unbindAll()
         }
     }

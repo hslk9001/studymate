@@ -152,12 +152,9 @@ fun HomeScreen(st: LocalState, now: Long, nav: Nav) {
 @Composable
 private fun Header(st: LocalState, now: Long, nav: Nav, showNav: Boolean, onAdmin: () -> Unit) {
     val today = Clock.today(now)
-    val exam = Exams.upcoming(st.settings.exams, today).firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinePill(exam?.label ?: "오늘")
-                Spacer(Modifier.width(12.dp))
                 Text(today.format(BIG_DATE), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, color = C.Text)
                 Spacer(Modifier.width(10.dp))
                 Text(today.format(DOW_EN).uppercase(Locale.ENGLISH), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = C.Muted, letterSpacing = 0.6.sp)
@@ -185,17 +182,6 @@ private fun Header(st: LocalState, now: Long, nav: Nav, showNav: Boolean, onAdmi
             contentAlignment = Alignment.Center,
         ) { LineIcon(Ic.Settings, tint = C.Text2, size = 22) }
     }
-}
-
-/** 테두리만 있는 작은 알약 (웹 .title-pill: 「오늘」「D-12」) */
-@Composable
-private fun OutlinePill(text: String) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .border(1.5.dp, C.Ink, RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 5.dp),
-    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = C.Ink) }
 }
 
 @Composable
