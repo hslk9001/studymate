@@ -44,6 +44,7 @@ import com.studymate.core.Ids
 import com.studymate.core.Schedule
 import com.studymate.core.ScheduleItem
 import com.studymate.core.Subjects
+import com.studymate.core.josa
 import com.studymate.student.Clock
 import com.studymate.student.Nav
 import com.studymate.student.Plans
@@ -119,7 +120,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                 fontSize = 22.sp, fontWeight = FontWeight.Bold,
             )
             if (offline) Alert("인터넷이 안 돼서 갖고 있는 일정만 보여요.")
-            if (!editable) Text("강하게 관리 받는 기기라 일정은 ${st.settings.managerName}만 바꿀 수 있어요. 종이 일과표를 찍어 올리면 ${st.settings.managerName}이(가) 확인해요.", fontSize = 14.sp, color = C.Muted)
+            if (!editable) Text("강하게 관리 받는 기기라 일정은 ${st.settings.managerName}만 바꿀 수 있어요. 종이 일과표를 찍어 올리면 ${josa(st.settings.managerName, "이", "가")} 확인해요.", fontSize = 14.sp, color = C.Muted)
             if (message.isNotBlank()) Text(message, fontSize = 14.sp, color = C.Ok)
 
             if (week) {
@@ -187,7 +188,7 @@ fun ScheduleScreen(nav: Nav, startDate: String = "", startWeek: Boolean = false)
                         }
                     }
                     if (sch != null && sch.items.isNotEmpty()) {
-                        Text(if (sch.source == "student") "내가 넣은 일정" else "${st.settings.managerName}이(가) 넣은 일정", fontSize = 13.sp, color = C.Muted)
+                        Text(if (sch.source == "student") "내가 넣은 일정" else "${josa(st.settings.managerName, "이", "가")} 넣은 일정", fontSize = 13.sp, color = C.Muted)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

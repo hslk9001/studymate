@@ -66,7 +66,8 @@ export function App() {
   const toast = useCallback<Toast>((msg, kind = 'ok') => {
     const id = Date.now() + Math.random();
     const err = kind === 'err';
-    setToasts((t) => [...t.slice(-2), { id, msg: err ? koError(msg) : msg, err }]); // 화면을 가리지 않게 최대 3개
+    const text = err ? koError(msg) : msg;
+    setToasts((t) => [...t.filter((x) => x.msg !== text).slice(-2), { id, msg: text, err }]); // 화면을 가리지 않게 최대 3개, 같은 말은 한 번만
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), err ? 6000 : 3000);
   }, []);
 

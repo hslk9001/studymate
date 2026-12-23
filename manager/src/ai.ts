@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AiFeature, AiProvider, AiRoute, AiVerdict, QuizQuestion, ScheduleItem, Kind, Secrets, Settings } from './types';
 import { AI_PROVIDERS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, emptyQuiz, QNA_GUIDE_MAX } from './types';
 import { normalizeEnd, normalizeTime, randomId, sortItems } from './util';
+import { looseText } from './notebook';
 import { AI_BASE } from './service';
 import { applySubjectDefaults, GROUP_LABEL, judgeRubric, quizByDefault, subjectGroup } from './subjects';
 
@@ -567,14 +568,12 @@ export async function generateQuiz(ai: AiConfig, opts: { item: ScheduleItem; cou
   const parts: Part[] = [...photos.map((p) => ({ image: p })), { text: photos.length ? `위 사진은 학생이 이 공부를 하고 낸 인증 사진이에요.\n${info}` : info }];
   const out = await structured(ai, QUIZ_SYSTEM, parts, QuizOut);
   if (!out.questions.length) throw new AiError('퀴즈를 만들지 못했어요. 다시 시도해 주세요.');
-  return out.questions.slice(0, opts.count).map((q) => ({
-    id: randomId(8),
-    type: q.type,
-    q: q.q,
-    choices: q.type === 'mc' ? q.choices.slice(0, 4) : [],
-    answer: q.answer,
-    explanation: q.explanation,
-  }));
+  return out.questions.slice(0, opts.count).map((q) => {
+    // 정답이 보기 안에 없는 객관식은 아무도 맞힐 수 없다: 써서 답하는 문제로 낸다
+    const choices = q.type === 'mc' ? [...new Set(q.choices)].slice(0, 4) : [];
+    const right = choices.find((c) => looseText(c) === looseText(q.answer));
+    return { id: randomId(8), type: right ? 'mc' : 'short', q: q.q, choices: right ? choices : [], answer: right ?? q.answer, explanation: q.explanation };
+  });
 }
 
 /** 서술형 답 채점 (학생 웹앱) */

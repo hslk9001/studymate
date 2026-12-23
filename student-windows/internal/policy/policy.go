@@ -319,7 +319,7 @@ func SameReasons(a, b []model.LockReason) bool {
 
 // Describe: 잠금 이유를 학생이 읽을 말로
 func Describe(r model.LockReason, s model.Settings) string {
-	m := s.ManagerName
+	who := model.Josa(s.ManagerName, "이", "가")
 	src := ""
 	if r.Source != "" {
 		src = " (" + r.Source + ")"
@@ -327,15 +327,15 @@ func Describe(r model.LockReason, s model.Settings) string {
 	switch r.Type {
 	case "manual":
 		if r.Message != "" {
-			return m + "이(가) 잠갔어요: " + r.Message
+			return who + " 잠갔어요: " + r.Message
 		}
-		return m + "이(가) 잠갔어요"
+		return who + " 잠갔어요"
 	case "missing_photo":
 		return "「" + r.Title + "」 인증 사진을 안 냈어요" + src
 	case "rejected":
-		return "「" + r.Title + "」 " + m + "이(가) 다시 하라고 했어요" + src
+		return "「" + r.Title + "」 " + who + " 다시 하라고 했어요" + src
 	case "escalated":
-		return "「" + r.Title + "」 사진을 " + m + "이(가) 확인해야 해요" + src
+		return "「" + r.Title + "」 사진을 " + who + " 확인해야 해요" + src
 	case "quiz":
 		return "「" + r.Title + "」 복습 퀴즈를 안 풀었어요" + src
 	case "distraction":

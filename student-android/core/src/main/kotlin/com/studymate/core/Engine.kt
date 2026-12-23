@@ -204,7 +204,7 @@ object Engine {
                     )
                     ev.escalatedLock -> reasons += LockReason(
                         "escalated", item.id, item.title,
-                        message = "${s.managerName}이(가) 사진을 확인할 때까지 기다리거나 다시 찍어 보세요.",
+                        message = "${josa(s.managerName, "이", "가")} 사진을 확인할 때까지 기다리거나 다시 찍어 보세요.",
                     )
                     item.isRequired && !ev.complete && nowMin >= graceEnd ->
                         reasons += LockReason(if (ev.photoSatisfied) "quiz" else "missing_photo", item.id, item.title)
@@ -306,7 +306,8 @@ object Engine {
         return np to status
     }
 
-    fun gradeMc(q: QuizQuestion, answer: String): Boolean = normalize(q.answer) == normalize(answer)
+    fun sameAnswer(a: String, b: String): Boolean = normalize(a) == normalize(b)
+    fun gradeMc(q: QuizQuestion, answer: String): Boolean = sameAnswer(q.answer, answer)
 
     /** AI 채점이 안 될 때 쓰는 단순 비교 */
     fun gradeShortSimple(q: QuizQuestion, answer: String): Boolean {
@@ -315,5 +316,6 @@ object Engine {
         return a.isNotEmpty() && (a == b || (b.length >= 2 && a.contains(b)))
     }
 
-    private fun normalize(v: String) = v.lowercase().replace(Regex("""[\s.,!?'"()\[\]·~-]"""), "")
+    /** 숫자 앞의 - 와 . 은 남긴다 (「-2」와 「2」, 「1.5」와 「15」는 다른 답) */
+    private fun normalize(v: String) = v.lowercase().replace('−', '-').replace(Regex("""[\s,!?'"()\[\]·~]|[.-](?!\d)"""), "")
 }

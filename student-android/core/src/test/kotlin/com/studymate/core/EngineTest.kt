@@ -272,6 +272,11 @@ class EngineTest {
         val mc = QuizQuestion(type = "mc", q = "apple?", choices = listOf("사과", "배"), answer = "사과")
         assertTrue(Engine.gradeMc(mc, "사과"))
         assertFalse(Engine.gradeMc(mc, "배"))
+        val num = QuizQuestion(id = "n", type = "mc", q = "x?", choices = listOf("-2", "2", "1.5", "15"), answer = "-2")
+        assertTrue(Engine.gradeMc(num, "−2"))
+        assertFalse(Engine.gradeMc(num, "2"))
+        assertFalse(Engine.gradeMc(num.copy(answer = "1.5"), "15"))
+        assertEquals("민수가 선생님이 Tom이(가)", josa("민수", "이", "가") + " " + josa("선생님", "이", "가") + " " + josa("Tom", "이", "가"))
         val sh = QuizQuestion(type = "short", answer = "광합성")
         assertTrue(Engine.gradeShortSimple(sh, " 광합성. "))
         assertTrue(Engine.gradeShortSimple(sh, "광합성 작용"))
@@ -310,6 +315,7 @@ class EngineTest {
         assertEquals("09:00", normalizeHm("9:00"))
         assertEquals("13:05", normalizeHm("13:5"))
         assertEquals("15:00", normalizeHm("15시"))
+        assertEquals("24:00", normalizeHm("24:00"))
     }
 
     @Test

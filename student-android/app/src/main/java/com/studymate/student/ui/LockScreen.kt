@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.core.LockReason
+import com.studymate.core.josa
 import com.studymate.student.Clock
 import com.studymate.student.Flows
 import com.studymate.student.LocalState
@@ -84,7 +85,7 @@ fun LockScreen(st: LocalState, now: Long, nav: Nav) {
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BigButton("보내기", {
-                        reqMsg = Flows.requestUnlock(ctx, reqText) ?: "보냈어요! ${s.managerName}이(가) 확인하면 풀려요."
+                        reqMsg = Flows.requestUnlock(ctx, reqText) ?: "보냈어요! ${josa(s.managerName, "이", "가")} 확인하면 풀려요."
                         reqText = ""
                     }, color = Color.White, content = C.Text)
                     if (st.lastUnlockRequestAt > 0) {
@@ -146,8 +147,8 @@ private fun ReasonCard(r: LockReason, st: LocalState, nav: Nav) {
                 Text(Sync.describe(r, s), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 if (r.since > 0) Text("${Clock.hhmm(r.since)}부터", fontSize = 13.sp, color = C.LockMuted)
                 when (r.type) {
-                    "distraction", "manual" -> Text("${s.managerName}이(가) 풀어 주거나 보호자 PIN으로만 풀 수 있어요.", fontSize = 14.sp, color = C.LockMuted)
-                    "escalated" -> Text("${s.managerName}이(가) 사진을 승인하면 풀려요. 더 잘 보이게 다시 찍어서 AI를 통과해도 풀려요.", fontSize = 14.sp, color = C.LockMuted)
+                    "distraction", "manual" -> Text("${josa(s.managerName, "이", "가")} 풀어 주거나 보호자 PIN으로만 풀 수 있어요.", fontSize = 14.sp, color = C.LockMuted)
+                    "escalated" -> Text("${josa(s.managerName, "이", "가")} 사진을 승인하면 풀려요. 더 잘 보이게 다시 찍어서 AI를 통과해도 풀려요.", fontSize = 14.sp, color = C.LockMuted)
                 }
             }
             if (action != null) BigButton(action.first, action.second, color = C.Primary)

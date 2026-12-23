@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.studymate.student.Updater
 import com.studymate.core.Modes
+import com.studymate.core.josa
 import com.studymate.student.Protect
 import com.studymate.student.Store
 import androidx.compose.foundation.layout.Box
@@ -83,7 +84,7 @@ fun SetupScreen(firstTime: Boolean, onDone: () -> Unit) {
             Text(if (firstTime) "처음 설정" else "권한 설정", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             Section(container = C.PrimarySoft) {
                 Text("이 기기 관리 방식: ${Modes.label(mode)}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.Primary)
-                Text(Modes.help(mode) + " (${Store.current.settings.managerName}이(가) 매니저 앱에서 바꿀 수 있어요)", fontSize = 15.sp)
+                Text(Modes.help(mode) + " (${josa(Store.current.settings.managerName, "이", "가")} 매니저 앱에서 바꿀 수 있어요)", fontSize = 15.sp)
             }
             Text(
                 "아래 항목을 차례대로 켜 주세요." + if (monitors) " 켜 둔 기능을 나중에 끄면 ${Store.current.settings.managerName}에게 알림이 가요." else "",

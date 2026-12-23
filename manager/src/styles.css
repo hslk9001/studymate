@@ -990,6 +990,11 @@ button.photo-empty {
   color: var(--bad);
 }
 .row-edit {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  font-family: inherit;
+  cursor: pointer;
   font-size: 0.78rem;
   font-weight: 650;
   color: var(--muted);

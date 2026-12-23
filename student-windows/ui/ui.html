@@ -161,7 +161,7 @@
   </div>
 
   <div id="s-done" class="card hide">
-    <div class="ok-box">🎉 설치했어요! 매니저 앱 「오늘」 화면에 <span id="s-done-name"></span>이(가) 보이면 성공이에요.</div>
+    <div class="ok-box">🎉 설치했어요! 매니저 앱 「오늘」 화면에 <span id="s-done-name"></span> 보이면 성공이에요.</div>
     <b>꼭 해 주세요</b>
     <ol class="steps">
       <li><b>학생 윈도우 계정을 「표준 사용자」로</b> 바꿔 주세요. 관리자 계정이면 지킴이를 끌 수 있어요.<br><span class="muted">설정 → 계정 → 가족 및 다른 사용자 → (학생 계정) → 계정 유형 변경 → 표준 사용자</span></li>
@@ -268,19 +268,24 @@
       row.append(t, n); tb.appendChild(row);
     }
     $('l-today-box').classList.toggle('hide', !(s.items || []).length);
-    $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + (s.managerName || '선생님') + '이(가) 풀어 주면 자동으로 풀려요.'
+    $('l-foot').textContent = s.online ? '태블릿 스터디메이트에서 인증하거나 ' + josa(s.managerName || '선생님') + ' 풀어 주면 자동으로 풀려요.'
                                        : '인터넷이 끊겨 있어요. 연결되면 선생님 앱과 다시 맞춰요.';
     if (s.pinBlockedUntil > s.now) setMsg('l-pin-msg', '너무 많이 틀려서 ' + hm(s.pinBlockedUntil) + ' 이후에 넣을 수 있어요', false);
   }
   function icon(t) { return { manual: 'lock', missing_photo: 'camera', rejected: 'x', escalated: 'clock', quiz: 'book', distraction: 'alert' }[t] || 'lock'; }
+  // 받침에 맞는 「이/가」. 한글로 끝나지 않으면 「PC이(가)」
+  function josa(w) {
+    const c = /([가-힣A-Za-z0-9])[^가-힣A-Za-z0-9]*$/.exec(w)?.[1] || '';
+    return w + (/[가-힣]/.test(c) ? ((c.charCodeAt(0) - 0xac00) % 28 ? '이' : '가') : '이(가)');
+  }
   function hint(r, s) {
-    const m = s.managerName || '선생님';
+    const m = josa(s.managerName || '선생님');
     switch (r.type) {
       case 'missing_photo': return '태블릿 스터디메이트에서 인증 사진을 찍으면 풀려요';
       case 'quiz': return '태블릿에서 복습 퀴즈를 풀면 풀려요';
       case 'rejected': return '다시 하고 태블릿으로 인증해요';
-      case 'escalated': return m + '이(가) 사진을 확인하면 풀려요';
-      default: return m + '이(가) 풀어 주거나 보호자 PIN으로 풀 수 있어요';
+      case 'escalated': return m + ' 사진을 확인하면 풀려요';
+      default: return m + ' 풀어 주거나 보호자 PIN으로 풀 수 있어요';
     }
   }
   setInterval(() => { if (clockBase) $('l-clock').textContent = hm(clockBase + (Date.now() - clockAt)); }, 1000);
@@ -313,7 +318,7 @@
       if (!r.ok) { box.className = 'err-box'; box.textContent = r.message; return; }
       box.textContent = '';
       $('s-form').classList.add('hide'); $('s-installed').classList.add('hide'); $('s-done').classList.remove('hide');
-      $('s-done-name').textContent = $('s-name').value || 'PC';
+      $('s-done-name').textContent = josa($('s-name').value || 'PC');
       if (r.message) { $('s-warn').className = 'warn-box'; $('s-warn').textContent = r.message; }
     } catch (e) { box.className = 'err-box'; box.textContent = '설치 실패: ' + e; }
     finally { $('s-install').disabled = false; }

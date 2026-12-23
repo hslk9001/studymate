@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studymate.core.josa
 import com.studymate.student.Clock
 import com.studymate.student.Flows
 import com.studymate.student.Nav
@@ -70,8 +71,8 @@ fun PaperScreen(nav: Nav, date: String = "", back: Screen = Screen.Home) {
                 d != null -> Section(container = C.OkSoft) {
                     Text(if (d) "일과표를 넣었어요!" else "${Store.current.settings.managerName}한테 보냈어요", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        if (d) "이제 이 일과표대로 알림이 와요." + if (Plans.canEdit()) " 「내 일정」에서 언제든 고칠 수 있어요." else " ${Store.current.settings.managerName}이(가) 고칠 수도 있어요."
-                        else "그날 일과표가 이미 있어서, ${Store.current.settings.managerName}이(가) 확인하고 바꿔 줄 거예요.",
+                        if (d) "이제 이 일과표대로 알림이 와요." + if (Plans.canEdit()) " 「내 일정」에서 언제든 고칠 수 있어요." else " ${josa(Store.current.settings.managerName, "이", "가")} 고칠 수도 있어요."
+                        else "그날 일과표가 이미 있어서, ${josa(Store.current.settings.managerName, "이", "가")} 확인하고 바꿔 줄 거예요.",
                         fontSize = 16.sp,
                     )
                     BigButton("확인", { goBack() })

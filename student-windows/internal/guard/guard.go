@@ -767,6 +767,7 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 
 	g.noticeID++
 	nt := &Notice{ID: g.noticeID, At: now.UnixMilli(), Kind: "warn"}
+	it := model.Josa(what, "은", "는")
 	left := s.DistractionLockThreshold - n
 	then := "PC가 잠기고 " + s.ManagerName + "한테 알림이 가요"
 	if !strong {
@@ -775,20 +776,20 @@ func (g *Guard) distractionLocked(item *model.ScheduleItem, what, why string) {
 	switch {
 	case locks && !strong:
 		nt.Title = fmt.Sprintf("%d번째라 %s한테 알렸어요", n, s.ManagerName)
-		nt.Text = "지금은 「" + item.Title + "」 시간이에요. " + what + "은(는) 쉬는 시간에 해요."
+		nt.Text = "지금은 「" + item.Title + "」 시간이에요. " + it + " 쉬는 시간에 해요."
 	case locks:
 		nt.Kind = "block"
 		nt.Title = fmt.Sprintf("%d번째라 PC가 잠겨요", n)
 		nt.Text = fmt.Sprintf("경고를 %d번 받고도 또 해서 잠기고 %s한테 알림이 가요.", n-1, s.ManagerName)
 	case warns < 0:
 		nt.Title = "지금은 「" + item.Title + "」 시간이에요"
-		nt.Text = what + "은(는) 쉬는 시간에 해요. 몇 번 했는지는 " + s.ManagerName + "이(가) 볼 수 있어요."
+		nt.Text = it + " 쉬는 시간에 해요. 몇 번 했는지는 " + model.Josa(s.ManagerName, "이", "가") + " 볼 수 있어요."
 	default:
 		nt.Title = fmt.Sprintf("경고 %d/%d — 지금은 「%s」 시간 (~%s)", n, warns, item.Title, item.End)
 		if left == 1 {
-			nt.Text = what + "은(는) 쉬는 시간에 해요. 한 번 더 하면 " + then + "."
+			nt.Text = it + " 쉬는 시간에 해요. 한 번 더 하면 " + then + "."
 		} else {
-			nt.Text = fmt.Sprintf("%s은(는) 쉬는 시간에 해요. 앞으로 %d번 더 하면 %s.", what, left, then)
+			nt.Text = fmt.Sprintf("%s 쉬는 시간에 해요. 앞으로 %d번 더 하면 %s.", it, left, then)
 		}
 	}
 	g.notice = nt

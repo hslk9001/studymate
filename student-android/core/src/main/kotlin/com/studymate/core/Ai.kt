@@ -137,7 +137,7 @@ class Ai(
                 code == 403 && Regex("SERVICE_DISABLED|has not been used|is disabled", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요$tag"
                 code == 403 && Regex("blocked|SERVICE_BLOCKED|restrict", RegexOption.IGNORE_CASE).containsMatchIn(all) -> "이 키는 Gemini API를 쓰지 못하게 제한돼 있어요$tag"
                 code == 403 -> "이 제미나이 키로는 쓸 수 없어요 (권한)$tag"
-                code == 404 -> "제미나이 모델 ${model}을(를) 찾을 수 없어요"
+                code == 404 -> "제미나이 모델 ${josa(model, "을", "를")} 찾을 수 없어요"
                 code == 429 -> "제미나이 무료 한도를 다 썼거나 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요"
                 else -> "제미나이 오류 ($code)$tag ${msg.take(120)}"
             }
@@ -551,15 +551,18 @@ class Ai(
             txt(if (photosBase64.isNotEmpty()) "위 사진은 학생이 이 공부를 하고 낸 인증 사진이에요.\n$info" else info)
         val out = call<QuizOut>(Prompts.QUIZ_SYSTEM, blocks, QUIZ_SCHEMA)
         return out.questions.take(count).mapIndexed { i, q ->
+            // 정답이 보기 안에 없는 객관식은 아무도 맞힐 수 없다: 써서 답하는 문제로 낸다
+            val choices = if (q.type == "short") emptyList() else q.choices.distinct().take(4)
+            val right = choices.find { Engine.sameAnswer(it, q.answer) }
             QuizQuestion(
                 id = "q${System.currentTimeMillis() % 100000}_$i",
-                type = if (q.type == "short") "short" else "mc",
+                type = if (right == null) "short" else "mc",
                 q = q.q,
-                choices = if (q.type == "short") emptyList() else q.choices.take(4),
-                answer = q.answer,
+                choices = if (right == null) emptyList() else choices,
+                answer = right ?: q.answer,
                 explanation = q.explanation,
             )
-        }.filter { it.q.isNotBlank() && (it.type == "short" || it.choices.size >= 2) }
+        }.filter { it.q.isNotBlank() }
     }
 
     fun gradeShort(questions: List<QuizQuestion>, answers: List<String>): List<QuizItemResult> {
@@ -630,7 +633,7 @@ class Ai(
 
 fun normalizeHm(v: String): String {
     val m = Regex("""^\s*(\d{1,2})(?::|시\s*)?(\d{0,2})""").find(v) ?: return v
-    val h = m.groupValues[1].toInt().coerceIn(0, 23)
-    val mi = (m.groupValues[2].ifBlank { "0" }).toInt().coerceIn(0, 59)
+    val h = m.groupValues[1].toInt().coerceIn(0, 24) // 밤 12시까지는 24:00
+    val mi = if (h == 24) 0 else (m.groupValues[2].ifBlank { "0" }).toInt().coerceIn(0, 59)
     return hm(h * 60 + mi)
 }

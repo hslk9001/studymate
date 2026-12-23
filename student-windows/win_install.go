@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"studymate/pc/internal/guard"
+	"studymate/pc/internal/model"
 	"studymate/pc/internal/remote"
 )
 
@@ -117,7 +118,7 @@ func setupFallback() int {
 		msgBox("설치 실패: "+err.Error(), mbIconError)
 		return 1
 	}
-	text := "설치했어요! 매니저 앱에 " + host + " 이(가) 보이면 성공이에요.\n\n" + doneText +
+	text := "설치했어요! 매니저 앱에 " + model.Josa(host, "이", "가") + " 보이면 성공이에요.\n\n" + doneText +
 		"\n\nWebView2 를 설치하면 잠금 화면에서 보호자 PIN 도 쓸 수 있어요: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 	if msg != "" {
 		text += "\n\n" + msg

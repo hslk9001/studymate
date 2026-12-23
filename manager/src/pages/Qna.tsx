@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import type { Question } from '../types';
 import { aiConfig, draftAnswer } from '../ai';
-import { agoLabel } from '../util';
+import { agoLabel, josa } from '../util';
 import { PhotoView } from '../components';
 import { useUnsaved } from '../unsaved';
 
@@ -127,7 +127,7 @@ function QuestionCard({ q }: { q: Question }) {
           ))}
         </ul>
       )}
-      {q.studentSeenAt > 0 && q.answers.length > 0 && <div class="muted small">{person.name}이(가) {agoLabel(q.studentSeenAt)} 답을 봤어요</div>}
+      {q.studentSeenAt > 0 && q.answers.length > 0 && <div class="muted small">{josa(person.name, '이', '가')} {agoLabel(q.studentSeenAt)} 답을 봤어요</div>}
 
       {q.status !== 'closed' && (
         <div class="form">

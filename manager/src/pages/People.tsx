@@ -5,7 +5,7 @@ import { hubCode, saveHubConfig } from '../db';
 import { wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
-import { copyText } from '../util';
+import { copyText, josa } from '../util';
 import { isService, OPERATOR_SEES } from '../service';
 import { NewPassword, PersonForm, PW_ERROR } from './Setup';
 
@@ -434,7 +434,7 @@ function PersonRow({
             class="btn ghost danger-text"
             disabled={busy}
             onClick={() => {
-              const typed = prompt(`「${p.name}」을(를) 지우면 기기 연결이 모두 끊기고 일과표·인증 기록·질문까지 전부 지워져요. 되돌릴 수 없어요.\n\n지우려면 이름을 똑같이 넣어 주세요.`);
+              const typed = prompt(`${josa(`「${p.name}」`, '을', '를')} 지우면 기기 연결이 모두 끊기고 일과표·인증 기록·질문까지 전부 지워져요. 되돌릴 수 없어요.\n\n지우려면 이름을 똑같이 넣어 주세요.`);
               if (typed === null) return;
               if (typed.trim() !== p.name.trim()) return void act(async () => Promise.reject(new Error('이름이 달라서 지우지 않았어요')));
               void act(async () => {

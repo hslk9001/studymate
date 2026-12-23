@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { type Kind, type QuizQuestion, type Schedule, type ScheduleItem, KIND_LABEL, SUBJECTS, emptyQuiz, isFocusKind } from '../types';
-import { addDays, clampInt, dateLabel, fileToJpegBase64, normalizeEnd, normalizeTime, randomId, sortItems, timeInput, toMinutes } from '../util';
+import { addDays, clampInt, dateLabel, fileToJpegBase64, normalizeEnd, normalizeTime, randomId, sortItems, timeInput, toMinutes, josa } from '../util';
 import { useUnsaved } from '../unsaved';
 import { DateNav, Modal, Spinner } from '../components';
 import { generateQuiz, parseSchedulePhoto, aiConfig, hasAiKey } from '../ai';
@@ -234,7 +234,7 @@ export function ScheduleEditor({ date }: { date: string }) {
       )}
 
       {remote?.source === 'student' && (
-        <div class="alert">이 일과표는 {settings.studentName}이(가) 종이를 찍어 올린 거예요. 확인하고 고칠 게 있으면 고쳐서 저장하세요.</div>
+        <div class="alert">이 일과표는 {josa(settings.studentName, '이', '가')} 종이를 찍어 올린 거예요. 확인하고 고칠 게 있으면 고쳐서 저장하세요.</div>
       )}
 
       <section class="card">

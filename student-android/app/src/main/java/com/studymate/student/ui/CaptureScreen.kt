@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studymate.core.josa
 import com.studymate.student.Flows
 import com.studymate.student.Nav
 import com.studymate.student.PhotoUtil
@@ -151,7 +152,7 @@ private fun ResultCard(r: Flows.PhotoOutcome, itemHasQuiz: Boolean, onRetake: ()
         "submitted" -> Triple("통과! (${r.verdict.score}점)", C.OkSoft, C.Ok)
         "flagged" -> Triple(if (r.aiFailed) "${s.managerName}한테 보냈어요" else "${s.managerName}한테 확인을 맡겼어요", C.WarnSoft, C.Warn)
         "ai_rejected" -> Triple("다시 찍어 주세요", C.BadSoft, C.Bad)
-        "escalated" -> Triple("${s.managerName}이(가) 직접 확인해야 해요", C.BadSoft, C.Bad)
+        "escalated" -> Triple("${josa(s.managerName, "이", "가")} 직접 확인해야 해요", C.BadSoft, C.Bad)
         else -> Triple(r.status, C.PrimarySoft, C.Primary)
     }
     Section(container = bg) {
@@ -159,12 +160,12 @@ private fun ResultCard(r: Flows.PhotoOutcome, itemHasQuiz: Boolean, onRetake: ()
         if (r.verdict.studentFeedback.isNotBlank()) Text(r.verdict.studentFeedback, fontSize = 17.sp)
         when (r.status) {
             "ai_rejected" -> Text(
-                "앞으로 ${r.retakesLeft}번 더 통과 못 하면 ${s.managerName}이(가) 직접 확인하고, 그동안 " +
+                "앞으로 ${r.retakesLeft}번 더 통과 못 하면 ${josa(s.managerName, "이", "가")} 직접 확인하고, 그동안 " +
                     if (s.escalation == "lock") "태블릿이 잠겨요." else "그냥 넘어가요.",
                 fontSize = 15.sp, color = C.Muted,
             )
             "escalated" -> Text(
-                if (s.escalation == "lock") "${s.managerName}이(가) 승인할 때까지 태블릿이 잠겨요. 더 잘 찍어서 다시 내도 돼요." else "${s.managerName}이(가) 나중에 확인해요.",
+                if (s.escalation == "lock") "${josa(s.managerName, "이", "가")} 승인할 때까지 태블릿이 잠겨요. 더 잘 찍어서 다시 내도 돼요." else "${josa(s.managerName, "이", "가")} 나중에 확인해요.",
                 fontSize = 15.sp, color = C.Muted,
             )
         }

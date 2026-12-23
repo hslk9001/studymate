@@ -18,7 +18,7 @@ import {
   QNA_GUIDE_MAX,
   QNA_GUIDE_SUBJECTS,
 } from '../types';
-import { agoLabel, clampInt, copyText, randomId, sha256Hex } from '../util';
+import { agoLabel, clampInt, copyText, randomId, sha256Hex, josa } from '../util';
 import { useUnsaved } from '../unsaved';
 import { QrImage } from '../components';
 import { AiFields } from './AiFields';
@@ -817,7 +817,7 @@ function SecuritySection() {
             아이폰은 애플 정책상 다른 앱이 잠글 수 없어요. 대신 애플의 <b>스크린 타임</b>(가족 공유)으로 이 아이패드에서 원격으로 다운타임을 걸 수 있어요.
           </p>
           <ol class="steps small">
-            <li>가족 공유에 {person.name}을(를) 넣고 내 역할을 「부모/보호자」로.</li>
+            <li>가족 공유에 {josa(person.name, '을', '를')} 넣고 내 역할을 「부모/보호자」로.</li>
             <li>설정 → 스크린 타임 → 가족 → {person.name} → 스크린 타임 켜기 + 스크린 타임 암호.</li>
             <li>
               잠그고 싶을 때: <b>다운타임 → 「내일까지 다운타임 켜기」</b> (또는 공부 시간마다 일정으로).

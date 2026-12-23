@@ -80,6 +80,12 @@ export function koError(e: unknown): string {
   return `잘 안 됐어요. 다시 해 주세요. (${m})`;
 }
 
+/** 받침에 맞는 조사: josa('민수', '이', '가') → 「민수가」. 한글로 끝나지 않으면 「Tom이(가)」 */
+export function josa(word: string, a: string, b: string): string {
+  const c = /([가-힣A-Za-z0-9])[^가-힣A-Za-z0-9]*$/.exec(word)?.[1] ?? '';
+  return word + (/[가-힣]/.test(c) ? ((c.charCodeAt(0) - 0xac00) % 28 ? a : b) : `${a}(${b})`);
+}
+
 export function copyText(text: string, toast: (msg: string, kind?: 'ok' | 'err') => void, ok = '복사했어요') {
   void navigator.clipboard?.writeText(text).then(
     () => toast(ok),

@@ -25,6 +25,7 @@ import com.studymate.core.Settings
 import com.studymate.core.Streak
 import com.studymate.core.TodaySummary
 import com.studymate.core.progressKey
+import com.studymate.core.josa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -269,7 +270,7 @@ object Sync {
         }
         if (st.command.forgiveRev > st.lastForgiveRev) {
             Store.update { s -> s.copy(progress = Engine.forgive(input(s, now, dk, dayStart)), lastForgiveRev = s.command.forgiveRev) }
-            Notifier.simple(ctx, 3, "🔓 ${st.settings.managerName}이(가) 잠금을 풀어줬어요", "남은 일정도 잘 해 보자!")
+            Notifier.simple(ctx, 3, "🔓 ${josa(st.settings.managerName, "이", "가")} 잠금을 풀어줬어요", "남은 일정도 잘 해 보자!")
         }
     }
 
@@ -287,11 +288,11 @@ object Sync {
     // ---------------------------------------------------------------- 잠금
 
     fun describe(r: LockReason, s: Settings): String = when (r.type) {
-        "manual" -> "${s.managerName}이(가) 잠갔어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
+        "manual" -> "${josa(s.managerName, "이", "가")} 잠갔어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
         "missing_photo" -> "「${r.title}」 인증 사진을 안 냈어요"
         "quiz" -> "「${r.title}」 복습 퀴즈를 안 풀었어요"
-        "rejected" -> "${s.managerName}이(가) 「${r.title}」 사진을 반려했어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
-        "escalated" -> "「${r.title}」 사진이 AI 확인을 ${s.maxRetakes + 1}번 통과 못 해서 ${s.managerName}이(가) 확인해야 해요"
+        "rejected" -> "${josa(s.managerName, "이", "가")} 「${r.title}」 사진을 반려했어요" + if (r.message.isNotBlank()) ": ${r.message}" else ""
+        "escalated" -> "「${r.title}」 사진이 AI 확인을 ${s.maxRetakes + 1}번 통과 못 해서 ${josa(s.managerName, "이", "가")} 확인해야 해요"
         "distraction" -> r.message.ifBlank { "「${r.title}」 시간에 딴짓 앱을 너무 많이 열었어요" }
         else -> r.title.ifBlank { r.type }
     }
@@ -314,7 +315,7 @@ object Sync {
         }
         if (before.lockReasons.isNotEmpty() && after.lockReasons.isEmpty()) {
             val byPin = now < after.pinOverrideUntil
-            val why = if (byPin) "보호자 PIN" else "할 일을 끝냈거나 ${s.managerName}이(가) 풀어줌"
+            val why = if (byPin) "보호자 PIN" else "할 일을 끝냈거나 ${josa(s.managerName, "이", "가")} 풀어줌"
             Remote.event("unlock", "잠금이 풀렸어요 ($why)", now = now)
             if (!byPin) Remote.push("🔓 ${s.studentName} 태블릿 잠금 풀림", why, priority = 2)
         }
@@ -429,12 +430,12 @@ object Sync {
                 if (strong && old.deviceOwner && !p.deviceOwner) add("강력 잠금(기기 소유자)")
                 if (old.autoTime && !p.autoTime) add("자동 날짜/시간")
             }
-            if (lost.isNotEmpty()) reportTamper(ctx, "${lost.joinToString(", ")}이(가) 꺼졌어요")
+            if (lost.isNotEmpty()) reportTamper(ctx, "${josa(lost.joinToString(", "), "이", "가")} 꺼졌어요")
             val back = buildList {
                 if (!old.accessibility && p.accessibility) add("접근성 서비스")
                 if (!old.deviceAdmin && p.deviceAdmin) add("기기 관리자")
             }
-            if (back.isNotEmpty()) Remote.event("protection", "${back.joinToString(", ")}이(가) 다시 켜졌어요")
+            if (back.isNotEmpty()) Remote.event("protection", "${josa(back.joinToString(", "), "이", "가")} 다시 켜졌어요")
         }
         if (p.deviceOwner && (!old.deviceOwner || !st.protectionsKnown)) Protect.applyOwnerPolicies(ctx)
         if (p != old || !st.protectionsKnown) Store.update { it.copy(protections = p, protectionsKnown = true) }

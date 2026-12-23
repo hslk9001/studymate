@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type ScheduleItem struct {
@@ -363,4 +364,16 @@ func ParseHM(v string) int {
 		return -1
 	}
 	return h*60 + mi
+}
+
+// Josa: 받침에 맞는 조사를 붙인다. Josa("민수", "이", "가") → 「민수가」. 한글로 끝나지 않으면 「Tom이(가)」
+func Josa(word, a, b string) string {
+	r := []rune(strings.TrimRightFunc(word, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) }))
+	if n := len(r); n > 0 && r[n-1] >= '가' && r[n-1] <= '힣' {
+		if (r[n-1]-'가')%28 != 0 {
+			return word + a
+		}
+		return word + b
+	}
+	return word + a + "(" + b + ")"
 }

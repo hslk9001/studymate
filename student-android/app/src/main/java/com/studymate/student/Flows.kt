@@ -27,6 +27,7 @@ import com.studymate.core.ScheduleSubmissionInfo
 import com.studymate.core.Settings
 import com.studymate.core.SubmissionData
 import com.studymate.core.progressKey
+import com.studymate.core.josa
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -377,7 +378,7 @@ object Flows {
                 data = SubmissionData(title = title, schedule = ScheduleSubmissionInfo(items, applied = false, targetDate = paper.targetDate)),
                 jpeg = paper.jpeg, now = now,
             )
-            Remote.event("schedule_submitted", "$title 을(를) 올렸어요 (선생님이 확인하면 적용)", now = now)
+            Remote.event("schedule_submitted", "${josa(title, "을", "를")} 올렸어요 (선생님이 확인하면 적용)", now = now)
             Remote.push("📝 $name: 일과표를 올렸어요", "${paper.targetDate} 일과표가 이미 있어서 확인을 기다려요. 제출물 탭에서 적용해 주세요.", 3)
             Sync.kick(ctx)
             return false

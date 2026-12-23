@@ -45,5 +45,8 @@ export function collectNotes(list: WrongNote[]): WrongNote[] {
 /** 객관식 다시 풀기 채점 (보기 글자 그대로, 공백·대소문자 무시) */
 export const isRightAnswer = (q: QuizQuestion, given: string) => normText(given) === normText(q.answer);
 
+/** 문장부호를 빼고 견준다. 숫자 앞의 - 와 . 은 남긴다 (「-2」와 「2」, 「1.5」와 「15」는 다른 답) */
+export const looseText = (v: string) => v.toLowerCase().replace(/−/g, '-').replace(/[\s,!?'"()[\]·~]|[.-](?!\d)/g, '');
+
 /** 과목 칩에 쓸 이름 (없으면 일정 제목) */
 export const noteSubject = (w: WrongNote) => w.subject?.trim() || w.title?.trim() || '기타';

@@ -5,11 +5,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, judgePhoto, parseSchedulePhoto, setAiUsageListener, type ParsedSchedule } from '../ai';
 import { bakedFirebase, googleSignIn, myInvite } from '../auth';
-import { Modal, Spinner } from '../components';
+import { Loading, Modal, Spinner, Toasts } from '../components';
 import { Icon } from '../icons';
 import { isLoginReturn } from '../loginReturn';
 import { Db, parsePairingCode, type LocalConfig } from '../db';
-import { collectNotes, isRightAnswer, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
+import { collectNotes, isRightAnswer, looseText, NOTE_DAYS, noteSubject, wrongOf, type WrongNote } from '../notebook';
 import { pushSend, setPushSink } from '../notify';
 import { rewardLabel, rewardProgress, streakMessage, todayStatus, usePastStreak, type RewardProgress, type StreakMsg } from '../outcomes';
 import { applySubjectDefaults, photoHint, quizByDefault, subClass, subjectGroup } from '../subjects';
@@ -32,7 +32,8 @@ import {
   type Submission,
   type SubmissionStatus,
 } from '../types';
-import { addDays, bigDate, dateKey, ddayLabel, jpegSrc, pad2, randomId, sortItems, timeLabel, toMinutes, upcomingExams } from '../util';
+import { useUnsaved, leaveOk } from '../unsaved';
+import { addDays, agoLabel, bigDate, dateKey, ddayLabel, josa, jpegSrc, koError, normalizeEnd, normalizeTime, pad2, randomId, safeJson, sortItems, timeInput, timeLabel, toMinutes, upcomingExams } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -84,7 +85,18 @@ async function photoToBase64(file: Blob): Promise<string> {
   }
 }
 
-const friendly = (e: unknown) => (e instanceof AiError ? e.message : e instanceof Error ? e.message : String(e));
+const friendly = (e: unknown) => (e instanceof AiError ? e.message : koError(e));
+
+/** 끊긴 채 저장을 기다리면 창이 멈춘 것처럼 보인다 */
+const OFFLINE = '인터넷이 끊겨 있어요. 연결된 다음 다시 눌러 주세요.';
+
+/** 고른 사진을 꺼내고 칸을 비운다 (같은 사진을 다시 골라도 불리게) */
+const takeFile = (e: Event) => {
+  const box = e.target as HTMLInputElement;
+  const f = box.files?.[0];
+  box.value = '';
+  return f;
+};
 
 // ---------------------------------------------------------------- 시작
 
@@ -102,15 +114,17 @@ export function StudentApp() {
     }
     return loadConn();
   });
-  const disconnect = () => {
+  const [why, setWhy] = useState('');
+  const disconnect = (reason = '') => {
     saveConn(null);
     setConn(null);
+    setWhy(reason);
   };
-  if (!conn) return <Connect onDone={(c) => (saveConn(c), setConn(c))} />;
+  if (!conn) return <Connect why={why} onDone={(c) => (saveConn(c), setConn(c))} />;
   return <Main key={conn.cfg.fid + conn.deviceId} conn={conn} disconnect={disconnect} />;
 }
 
-function Connect({ onDone }: { onDone: (c: Conn) => void }) {
+function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -148,6 +162,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
     <div class="center-page">
       <div class="card setup">
         <h1>스터디메이트</h1>
+        {why && <div class="alert warn">{why}</div>}
         <p class="muted">선생님의 관리 앱과 연결해요. 연결하면 오늘 일정, 인증 사진, 복습 문제, 질문하기를 쓸 수 있어요.</p>
         {fb && (
           <>
@@ -158,11 +173,20 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
             <hr />
           </>
         )}
-        <label class="label">연결 코드</label>
-        <input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.trim())} placeholder="SM1.…" autocapitalize="off" autocorrect="off" />
-        <button class="btn block" disabled={!code.startsWith('SM1.') || busy} onClick={byCode}>
-          연결하기
-        </button>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            byCode();
+          }}
+        >
+          <label class="label" for="pair-code">
+            연결 코드
+          </label>
+          <input id="pair-code" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value.trim())} placeholder="SM1.…" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck={false} />
+          <button class="btn block" disabled={!code || busy}>
+            연결하기
+          </button>
+        </form>
         <p class="small muted">
           보통은 선생님이 보내 준 링크나 QR 코드를 열면 바로 연결돼요. 연결한 뒤 사파리 공유 버튼 → 「홈 화면에 추가」를 하면 앱처럼 쓸 수 있어요.
         </p>
@@ -175,9 +199,7 @@ function Connect({ onDone }: { onDone: (c: Conn) => void }) {
 
 // ---------------------------------------------------------------- 연결된 뒤
 
-type Toast = { id: number; text: string; err?: boolean };
-
-function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
+function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => void }) {
   const db = useMemo(() => new Db(conn.cfg, true), [conn.cfg.fid]);
   useEffect(() => () => void db.close(), [db]);
   setPushSink((t, m, p) => db.notify(t, m, p));
@@ -199,12 +221,12 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
   const [subs, setSubs] = useState<Submission[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [err, setErr] = useState('');
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState('');
   useEffect(() => {
     const u = [
       db.watchSettings(
         (s, ex) => (setSettings(s), setSettingsExist(ex)),
-        (e) => setErr(e.message.includes('permission') ? '권한이 없어요. 선생님에게 Firestore 규칙을 확인해 달라고 해 주세요.' : e.message),
+        (e) => setErr(friendly(e)),
       ),
       db.watchSecrets(setSecrets),
       db.watchCommand(setCmd),
@@ -223,19 +245,27 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     return () => u.forEach((f) => f());
   }, [db, date]);
 
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const toast = (text: string, e = false) => {
+  // 지난 날의 표시(알림을 본 일정, 풀다 만 문제)는 지운다
+  useEffect(() => {
+    for (const k of Object.keys(localStorage)) {
+      const d = k.startsWith(LS) && /\.(?:noticed|quiz|planPush)\.(\d{4}-\d{2}-\d{2})/.exec(k)?.[1];
+      if (d && d < addDays(date, -1)) localStorage.removeItem(k);
+    }
+  }, [date]);
+
+  const [toasts, setToasts] = useState<{ id: number; msg: string; err: boolean }[]>([]);
+  const toast = (msg: string, err = false) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-1), { id, text, err: e }]); // 화면을 가리지 않게 최대 2개
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+    setToasts((t) => [...t.filter((x) => x.msg !== msg).slice(-1), { id, msg, err }]); // 화면을 가리지 않게 최대 2개, 같은 말은 한 번만
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), err ? 6000 : 4000);
   };
 
   // 선생님이 매니저에서 이 기기 연결을 끊었다 (운영자가 막은 것이면 아래 안내 화면을 보여 준다)
   useEffect(() => {
-    if (blocked) return;
+    if (blocked && blocked !== 'removed') return;
     if (cmd.revoked?.includes(conn.deviceId)) {
       void db.addEvent('unpaired', `${deviceName()} 연결이 끊겼어요`, {}, conn.deviceId).catch(() => {});
-      disconnect();
+      disconnect('선생님이 이 기기의 연결을 끊었어요. 다시 쓰려면 선생님에게 새 연결 코드를 받아 주세요.');
     }
   }, [cmd.revoked, blocked]);
 
@@ -277,14 +307,14 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     db.saveDeviceStatus(d).catch(() => {});
     if (!localStorage.getItem(`${LS}.started.${conn.deviceId}`)) {
       localStorage.setItem(`${LS}.started.${conn.deviceId}`, '1');
-      db.addEvent('app_started', `🍎 ${deviceName()}이(가) 연결됐어요`, {}, conn.deviceId).catch(() => {});
+      db.addEvent('app_started', `${josa(deviceName(), '이', '가')} 연결됐어요`, {}, conn.deviceId).catch(() => {});
     }
   });
 
   // 앱이 열려 있는 동안 일정 시작·끝을 알려 준다 (아이폰은 앱이 닫혀 있으면 알림을 못 받는다)
   useEffect(() => {
     const seenKey = `${LS}.noticed.${date}`;
-    const seen = new Set<string>(JSON.parse(localStorage.getItem(seenKey) || '[]'));
+    const seen = new Set<string>(safeJson<string[]>(localStorage.getItem(seenKey), []));
     const add = (k: string, text: string) => {
       if (seen.has(k)) return;
       seen.add(k);
@@ -293,15 +323,22 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     for (const v of views) {
       const st = toMinutes(v.item.start);
       const en = toMinutes(v.item.end);
-      if (nowMin >= st && nowMin < st + 3) add(`${v.item.id}s`, `▶ ${v.item.title} 시작 (~${v.item.end})`);
-      if (nowMin >= en && nowMin < en + 3 && v.action) add(`${v.item.id}e`, `⏰ ${v.item.title} 끝! ${v.action === 'quiz' ? '복습 문제를 풀어요' : '인증 사진을 찍어요'}`);
+      if (nowMin >= st && nowMin < st + 3) add(`${v.item.id}s`, `${v.item.title} 시작 (~${v.item.end})`);
+      if (nowMin >= en && nowMin < en + 3 && v.action) add(`${v.item.id}e`, `${v.item.title} 끝! ${v.action === 'quiz' ? '복습 문제를 풀어요' : '인증 사진을 찍어요'}`);
     }
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
   }, [date, nowMin, views.length]);
 
-  const [tab, setTab] = useState<'today' | 'plan' | 'notes' | 'qna'>('today');
+  const [tab, setTab] = useState<StudentTab>('today');
+  const go = (t: StudentTab) => {
+    if (t !== tab && !leaveOk()) return;
+    setTab(t);
+    window.scrollTo(0, 0);
+  };
   const [photoFor, setPhotoFor] = useState<ItemView | null>(null);
   const [quizFor, setQuizFor] = useState<ItemView | null>(null);
+  // 창을 연 뒤에 낸 사진까지 세도록 (다시 찍은 횟수, 문제를 낼 때 쓸 사진)
+  const live = (v: ItemView) => views.find((x) => x.item.id === v.item.id) ?? v;
   const seenAnswers = useSeenAnswers(conn.deviceId);
   const unread = questions.filter((q) => q.answers.length > (seenAnswers.get(q.id) ?? 0)).length;
 
@@ -309,9 +346,11 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     return (
       <div class="center-page">
         <div class="card">
-          <h2>이용이 중지됐어요</h2>
-          <p class="muted">운영자가 이 공간의 이용을 중지했어요. 자세한 것은 선생님에게 물어봐 주세요.</p>
-          <button class="btn" onClick={disconnect}>
+          <h2>{blocked === 'removed' ? '연결이 끝났어요' : '이용이 중지됐어요'}</h2>
+          <p class="muted">
+            {blocked === 'removed' ? '선생님이 이 공간을 지웠어요. 다시 쓰려면 새 연결 코드를 받아 주세요.' : '운영자가 이 공간의 이용을 중지했어요. 자세한 것은 선생님에게 물어봐 주세요.'}
+          </p>
+          <button class="btn" onClick={() => disconnect()}>
             연결 끊기
           </button>
         </div>
@@ -319,9 +358,21 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
     );
   }
   if (!settings) {
+    if (!err) return <Loading />;
     return (
       <div class="center-page">
-        {err ? <div class="alert err">{err}</div> : <Spinner />}
+        <div class="card">
+          <h2>불러오지 못했어요</h2>
+          <p class="muted">{err}</p>
+          <div class="row wrap">
+            <button class="btn primary" onClick={() => location.reload()}>
+              다시 시도
+            </button>
+            <button class="btn ghost" onClick={() => confirm('이 기기 연결을 끊을까요? 다시 쓰려면 연결 코드가 필요해요.') && disconnect()}>
+              연결 끊기
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -341,51 +392,41 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: () => void }) {
         {!settingsExist && <div class="alert warn">선생님 앱에서 아직 첫 설정을 안 끝냈어요.</div>}
         {err && <div class="alert err">{err}</div>}
         {tab === 'today' && (
-          <Today ctx={ctx} current={current ?? null} streak={streak} reward={reward} note={sched?.note ?? ''} noteMine={sched?.source === 'student'} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요?') && disconnect()} />
+          <Today ctx={ctx} current={current ?? null} streak={streak} reward={reward} note={sched?.note ?? ''} noteMine={sched?.source === 'student'} onPhoto={setPhotoFor} onQuiz={setQuizFor} onDisconnect={() => confirm('이 기기 연결을 끊을까요? 다시 쓰려면 연결 코드가 필요해요.') && disconnect()} />
         )}
         {tab === 'plan' && <PlanTab ctx={ctx} />}
         {tab === 'notes' && <NotebookTab ctx={ctx} />}
         {tab === 'qna' && <QnaTab ctx={ctx} questions={questions} seen={seenAnswers} />}
       </main>
-      <nav class="tabbar">
-        <button class={`tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>
-          <span class="tab-icon">
-            <Icon name="home" size={22} />
-          </span>
-          <span>오늘</span>
-        </button>
-        <button class={`tab ${tab === 'plan' ? 'active' : ''}`} onClick={() => setTab('plan')}>
-          <span class="tab-icon">
-            <Icon name="calendar" size={22} />
-          </span>
-          <span>일정</span>
-        </button>
-        <button class={`tab ${tab === 'notes' ? 'active' : ''}`} onClick={() => setTab('notes')}>
-          <span class="tab-icon">
-            <Icon name="book" size={22} />
-          </span>
-          <span>오답 노트</span>
-        </button>
-        <button class={`tab ${tab === 'qna' ? 'active' : ''}`} onClick={() => setTab('qna')}>
-          <span class="tab-icon">
-            <Icon name="help" size={22} />
-            {unread > 0 && <span class="badge">{unread}</span>}
-          </span>
-          <span>질문하기</span>
-        </button>
-      </nav>
-      {photoFor && <PhotoFlow ctx={ctx} view={photoFor} onClose={() => setPhotoFor(null)} onQuiz={() => (setPhotoFor(null), setQuizFor(photoFor))} />}
-      {quizFor && <QuizFlow ctx={ctx} view={quizFor} onClose={() => setQuizFor(null)} />}
-      <div class="toasts">
-        {toasts.map((t) => (
-          <div key={t.id} class={`toast ${t.err ? 'err' : ''}`}>
-            {t.text}
-          </div>
+      <nav class="tabbar" aria-label="메뉴">
+        {TABS.map(([t, icon, label]) => (
+          <button key={t} class={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
+            <span class="tab-icon">
+              <Icon name={icon} size={22} />
+              {t === 'qna' && unread > 0 && (
+                <span class="badge" aria-label={`새 답 ${unread}개`}>
+                  {unread}
+                </span>
+              )}
+            </span>
+            <span>{label}</span>
+          </button>
         ))}
-      </div>
+      </nav>
+      {photoFor && <PhotoFlow ctx={ctx} view={live(photoFor)} onClose={() => setPhotoFor(null)} onQuiz={() => (setPhotoFor(null), setQuizFor(photoFor))} />}
+      {quizFor && <QuizFlow ctx={ctx} view={live(quizFor)} onClose={() => setQuizFor(null)} />}
+      <Toasts list={toasts} />
     </div>
   );
 }
+
+type StudentTab = 'today' | 'plan' | 'notes' | 'qna';
+const TABS = [
+  ['today', 'home', '오늘'],
+  ['plan', 'calendar', '일정'],
+  ['notes', 'book', '오답 노트'],
+  ['qna', 'help', '질문하기'],
+] as const;
 
 interface Ctx2 {
   db: Db;
@@ -548,7 +589,9 @@ function Today({
       </section>
       <p class="small muted center">
         아이폰·아이패드는 앱이 열려 있을 때만 일정 알림이 떠요. ·{' '}
-        <a onClick={onDisconnect}>연결 끊기</a>
+        <button class="link" onClick={onDisconnect}>
+          연결 끊기
+        </button>
       </p>
     </>
   );
@@ -569,6 +612,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
   const [busy, setBusy] = useState('');
   const [res, setRes] = useState<{ status: SubmissionStatus; ai: AiVerdict; attempt: number } | null>(null);
   const [err, setErr] = useState('');
+  useUnsaved(!!photo && !res);
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setErr('');
@@ -582,6 +626,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
     }
   };
   const submit = async () => {
+    if (!navigator.onLine) return setErr(OFFLINE);
     setBusy('AI가 사진을 확인하는 중… (10~30초)');
     setErr('');
     const attempt = view.attempts + 1;
@@ -627,7 +672,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
   };
   const passed = res && (res.status === 'submitted' || res.status === 'flagged');
   return (
-    <Modal onClose={busy ? () => {} : onClose}>
+    <Modal onClose={() => !busy && leaveOk() && onClose()}>
       <h2>인증 사진</h2>
       <p>
         <b>{item.title}</b>
@@ -637,7 +682,7 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
       <p class="small muted">{photoHint(subjectGroup(item.subject, item.title))} {item.criteria || '페이지 번호나 날짜가 나오면 더 좋아요.'}</p>
       {res ? (
         <div class={`alert ${passed ? '' : 'warn'}`}>
-          <b>{passed ? (res.status === 'flagged' ? `${s.managerName}이(가) 한 번 더 볼게요` : '인증 완료!') : res.status === 'escalated' ? `${s.managerName}이(가) 직접 확인해요` : '다시 찍어 주세요'}</b>
+          <b>{passed ? (res.status === 'flagged' ? `${josa(s.managerName, '이', '가')} 한 번 더 볼게요` : '인증 완료!') : res.status === 'escalated' ? `${josa(s.managerName, '이', '가')} 직접 확인해요` : '다시 찍어 주세요'}</b>
           <p>{res.ai.studentFeedback || res.ai.summary}</p>
           {res.status === 'ai_rejected' && <p class="small">다시 찍을 수 있는 횟수: {Math.max(0, s.maxRetakes - res.attempt + 1)}번</p>}
           <div class="row wrap">
@@ -659,9 +704,9 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
       ) : (
         <>
           {photo ? <img class="photo-preview" src={jpegSrc(photo)} alt="찍은 사진" /> : null}
-          <label class={`btn ${photo ? '' : 'primary big'} file-btn`}>
+          <label class={`btn ${photo ? '' : 'primary big'} file-btn ${busy ? 'disabled' : ''}`}>
             {photo ? '다시 찍기' : '사진 찍기'}
-            <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
+            <input type="file" accept="image/*" capture="environment" hidden disabled={!!busy} onChange={(e) => pick(takeFile(e))} />
           </label>
           {photo && (
             <button class="btn primary big" disabled={!!busy} onClick={submit}>
@@ -682,10 +727,9 @@ function PhotoFlow({ ctx, view, onClose, onQuiz }: { ctx: Ctx2; view: ItemView; 
 
 // ---------------------------------------------------------------- 복습 퀴즈
 
-const norm = (v: string) => v.toLowerCase().replace(/[\s.,!?'"()[\]·~-]/g, '');
 const simpleShort = (q: QuizQuestion, a: string) => {
-  const x = norm(a);
-  const y = norm(q.answer);
+  const x = looseText(a);
+  const y = looseText(q.answer);
   return x.length > 0 && (x === y || (y.length >= 2 && x.includes(y)));
 };
 
@@ -693,14 +737,15 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
   const { item } = view;
   const s = ctx.settings;
   const cacheKey = `${LS}.quiz.${ctx.date}.${item.id}`;
-  const [qs, setQs] = useState<QuizQuestion[] | null>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(cacheKey) || 'null');
-    } catch {
-      return null;
-    }
-  });
-  const [answers, setAnswers] = useState<string[]>([]);
+  const [qs, setQs] = useState<QuizQuestion[] | null>(() => safeJson(localStorage.getItem(cacheKey), null));
+  // 쓰던 답도 기억한다: 창을 닫거나 새로고침해도 이어서 푼다
+  const [answers, setAnswers] = useState<string[]>(() => safeJson(localStorage.getItem(cacheKey + '.a'), []));
+  const answer = (i: number, v: string) => {
+    const next = Object.assign([...answers], { [i]: v });
+    setAnswers(next);
+    localStorage.setItem(cacheKey + '.a', JSON.stringify(next));
+  };
+  const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [result, setResult] = useState<QuizResult | null>(view.quizSub?.data.quiz ?? null);
@@ -710,6 +755,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
     let dead = false;
     (async () => {
       setBusy('복습 문제를 만드는 중… (10~30초)');
+      setErr('');
       try {
         const count = Math.min(10, Math.max(1, item.quiz.count || s.defaultQuizCount));
         let list: QuizQuestion[];
@@ -729,6 +775,8 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
         }
         if (dead) return;
         localStorage.setItem(cacheKey, JSON.stringify(list));
+        localStorage.removeItem(cacheKey + '.a');
+        setAnswers([]);
         setQs(list);
       } catch (e) {
         if (!dead) setErr('문제를 만들지 못했어요: ' + friendly(e));
@@ -739,12 +787,17 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
     return () => {
       dead = true;
     };
-  }, []);
+  }, [tries]);
 
   const submit = async () => {
     if (!qs) return;
+    if (!navigator.onLine) return setErr(OFFLINE);
+    setErr('');
     setBusy('채점하는 중…');
-    const results = qs.map((q, i) => (q.type === 'mc' ? { correct: norm(q.answer) === norm(answers[i] ?? ''), feedback: norm(q.answer) === norm(answers[i] ?? '') ? '정답!' : `정답은 「${q.answer}」` } : { correct: false, feedback: '' }));
+    const results = qs.map((q, i) => {
+      const correct = q.type === 'mc' && looseText(q.answer) === looseText(answers[i] ?? '');
+      return { correct, feedback: q.type !== 'mc' ? '' : correct ? '정답!' : `정답은 「${q.answer}」` };
+    });
     const shortIdx = qs.map((q, i) => (q.type === 'short' ? i : -1)).filter((i) => i >= 0);
     if (shortIdx.length) {
       let graded: { correct: boolean; feedback: string }[];
@@ -776,13 +829,14 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
     const wrong = qs.filter((_, i) => !results[i].correct).map((q) => `✗ ${q.q}`).join('\n');
     pushSend(s, `🧠 ${s.studentName}: ${item.title} 퀴즈 ${score}/${qs.length}`, wrong || '다 맞았어요!', score * 2 < qs.length ? 4 : 2);
     localStorage.removeItem(cacheKey);
+    localStorage.removeItem(cacheKey + '.a');
     setResult(quiz);
     setBusy('');
   };
 
   const kindNote = quizByDefault(subjectGroup(item.subject, item.title)) ? '개념 페이지에서 나온 복습 문제예요.' : '';
   return (
-    <Modal onClose={busy ? () => {} : onClose} wide>
+    <Modal onClose={() => !busy && onClose()} wide>
       <h2>{item.title} 복습 문제</h2>
       {kindNote && <p class="small muted">{kindNote}</p>}
       {result ? (
@@ -819,12 +873,12 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
                 <div class="choice-list">
                   {q.choices.map((c) => (
                     <label class={`choice ${answers[i] === c ? 'on' : ''}`} key={c}>
-                      <input type="radio" name={`q${i}`} checked={answers[i] === c} onChange={() => setAnswers((a) => Object.assign([...a], { [i]: c }))} /> {c}
+                      <input type="radio" name={`q${i}`} checked={answers[i] === c} onChange={() => answer(i, c)} /> {c}
                     </label>
                   ))}
                 </div>
               ) : (
-                <input value={answers[i] ?? ''} onInput={(e) => { const v = (e.target as HTMLInputElement).value; setAnswers((a) => Object.assign([...a], { [i]: v })); }} placeholder="답을 적어 줘요" />
+                <input value={answers[i] ?? ''} onInput={(e) => answer(i, (e.target as HTMLInputElement).value)} placeholder="답을 적어 줘요" aria-label={`${i + 1}번 답`} />
               )}
             </div>
           ))}
@@ -839,6 +893,11 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
         </div>
       )}
       {err && <div class="alert err">{err}</div>}
+      {err && !qs && !busy && (
+        <button class="btn primary" onClick={() => setTries(tries + 1)}>
+          다시 시도
+        </button>
+      )}
     </Modal>
   );
 }
@@ -847,7 +906,7 @@ function QuizFlow({ ctx, view, onClose }: { ctx: Ctx2; view: ItemView; onClose: 
 
 function useSeenAnswers(deviceId: string) {
   const key = `${LS}.qnaSeen.${deviceId}`;
-  const [m, setM] = useState<Map<string, number>>(() => new Map(Object.entries(JSON.parse(localStorage.getItem(key) || '{}'))));
+  const [m, setM] = useState<Map<string, number>>(() => new Map(Object.entries(safeJson<Record<string, number>>(localStorage.getItem(key), {}))));
   return Object.assign(m, {
     mark(id: string, n: number) {
       if ((m.get(id) ?? 0) >= n) return;
@@ -1033,6 +1092,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
   const [photo, setPhoto] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  useUnsaved(!!text.trim() || !!photo);
   useEffect(() => {
     for (const q of questions) {
       seen.mark(q.id, q.answers.length);
@@ -1043,6 +1103,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
   }, [questions]);
   const send = async () => {
     if (!text.trim() && !photo) return setErr('질문을 적거나 사진을 찍어 줘요');
+    if (!navigator.onLine) return setErr(OFFLINE);
     setBusy(true);
     setErr('');
     const q: Question = { id: randomId(20), text: text.trim(), hasPhoto: !!photo, subject, createdAt: Date.now(), deviceId: ctx.conn.deviceId, answers: [], status: 'open', studentSeenAt: Date.now() };
@@ -1056,7 +1117,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
     setText('');
     setPhoto('');
     setBusy(false);
-    ctx.toast(`보냈어요! ${s.managerName}이(가) 답하면 여기에 떠요.`);
+    ctx.toast(`보냈어요! ${josa(s.managerName, '이', '가')} 답하면 여기에 떠요.`);
     if (qnaAutoAiNow(s) && hasAiKey(s, ctx.secrets, 'qna')) {
       try {
         const ans = await draftAnswer(aiConfig(s, ctx.secrets, 'qna'), { question: q.text, subject, photo: photo || undefined, guide: s });
@@ -1080,19 +1141,24 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
             </button>
           ))}
         </div>
-        <textarea rows={4} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value.slice(0, 2000))} placeholder="모르는 걸 적어 줘요. 예) 3번 문제에서 왜 x=2가 되는지 모르겠어요" />
+        <textarea rows={4} aria-label="질문 내용" value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value.slice(0, 2000))} placeholder="모르는 걸 적어 줘요. 예) 3번 문제에서 왜 x=2가 되는지 모르겠어요" />
         {photo && <img class="photo-preview" src={jpegSrc(photo)} alt="질문 사진" />}
         <div class="row wrap">
           <label class="btn file-btn">
-            {photo ? '사진 다시 찍기' : '문제 사진 (선택)'}
+            {photo ? '사진 바꾸기' : '문제 사진 (선택)'}
             <input
               type="file"
               accept="image/*"
-              capture="environment"
               hidden
               onChange={async (e) => {
-                const f = (e.target as HTMLInputElement).files?.[0];
-                if (f) setPhoto(await photoToBase64(f).catch(() => ''));
+                const f = takeFile(e);
+                if (!f) return;
+                setErr('');
+                try {
+                  setPhoto(await photoToBase64(f));
+                } catch {
+                  setErr('이 사진은 열 수 없어요. 다른 사진을 골라 주세요.');
+                }
               }}
             />
           </label>
@@ -1116,14 +1182,14 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
             <span class={`chip ${q.status === 'closed' ? '' : q.answers.length ? 'ok' : 'warn'}`}>{q.status === 'closed' ? '끝남' : q.answers.length ? '답 왔음' : '기다리는 중'}</span>
             {q.subject && <span class="chip info">{q.subject}</span>}
             {q.hasPhoto && <span class="mini-tag">사진</span>}
-            <span class="small muted">{new Date(q.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+            <span class="small muted">{agoLabel(q.createdAt)}</span>
           </div>
           <p class="q-text">{q.text || '(사진으로 질문)'}</p>
           <div class="answers">
             {q.answers.map((a, i) => (
               <div class={`answer ${a.by}`} key={i}>
                 <div class="small muted">
-                  {a.by === 'ai' ? <span class="ai-tag">AI</span> : <b>{s.managerName}</b>} · {timeLabel(a.at)}
+                  {a.by === 'ai' ? <span class="ai-tag">AI</span> : <b>{s.managerName}</b>} · {agoLabel(a.at)}
                 </div>
                 <div class="a-text">{a.text}</div>
               </div>
@@ -1171,12 +1237,6 @@ function weekOf(k: string): string[] {
   const mon = addDays(k, -back);
   return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
 }
-/** "9:00", "0900", "9시" → "09:00" (밤 12시는 24:00) */
-function planTime(v: string): string {
-  const m = /^\s*(\d{1,2})\s*(?::|시|\.)?\s*(\d{2})?/.exec(v);
-  if (!m) return v.trim();
-  return `${pad2(Math.min(24, Number(m[1])))}:${pad2(Math.min(59, Number(m[2] || 0)))}`;
-}
 function planProblem(it: ScheduleItem): string {
   const st = toMinutes(it.start);
   const en = toMinutes(it.end);
@@ -1197,38 +1257,33 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
   const [week, setWeek] = useState(false);
   const [day, setDay] = useState(dateKey());
   const [data, setData] = useState<Record<string, Schedule | null>>({});
-  const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState<ScheduleItem | null>(null);
   const [paper, setPaper] = useState(false);
   const days = week ? weekOf(day) : [day];
   const need = week ? days : [day, addDays(day, -1)]; // 하루 보기: 「전날 일정 가져오기」 용으로 전날도
 
+  // 보고 있는 동안 선생님이 고친 것도 바로 반영한다. 예전 것을 들고 저장하면 선생님이 고친 일정이 사라진다
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
     setErr('');
-    Promise.all(need.map(async (k) => [k, await db.readSchedule(k)] as const))
-      .then((r) => alive && setData((d) => ({ ...d, ...Object.fromEntries(r) })))
-      .catch((e) => alive && setErr('일정을 불러오지 못했어요: ' + friendly(e)))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
+    const offs = need.map((k) => db.watchSchedule(k, (v) => setData((d) => ({ ...d, [k]: v })), (e) => setErr('일정을 불러오지 못했어요: ' + friendly(e))));
+    return () => offs.forEach((f) => f());
   }, [db, need.join(',')]);
+  const latest = async (k: string) => (need.includes(k) && data[k] !== undefined ? data[k] : await db.readSchedule(k));
 
   const save = async (k: string, items: ScheduleItem[], change: string, extra: Partial<Schedule> = {}) => {
-    const prev = data[k];
-    const sch: Schedule = {
-      date: k,
-      items: sortItems(items.map((it) => applySubjectDefaults(it, s.defaultQuizCount))),
-      note: prev?.note ?? '',
-      source: 'student',
-      paperSubmissionId: prev?.paperSubmissionId ?? '',
-      updatedAt: Date.now(),
-      ...extra,
-    };
+    let sch: Schedule;
     try {
+      const prev = await latest(k);
+      sch = {
+        date: k,
+        items: sortItems(items.map((it) => applySubjectDefaults(it, s.defaultQuizCount))),
+        note: prev?.note ?? '',
+        source: 'student',
+        paperSubmissionId: prev?.paperSubmissionId ?? '',
+        updatedAt: Date.now(),
+        ...extra,
+      };
       await db.saveSchedule(sch);
     } catch (e) {
       ctx.toast('저장하지 못했어요: ' + friendly(e), true);
@@ -1285,13 +1340,16 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
         days.map((k) => {
           const its = data[k]?.items ?? [];
           return (
-            <section class={`card plan-day ${k === dateKey() ? 'today' : ''}`} key={k} onClick={() => (setWeek(false), setDay(k))}>
+            <section class={`card plan-day ${k === dateKey() ? 'today' : ''}`} key={k} onClick={() => (setWeek(false), setDay(k), window.scrollTo(0, 0))}>
               <div class="row">
                 <b class="grow">
                   {shortDay(k)}
                   {dayTag(k)}
                 </b>
-                <span class="small muted">{its.length ? `${its.length}개 ›` : data[k] === undefined ? '…' : '일정 없음'}</span>
+                {/* 누르면 카드의 onClick 이 불린다. 키보드로도 열 수 있게 버튼으로 둔다 */}
+                <button class="row-edit" aria-label={`${shortDay(k)} 열기`}>
+                  {its.length ? `${its.length}개 ›` : data[k] === undefined ? '…' : '일정 없음 ›'}
+                </button>
               </div>
               {its.map((it) => (
                 <div class="plan-mini" key={it.id}>
@@ -1308,8 +1366,8 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
         })
       ) : (
         <section class="card">
-          {loading && data[day] === undefined && <Spinner />}
-          {!loading && items.length === 0 && <p class="muted">이 날은 아직 일정이 없어요.</p>}
+          {data[day] === undefined && !err && <Spinner />}
+          {data[day] !== undefined && items.length === 0 && <p class="muted">이 날은 아직 일정이 없어요.</p>}
           <div class="timeline">
             {items.map((it) => (
               <div class="tl-row plan-row" key={it.id} onClick={() => setEditing(it)}>
@@ -1325,14 +1383,17 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
                     {[it.subject !== '기타' && it.subject, it.detail, it.requirePhoto && !isQuizBlock(it) && '인증', needsQuiz(it) && '복습 문제'].filter(Boolean).join(' · ')}
                   </div>
                 </div>
-                <span class="row-edit">고치기</span>
+                <button class="row-edit" aria-label={`${it.title} 고치기`}>
+                  고치기
+                </button>
               </div>
             ))}
           </div>
-          {items.length > 0 && <p class="small muted">{data[day]?.source === 'student' ? '내가 넣은 일정' : `${s.managerName}이(가) 넣은 일정`} · 눌러서 고치거나 지울 수 있어요</p>}
+          {items.length > 0 && <p class="small muted">{data[day]?.source === 'student' ? '내가 넣은 일정' : `${josa(s.managerName, '이', '가')} 넣은 일정`} · 눌러서 고치거나 지울 수 있어요</p>}
           <div class="row wrap">
             <button
               class="btn primary"
+              disabled={data[day] === undefined}
               onClick={() => {
                 const last = [...items].sort((a, b) => toMinutes(b.end) - toMinutes(a.end))[0];
                 const start = last && toMinutes(last.end) < 23 * 60 ? last.end : '09:00';
@@ -1377,9 +1438,9 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
           ctx={ctx}
           initialDate={day}
           onClose={() => setPaper(false)}
-          readExisting={async (k) => (data[k] !== undefined ? data[k] : await db.readSchedule(k))}
+          readExisting={latest}
           onApply={async (k, list, merge, parsed, photo) => {
-            const ex = (data[k] !== undefined ? data[k] : await db.readSchedule(k))?.items ?? [];
+            const ex = (await latest(k))?.items ?? [];
             const subId = randomId(20);
             const what = !ex.length ? `사진으로 일과표를 넣었어요 (${list.length}개)` : merge ? `사진으로 일정 ${list.length}개를 더했어요` : `사진으로 일과표를 새로 바꿨어요 (${list.length}개)`;
             const sub: Submission = {
@@ -1408,7 +1469,7 @@ function PlanTab({ ctx }: { ctx: Ctx2 }) {
   );
 }
 
-function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; onClose: () => void; onSave: (it: ScheduleItem) => void; onDelete?: () => void }) {
+function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; onClose: () => void; onSave: (it: ScheduleItem) => Promise<void>; onDelete?: () => Promise<void> }) {
   const [start, setStart] = useState(item.start);
   const [end, setEnd] = useState(item.end);
   const [title, setTitle] = useState(item.title);
@@ -1417,11 +1478,20 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
   const [kind, setKind] = useState<Kind>(PLAN_KINDS.some(([k]) => k === item.kind) ? item.kind : 'other');
   const [photo, setPhoto] = useState(item.requirePhoto);
   const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false); // 두 번 눌러 일정이 두 개 생기지 않게
+  const run = (f: () => Promise<void>) => {
+    setBusy(true);
+    void f().finally(() => setBusy(false));
+  };
+  const now = JSON.stringify([start, end, title, subject, detail, kind, photo]);
+  const [first] = useState(now);
+  useUnsaved(now !== first);
+  const close = () => leaveOk() && onClose();
   const study = kind === 'study';
   const draft: ScheduleItem = {
     ...item,
-    start: planTime(start),
-    end: planTime(end),
+    start: normalizeTime(start),
+    end: normalizeEnd(end),
     title: title.trim() || (study ? subject.trim() : ''),
     subject: study ? subject.trim() : '',
     detail: detail.trim(),
@@ -1431,7 +1501,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
   const problem = planProblem(draft);
   const g = subjectGroup(draft.subject, draft.title);
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={close}>
       <h3>{item.id ? '일정 고치기' : '일정 추가'}</h3>
       <div class="plan-form">
         <div class="row plan-time-row">
@@ -1442,7 +1512,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
           <span>~</span>
           <label class="grow">
             끝
-            <input type="time" value={end} onInput={(e) => setEnd((e.target as HTMLInputElement).value)} />
+            <input type="time" value={timeInput(end)} onInput={(e) => setEnd((e.target as HTMLInputElement).value)} />
           </label>
         </div>
         <div class="seg wrap">
@@ -1481,7 +1551,7 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
         <div class="row wrap plan-actions">
           {onDelete &&
             (sure ? (
-              <button class="btn danger" onClick={onDelete}>
+              <button class="btn danger" disabled={busy} onClick={() => run(onDelete)}>
                 정말 지우기
               </button>
             ) : (
@@ -1490,10 +1560,10 @@ function PlanEditor({ item, onClose, onSave, onDelete }: { item: ScheduleItem; o
               </button>
             ))}
           <span class="grow" />
-          <button class="btn ghost" onClick={onClose}>
+          <button class="btn ghost" onClick={close}>
             취소
           </button>
-          <button class="btn primary" disabled={!!problem} onClick={() => onSave(draft)}>
+          <button class="btn primary" disabled={!!problem || busy} onClick={() => run(() => onSave(draft))}>
             저장
           </button>
         </div>
@@ -1524,6 +1594,7 @@ function PaperFlow({
   const [parsed, setParsed] = useState<ParsedSchedule | null>(null);
   const [keep, setKeep] = useState<boolean[]>([]);
   const [existing, setExisting] = useState(0);
+  useUnsaved(!!parsed);
   const hasKey = hasAiKey(s, ctx.secrets, 'schedule');
   const choices = [...new Set([today, addDays(today, 1), target])];
   const read = async (f?: File) => {
@@ -1546,12 +1617,18 @@ function PaperFlow({
   const chosen = () => (parsed?.items ?? []).filter((_, i) => keep[i]);
   const apply = async (merge: boolean) => {
     if (!parsed) return;
+    if (!navigator.onLine) return setErr(OFFLINE);
+    setErr('');
     setBusy('저장하는 중…');
-    const ok = await onApply(target, chosen(), merge, parsed, photo);
-    if (!ok) setBusy('');
+    try {
+      if (!(await onApply(target, chosen(), merge, parsed, photo))) setBusy('');
+    } catch (e) {
+      setBusy('');
+      setErr('저장하지 못했어요: ' + friendly(e));
+    }
   };
   return (
-    <Modal onClose={() => !busy && onClose()}>
+    <Modal onClose={() => !busy && leaveOk() && onClose()}>
       <h3>일과표 사진 올리기</h3>
       {!hasKey && <div class="alert warn">AI 키가 아직 없어서 사진을 읽을 수 없어요. {s.managerName}에게 말하거나 「+ 일정 추가」로 직접 넣어요.</div>}
       {!parsed && (
@@ -1567,8 +1644,8 @@ function PaperFlow({
           </div>
           <p class="small muted">종이 전체가 보이게, 글씨가 읽히게 찍어 주세요.</p>
           <label class={`btn primary big file-btn ${busy || !hasKey ? 'disabled' : ''}`}>
-            일과표 찍기
-            <input type="file" accept="image/*" capture="environment" hidden disabled={!!busy || !hasKey} onChange={(e) => read((e.target as HTMLInputElement).files?.[0])} />
+            일과표 사진 고르기
+            <input type="file" accept="image/*" hidden disabled={!!busy || !hasKey} onChange={(e) => read(takeFile(e))} />
           </label>
         </>
       )}

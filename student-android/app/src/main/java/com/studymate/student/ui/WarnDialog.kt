@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studymate.core.Engine
 import com.studymate.core.progressKey
+import com.studymate.core.josa
 import com.studymate.student.Clock
 import com.studymate.student.LocalState
 import com.studymate.student.Nav
@@ -54,7 +55,7 @@ fun WarnDialog(st: LocalState, now: Long, nav: Nav) {
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("$label 은(는) 쉬는 시간에 써요.", fontSize = 17.sp)
+                Text("${josa(label, "은", "는")} 쉬는 시간에 써요.", fontSize = 17.sp)
                 if (ai != null) {
                     Spacer(Modifier.height(4.dp))
                     Text("AI가 오락 앱으로 판단했어요: ${ai.reason}", fontSize = 14.sp, color = C.Muted)
@@ -63,7 +64,7 @@ fun WarnDialog(st: LocalState, now: Long, nav: Nav) {
                 Text(
                     when {
                         locks -> "경고를 ${count - 1}번 받고도 또 열어서 태블릿이 잠기고 ${s.managerName}한테 알림이 갔어요."
-                        left < 0 -> "지금은 경고만 해요. 몇 번 열었는지는 ${s.managerName}이(가) 볼 수 있어요."
+                        left < 0 -> "지금은 경고만 해요. 몇 번 열었는지는 ${josa(s.managerName, "이", "가")} 볼 수 있어요."
                         left == 1 -> "한 번 더 열면 태블릿이 잠기고 ${s.managerName}한테 알림이 가요."
                         else -> "앞으로 ${left}번 더 열면 태블릿이 잠기고 ${s.managerName}한테 알림이 가요."
                     },

@@ -26,3 +26,11 @@ func TestResolveAIRoutesAndFallback(t *testing.T) {
 		t.Fatal("KeyFor")
 	}
 }
+
+func TestJosa(t *testing.T) {
+	for in, want := range map[string]string{"민수": "민수가", "선생님": "선생님이", "「수학」": "「수학」이", "PC": "PC이(가)", "": "이(가)"} {
+		if got := Josa(in, "이", "가"); got != want {
+			t.Errorf("Josa(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

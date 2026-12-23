@@ -244,7 +244,7 @@ export class Hub {
   /** 학생들의 막힘 표시가 바뀔 때마다 부른다 */
   watchBlocked(people: Person[], cb: () => void): Unsub {
     const offs = [...people, ...this.parked].map((p) => {
-      let was: boolean | null = null;
+      let was: string | null = null;
       return this.person(p.id).watchBlocked((now) => {
         if (was !== null && was !== now) cb();
         was = now;
@@ -556,8 +556,9 @@ export class Db {
   }
 
   /** 운영자가 이 공간을 막았는지 (서비스 모드) */
-  watchBlocked(cb: (blocked: boolean) => void): Unsub {
-    return onSnapshot(this.ref('config/meta'), (s) => cb(!!s.get('blocked')), () => {});
+  /** '' = 쓰는 중, 'removed' = 선생님이 지운 공간, 그 밖 = 운영자가 막음 */
+  watchBlocked(cb: (blocked: string) => void): Unsub {
+    return onSnapshot(this.ref('config/meta'), (s) => cb(String(s.get('blocked') ?? '')), () => {});
   }
 
   // ---- AI 사용량 ----
@@ -664,8 +665,8 @@ export class Db {
   }
 
   // ---- 일과표 ----
-  watchSchedule(date: string, cb: (s: Schedule | null) => void) {
-    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(normSchedule(s)));
+  watchSchedule(date: string, cb: (s: Schedule | null) => void, onErr?: (e: Error) => void) {
+    return this.watchJson<Schedule | null>(`schedules/${date}`, null, (s) => cb(normSchedule(s)), onErr);
   }
   async readSchedule(date: string): Promise<Schedule | null> {
     return normSchedule(await this.readJson<Schedule | null>(`schedules/${date}`, null));

@@ -398,6 +398,14 @@ fun parseHm(v: String): Int {
 
 fun hm(min: Int): String = "%02d:%02d".format(min / 60, min % 60)
 
+private val LETTER = Regex("""([가-힣A-Za-z0-9])[^가-힣A-Za-z0-9]*$""")
+
+/** 받침에 맞는 조사: josa("민수", "이", "가") → 「민수가」. 한글로 끝나지 않으면 「Tom이(가)」 */
+fun josa(word: String, a: String, b: String): String {
+    val c = LETTER.find(word)?.groupValues?.get(1)?.first() ?: ' '
+    return word + if (c in '가'..'힣') (if ((c - '가') % 28 != 0) a else b) else "$a($b)"
+}
+
 /** 지금 이 질문에 AI가 먼저 바로 답할까: 항상 켜 뒀거나, 밤 시간(기본 22시~8시)이거나. [hour] 는 한국 시간의 시(0~23). */
 fun Settings.qnaAutoNow(hour: Int): Boolean {
     if (qnaAutoAi) return true
