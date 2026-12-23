@@ -79,15 +79,16 @@ const fidOf = (ref) => ref.path.split('/')[1];
  * shortcut: 공간마다 config 문서 5개쯤을 모두 훑는다. 공간이 수천 개가 되면 owner 색인을 만들어 나눠 읽기
  */
 async function scanSpaces(db) {
-  const snap = await db.collectionGroup('config').select('owner', 'createdAt', 'blocked', 'title', 'people', 'at').get();
+  const all = db.collectionGroup('config').select('owner', 'createdAt', 'blocked', 'title', 'people', 'at');
   const spaces = new Map();
-  for (const d of snap.docs) {
+  // 하나씩 읽고 필요한 글자만 남긴다: 누가 1MB 짜리 이름표를 수천 개 써도 서버 메모리가 넘치지 않게
+  for await (const d of all.stream()) {
     if (!d.ref.path.startsWith('families/')) continue;
     const fid = fidOf(d.ref);
     const s = spaces.get(fid) ?? { fid, owner: '', createdAt: 0, blocked: '', hub: false, roster: null };
     if (d.id === 'meta') Object.assign(s, { owner: text(d.get('owner'), 128), createdAt: num(d.get('createdAt')), blocked: text(d.get('blocked')) });
     if (d.id === 'people') s.hub = true;
-    if (d.id === 'roster') s.roster = { title: text(d.get('title')), at: num(d.get('at')), people: Array.isArray(d.get('people')) ? d.get('people').slice(0, 300) : [] };
+    if (d.id === 'roster') s.roster = { title: text(d.get('title')), at: num(d.get('at')), people: Array.isArray(d.get('people')) ? d.get('people').slice(0, 300).map((p) => ({ id: text(p?.id, 64), name: text(p?.name), kind: text(p?.kind, 10), mode: text(p?.mode, 10) })) : [] };
     spaces.set(fid, s);
   }
   // 선생님이 지운 공간은 비어 있다. 퇴장·되돌리기 대상도 아니다
@@ -99,7 +100,8 @@ async function overview({ db, auth, offered, defaultCapUsd, totalCapUsd }, me, q
   const month = /^\d{6}$/.test(query.month || '') ? query.month : monthKey();
   const [spaces, devices, usage, owners, users, ai, total] = await Promise.all([
     scanSpaces(db),
-    db.collectionGroup('devices').select('updatedAt').get(),
+    // 상한: 누가 가짜 기기를 수십만 개 만들어도 이 페이지는 열려야 그 사람을 내보낼 수 있다
+    db.collectionGroup('devices').select('updatedAt').limit(20_000).get(),
     db.collection('usage').where('month', '==', month).get(),
     db.collection('owners').get(),
     db.collection('users').get(),
@@ -111,9 +113,9 @@ async function overview({ db, auth, offered, defaultCapUsd, totalCapUsd }, me, q
   const info = new Map();
   for (const h of spaces.values())
     for (const p of h.roster?.people ?? []) {
-      const s = spaces.get(p?.id);
+      const s = spaces.get(p.id);
       if (!s || s.hub || (info.has(p.id) && h.owner !== s.owner)) continue;
-      info.set(p.id, { name: text(p.name), kind: text(p.kind, 10), mode: text(p.mode, 10) });
+      info.set(p.id, p);
     }
   const dev = new Map();
   for (const d of devices.docs) {
@@ -203,7 +205,7 @@ async function metaOf(db, fid) {
 /** 공간을 막고 그 공간의 기기 연결을 모두 끊는다. 기기는 「연결 끊김」 명령을 보고 잠금을 풀고 멈춘다 */
 async function blockSpace(db, fid, why) {
   await db.doc(`families/${fid}/config/meta`).update({ blocked: why, blockedAt: Date.now() });
-  const devices = await db.collection(`families/${fid}/devices`).listDocuments();
+  const devices = (await db.collection(`families/${fid}/devices`).select().limit(500).get()).docs.map((d) => d.ref); // 상한: 명령 문서 하나에 다 들어가게
   const ref = db.doc(`families/${fid}/config/command`);
   let old = [];
   try {

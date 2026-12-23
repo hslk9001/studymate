@@ -3,6 +3,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 
 const KEEP = 7 * 24 * 3600 * 1000;
+const MOST = 2000; // 한 공간에 사진을 쏟아부어도 다른 공간 차례가 오게. 남은 것은 내일 지운다
 
 // 선생님이 닫은 공간에 남은 것을 지운다: 지우는 도중에 학생 기기가 새로 쓴 기록, 공동 관리자 메일.
 // 「연결 끊김」 명령(config/command)과 닫힘 표시(config/meta)만 남긴다 (manager/src/db.ts wipe)
@@ -23,8 +24,8 @@ export async function prunePhotos(db, now) {
         continue;
       }
       // 사진이 남은 것만 읽는다 (지운 것은 다음부터 안 걸린다)
-      const subs = await f.collection('submissions').where('photo', '>', '').select('createdAt').get();
-      const asks = await f.collection('qnaPhotos').select('createdAt').get();
+      const subs = await f.collection('submissions').where('photo', '>', '').select('createdAt').limit(MOST).get();
+      const asks = await f.collection('qnaPhotos').select('createdAt').limit(MOST).get();
       await Promise.all([...old(subs).map((d) => d.ref.update({ photo: FieldValue.delete() })), ...old(asks).map((d) => d.ref.delete())]);
       gone += old(subs).length + old(asks).length;
     } catch {
