@@ -22,7 +22,9 @@ class E2eeTest {
         assertNull(E2ee.open(ByteArray(32), "data", vector))
         assertNull(E2ee.open(key, "text", vector))
         assertNull(E2ee.open(null, "data", vector))
-        assertEquals("plain", E2ee.open(key, "data", "plain"))
+        assertNull(E2ee.open(key, "data", "plain")) // 지어낸 맨 글자
+        assertEquals("plain", E2ee.open(null, "data", "plain"))
+        assertEquals("2026-12-24", E2ee.open(key, "date", "2026-12-24"))
     }
 
     @Test

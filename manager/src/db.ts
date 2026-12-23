@@ -539,6 +539,8 @@ export class Db {
   private closed = false;
   wiped = false;
   private k: Key | null;
+  /** 서비스 모드 공간은 처음부터 잠겨 있다. 「내 Firebase」 는 나중에 잠근 공간이라 맨 글자가 섞여 있을 수 있다 */
+  private readonly strict = isService();
 
   /** student: 학생 웹이 연 공간 */
   constructor(
@@ -560,7 +562,7 @@ export class Db {
   /** 문서 필드 읽기: 잠긴 값이면 푼다 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private g(d: { get(f: string): unknown }, f: string): any {
-    return open(this.k, f, d.get(f));
+    return open(this.k, f, d.get(f), this.strict);
   }
   /** 문서 쓰기 전: 검색에 안 쓰는 글자 필드를 잠근다 */
   private s<T extends Record<string, unknown>>(o: T): T {
@@ -585,7 +587,7 @@ export class Db {
   private data<T>(snap: { exists(): boolean; get(f: string): unknown }, fallback: T): T {
     if (!snap.exists()) return fallback;
     const raw = snap.get('data');
-    const v = open(this.k, 'data', raw);
+    const v = open(this.k, 'data', raw, this.strict);
     if (raw !== undefined && v === undefined) throw new LockedError();
     return safeJson<T>(v as string, fallback);
   }
@@ -846,7 +848,7 @@ export class Db {
   watchEvents(date: string, cb: (list: AppEvent[]) => void) {
     const q = query(collection(this.fs, `${this.base()}/events`), where('date', '==', date), limit(FLOOD * 2));
     return onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => toEvent(d.id, (k) => this.g(d, k)));
+      const list = snap.docs.map((d) => toEvent(d.id, (k) => this.g(d, k))).filter((e) => e.type); // 못 푸는 기록은 뺀다
       list.sort((a, b) => b.at - a.at);
       cb(list);
     });
@@ -961,7 +963,7 @@ export class Db {
         for (const r of rows) {
           if (!r.document) continue;
           const fields = r.document.fields ?? {};
-          out.push(toSub(r.document.name.split('/').pop() ?? '', (k) => open(this.k, k, restValue(fields[k])), chunk[0]));
+          out.push(toSub(r.document.name.split('/').pop() ?? '', (k) => open(this.k, k, restValue(fields[k]), this.strict), chunk[0]));
         }
       }
       return out;
@@ -990,7 +992,7 @@ export class Db {
       const snap = await getDocs(query(collection(this.fs, `${this.base()}/events`), where('date', 'in', dates.slice(i, i + 30)), limit(FLOOD * 10)));
       for (const d of snap.docs) out.push(toEvent(d.id, (k) => this.g(d, k)));
     }
-    return out.sort((a, b) => a.at - b.at);
+    return out.filter((e) => e.type).sort((a, b) => a.at - b.at);
   }
   async readQuestionsBetween(from: number, to: number): Promise<Question[]> {
     const snap = await getDocs(query(collection(this.fs, `${this.base()}/qna`), where('createdAt', '>=', from), where('createdAt', '<', to)));
@@ -1006,14 +1008,15 @@ export class Db {
   async reseal(key: string) {
     const next = keyOf(key);
     if (!next) throw new Error('키 모양이 틀렸어요');
-    await this.rewrite(next, (c, id) => this.ref(`${c}/${id}`));
+    await this.rewrite(next, false, (c, id) => this.ref(`${c}/${id}`));
     this.setKey(key);
   }
   /** 모든 기록을 다른 공간으로 옮겨 적는다. 기기 목록과 명령은 옛 기기의 것이라 두고 간다 */
   async copyTo(to: Db) {
-    await this.rewrite(to.k, (c, id) => (c === 'devices' || id === 'command' ? null : to.ref(`${c}/${id}`)));
+    await this.rewrite(to.k, this.strict, (c, id) => (c === 'devices' || id === 'command' ? null : to.ref(`${c}/${id}`)));
   }
-  private async rewrite(next: Key | null, target: (col: string, id: string) => DocumentReference | null) {
+  /** strict 가 아니면 맨 글자도 진짜 기록으로 보고 함께 잠근다 (잠그지 않던 공간을 처음 잠글 때) */
+  private async rewrite(next: Key | null, strict: boolean, target: (col: string, id: string) => DocumentReference | null) {
     for (const c of COLS) {
       // 서버에서만: 인터넷이 끊기면 「없음」으로 오는데, 그대로 옮기고 옛 공간을 지우면 기록을 잃는다
       const snap = await getDocsFromServer(collection(this.fs, `${this.base()}/${c}`));
@@ -1023,7 +1026,7 @@ export class Db {
         if (!to) continue;
         const plain: Record<string, unknown> = {};
         for (const [f, v] of Object.entries(d.data())) {
-          const o = open(this.k, f, v);
+          const o = open(this.k, f, v, strict);
           if (o !== undefined) plain[f] = o; // 못 푸는 값(다른 키)은 버린다
         }
         await setDoc(to, sealFields(next, plain));

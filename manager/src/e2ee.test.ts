@@ -20,6 +20,10 @@ test('잠그고 풀기, 다른 키·다른 필드로는 못 푼다', () => {
   assert.equal(open(k, 'text', s), undefined);
   assert.equal(open(null, 'data', s), undefined);
   assert.equal(open(k, 'data', 'plain'), 'plain');
+  assert.equal(open(k, 'data', 'plain', true), undefined); // 지어낸 맨 글자
+  assert.equal(open(k, 'date', '2026-12-24', true), '2026-12-24');
+  assert.equal(open(null, 'data', 'plain', true), 'plain');
+  assert.equal(open(k, 'at', 5, true), 5);
 });
 
 test('검색에 쓰는 필드와 숫자는 그대로 둔다', () => {

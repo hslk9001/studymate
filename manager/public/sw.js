@@ -26,7 +26,7 @@ function keyFor(fid) {
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 async function openText(key, field, v) {
   if (typeof v !== 'string' || !v) return null;
-  if (!v.startsWith('e1:')) return v;
+  if (!v.startsWith('e1:')) return key ? null : v; // 잠그는 공간에 맨 글자로 온 알림은 지어낸 것이다
   if (!key) return null;
   try {
     const b = b64(v.slice(3));

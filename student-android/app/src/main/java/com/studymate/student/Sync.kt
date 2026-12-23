@@ -212,7 +212,8 @@ object Sync {
         val dk = today.toString()
         val tk = today.plusDays(1).toString()
         try {
-            val cmd = fs.getJson<Command>("config/command") ?: Command()
+            // 명령이 망가졌거나 사라졌으면 마지막 것을 지킨다. 빈 명령으로 보면 선생님이 건 잠금이 풀린다
+            val cmd = fs.getJson<Command>("config/command") ?: st.command
             reportOddEdit(st, cmd, now)
             val full = force || cmd.rev != st.command.rev || now - st.lastFetchAt > 10 * MIN || st.fetchedDate != dk
             if (!full) {

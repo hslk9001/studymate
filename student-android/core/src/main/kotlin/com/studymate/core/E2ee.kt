@@ -15,8 +15,8 @@ import javax.crypto.spec.SecretKeySpec
 object E2ee {
     private const val PREFIX = "e1:"
 
-    /** 검색·규칙에 쓰여서 잠그지 않는 필드 */
-    val PLAIN = setOf("date", "month", "owner")
+    /** 검색·규칙·서버가 쓰는, 잠그지 않는 필드 */
+    val PLAIN = setOf("date", "month", "owner", "blocked")
 
     private val rnd = SecureRandom()
 
@@ -36,9 +36,9 @@ object E2ee {
         return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(nonce + c.doFinal(text.toByteArray(Charsets.UTF_8)))
     }
 
-    /** 잠긴 값이면 풀고 아니면 그대로. 키가 없거나 틀리면 null (없는 필드처럼) */
+    /** 잠긴 값이면 푼다. 키가 없거나 틀리면 null (없는 필드처럼). 잠겨 있어야 할 자리에 있는 맨 글자도 버린다: 키 없는 사람(서버를 뚫은 사람 등)이 지어낸 것이다 */
     fun open(k: ByteArray?, field: String, v: String): String? {
-        if (!v.startsWith(PREFIX)) return v
+        if (!v.startsWith(PREFIX)) return v.takeIf { k == null || field in PLAIN }
         if (k == null) return null
         return try {
             val b = Base64.getUrlDecoder().decode(v.substring(PREFIX.length).pad())

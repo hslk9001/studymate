@@ -453,6 +453,20 @@ func TestFetchRetriesWhenCutHalfway(t *testing.T) {
 	}
 }
 
+// 서버에서 명령이 사라져도(누가 지웠거나 망가졌거나) 선생님이 건 잠금이 풀리면 안 된다
+func TestMissingCommandKeepsLock(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.st.Command = model.Command{Rev: 5, ManualLock: model.ManualLock{Locked: true}}
+	g.fetch(t.Context())
+	if !g.st.Command.ManualLock.Locked || g.st.LastSyncOk != now.UnixMilli() {
+		t.Fatalf("%+v", g.st.Command)
+	}
+}
+
 // ---------------------------------------------------------------- Firestore 에뮬레이터 통합 테스트
 // FIRESTORE_EMULATOR_URL=http://127.0.0.1:8080 go test ./...
 

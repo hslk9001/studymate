@@ -14,8 +14,8 @@ import (
 
 const e2eePrefix = "e1:"
 
-// plainFields: 검색·규칙에 쓰여서 잠그지 않는 필드
-var plainFields = map[string]bool{"date": true, "month": true, "owner": true}
+// plainFields: 검색·규칙·서버가 쓰는, 잠그지 않는 필드
+var plainFields = map[string]bool{"date": true, "month": true, "owner": true, "blocked": true}
 
 // KeyOf: 연결 코드의 키 글자 → 키 (모양이 틀리면 nil)
 func KeyOf(s string) []byte {
@@ -52,10 +52,11 @@ func seal(k []byte, field, text string, nonce []byte) string {
 	return e2eePrefix + base64.RawURLEncoding.EncodeToString(out)
 }
 
-// Open: 잠긴 값이면 푼다. 키가 없거나 틀리면 ok=false (없는 필드처럼 다룬다)
+// Open: 잠긴 값이면 푼다. 키가 없거나 틀리면 ok=false (없는 필드처럼 다룬다).
+// 잠겨 있어야 할 자리에 있는 맨 글자도 버린다: 키 없는 사람(서버를 뚫은 사람 등)이 지어낸 것이다
 func Open(k []byte, field, v string) (string, bool) {
 	if !strings.HasPrefix(v, e2eePrefix) {
-		return v, true
+		return v, k == nil || plainFields[field]
 	}
 	if k == nil {
 		return "", false

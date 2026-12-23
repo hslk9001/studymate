@@ -5,8 +5,8 @@ import { gcm } from '@noble/ciphers/aes.js';
 
 const PREFIX = 'e1:';
 const WRAP = 'w1:';
-/** 검색·규칙에 쓰여서 잠그지 않는 필드 */
-export const PLAIN = new Set(['date', 'month', 'owner']);
+/** 검색·규칙·서버가 쓰는, 잠그지 않는 필드 */
+export const PLAIN = new Set(['date', 'month', 'owner', 'blocked']);
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -46,9 +46,13 @@ export function seal(k: Key, field: string, text: string, nonce = crypto.getRand
   return PREFIX + bytesToB64url(out);
 }
 
-/** 잠긴 글자면 풀고, 아니면 그대로. 키가 없거나 틀리면 undefined (없는 필드처럼) */
-export function open(k: Key | null, field: string, v: unknown): unknown {
-  if (typeof v !== 'string' || !v.startsWith(PREFIX)) return v;
+/**
+ * 잠긴 글자면 푼다. 키가 없거나 틀리면 undefined (없는 필드처럼).
+ * strict: 잠겨 있어야 할 자리에 맨 글자가 있으면 키 없는 사람(서버를 뚫은 사람 등)이 지어낸 것이니 버린다.
+ */
+export function open(k: Key | null, field: string, v: unknown, strict = false): unknown {
+  if (typeof v !== 'string') return v;
+  if (!v.startsWith(PREFIX)) return strict && k && !PLAIN.has(field) ? undefined : v;
   if (!k) return undefined;
   try {
     const b = b64urlToBytes(v.slice(PREFIX.length));

@@ -350,10 +350,10 @@ func (g *Guard) fetch(ctx context.Context) {
 		g.mu.Unlock()
 		return
 	}
-	if !ok {
-		cmd = model.Command{}
-	}
 	g.mu.Lock()
+	if !ok {
+		cmd = g.st.Command // 망가졌거나 사라졌으면 마지막 것을 지킨다. 빈 명령으로 보면 선생님이 건 잠금이 풀린다
+	}
 	full := cmd.Rev != g.st.Command.Rev || g.st.FetchedDate != date || now.UnixMilli()-g.st.LastFetchAt > 10*60_000 || !g.fetchedOnce
 	sameRev := cmd.Rev == g.st.ScheduleRev
 	g.oddEditLocked(sameRev, now.UnixMilli())
