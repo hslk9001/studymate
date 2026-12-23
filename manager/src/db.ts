@@ -173,6 +173,9 @@ interface PeopleDoc {
 /** 공간 안에서 기록이 쌓이는 곳: 매니저·학생 웹·태블릿(Remote.kt, Sync.kt)·PC(guard.go)가 쓰는 곳 전부 */
 const COLS = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests', 'reports'];
 
+/** 고장 나거나 나쁜 마음을 먹은 기기가 기록을 쏟아부어도 앱이 열리게, 한 번에 읽는 개수의 상한 (평소 하루 인증은 많아야 수십 개) */
+const FLOOD = 500;
+
 export class Hub {
   readonly db: Db;
   private dbs = new Map<string, Db>();
@@ -616,7 +619,7 @@ export class Db {
   }
   /** 한 달(YYYY-MM) 사용량 */
   async readUsage(month: string): Promise<UsageDoc[]> {
-    const snap = await getDocs(query(collection(this.fs, `${this.base()}/aiUsage`), where('month', '==', month)));
+    const snap = await getDocs(query(collection(this.fs, `${this.base()}/aiUsage`), where('month', '==', month), limit(FLOOD * 10)));
     return snap.docs.map((d) => shape(safeJson(this.g(d, 'data'), null), USAGE) as UsageDoc);
   }
 
@@ -681,7 +684,7 @@ export class Db {
 
   // ---- 기기 상태 (기기마다 devices/{id} 에 씀) ----
   watchDevices(cb: (list: DeviceStatus[]) => void) {
-    return onSnapshot(collection(this.fs, `${this.base()}/devices`), (snap) => {
+    return onSnapshot(query(collection(this.fs, `${this.base()}/devices`), limit(FLOOD / 10)), (snap) => {
       const list = snap.docs.map((d): DeviceStatus => ({ ...shape(safeJson(this.g(d, 'data'), null), DEVICE), id: d.id }));
       // 태블릿 먼저, 그다음 PC. 같은 종류는 이름순
       list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
@@ -754,7 +757,7 @@ export class Db {
 
   // ---- 제출물 ----
   watchSubmissions(date: string, cb: (list: Submission[]) => void) {
-    const q = query(collection(this.fs, `${this.base()}/submissions`), where('date', '==', date));
+    const q = query(collection(this.fs, `${this.base()}/submissions`), where('date', '==', date), limit(FLOOD));
     return onSnapshot(q, (snap) => {
       const list: Submission[] = snap.docs.map((d) => ({ ...toSub(d.id, (k) => this.g(d, k), date), photo: str(this.g(d, 'photo')) }));
       list.sort((a, b) => b.createdAt - a.createdAt);
@@ -831,7 +834,7 @@ export class Db {
 
   // ---- 이벤트 기록 ----
   watchEvents(date: string, cb: (list: AppEvent[]) => void) {
-    const q = query(collection(this.fs, `${this.base()}/events`), where('date', '==', date));
+    const q = query(collection(this.fs, `${this.base()}/events`), where('date', '==', date), limit(FLOOD * 2));
     return onSnapshot(q, (snap) => {
       const list = snap.docs.map((d) => toEvent(d.id, (k) => this.g(d, k)));
       list.sort((a, b) => b.at - a.at);
@@ -938,6 +941,7 @@ export class Db {
             structuredQuery: {
               from: [{ collectionId: 'submissions' }],
               where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'IN', value: { arrayValue: { values: chunk.map((d) => ({ stringValue: d })) } } } },
+              limit: FLOOD * 10,
               select: { fields: ['date', 'itemId', 'type', 'status', 'createdAt', 'data'].map((fieldPath) => ({ fieldPath })) },
             },
           }),
@@ -954,7 +958,7 @@ export class Db {
     } catch {
       const out: Omit<Submission, 'photo'>[] = [];
       for (let i = 0; i < dates.length; i += 30) {
-        const snap = await getDocs(query(collection(this.fs, `${this.base()}/submissions`), where('date', 'in', dates.slice(i, i + 30))));
+        const snap = await getDocs(query(collection(this.fs, `${this.base()}/submissions`), where('date', 'in', dates.slice(i, i + 30)), limit(FLOOD)));
         for (const d of snap.docs) out.push(toSub(d.id, (k) => this.g(d, k), dates[i]));
       }
       return out;
@@ -973,7 +977,7 @@ export class Db {
   async readEvents(dates: string[]): Promise<AppEvent[]> {
     const out: AppEvent[] = [];
     for (let i = 0; i < dates.length; i += 30) {
-      const snap = await getDocs(query(collection(this.fs, `${this.base()}/events`), where('date', 'in', dates.slice(i, i + 30))));
+      const snap = await getDocs(query(collection(this.fs, `${this.base()}/events`), where('date', 'in', dates.slice(i, i + 30)), limit(FLOOD * 10)));
       for (const d of snap.docs) out.push(toEvent(d.id, (k) => this.g(d, k)));
     }
     return out.sort((a, b) => a.at - b.at);
