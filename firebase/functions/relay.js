@@ -136,6 +136,7 @@ const PART = {
       : null,
 };
 const isText = (p) => p && typeof p.text === 'string';
+const imageOf = (p) => p.source?.data ?? p.image_url ?? p.inlineData.data;
 
 /**
  * 우리 앱이 쓰는 모양만 남긴다. 통행 키를 가진 사람이 앱 밖에서 직접 불러도 도구(웹 검색·코드 실행), 빠른 모드, 스트리밍,
@@ -160,7 +161,7 @@ export function cleanBody(provider, raw) {
   const maxOut = capped(provider === 'claude' ? j.max_tokens : provider === 'openai' ? j.max_output_tokens : j.generationConfig?.maxOutputTokens, MAX_OUT[provider]);
   const turns = provider === 'claude' ? j.messages : provider === 'openai' ? j.input : j.contents;
   if (!Array.isArray(turns) || !turns.length) return null;
-  let images = 0;
+  const images = [];
   const clean = [];
   for (const t of turns) {
     const c = provider === 'gemini' ? t?.parts : t?.content;
@@ -171,10 +172,10 @@ export function cleanBody(provider, raw) {
     if (!Array.isArray(c)) return null;
     const parts = c.map(PART[provider]);
     if (parts.includes(null)) return null;
-    images += parts.filter((p) => !isText(p)).length;
+    images.push(...parts.filter((p) => !isText(p)).map(imageOf));
     clean.push(provider === 'gemini' ? { role: t.role, parts } : { role: t.role, content: parts });
   }
-  if (images > MAX_IMAGES) return null;
+  if (images.length > MAX_IMAGES) return null;
   let body;
   if (provider === 'claude') {
     body = { ...only(j, ['model']), ...(system && { system }), max_tokens: maxOut, messages: clean };
@@ -191,10 +192,10 @@ export function cleanBody(provider, raw) {
       generationConfig: { ...only(j.generationConfig, ['responseMimeType', 'responseJsonSchema', 'thinkingConfig']), maxOutputTokens: maxOut },
     };
   }
-  // 사진을 뺀 글자 하나를 토큰 하나로 친다 (보통은 이보다 적다)
-  const chars = JSON.stringify(body, (k, v) => (k === 'data' || k === 'image_url' ? '' : v)).length;
+  // 사진을 뺀 글자 하나를 토큰 하나로 친다 (보통은 이보다 적다). 칸 이름으로 빼면 답 모양(schema)에 같은 이름을 만들어 긴 글을 숨길 수 있다
+  const chars = JSON.stringify(body).length - images.reduce((n, d) => n + d.length, 0);
   if (chars > MAX_CHARS) return null;
-  return { body, maxOut, inTok: chars + images * IMAGE_TOKENS };
+  return { body, maxOut, inTok: chars + images.length * IMAGE_TOKENS };
 }
 
 /** 회사가 준 오류를 기기로 넘겨도 되는지. 키·조직 이름이 섞여 나올 수 있어서, 요청 모양 오류(400)만 넘긴다 */

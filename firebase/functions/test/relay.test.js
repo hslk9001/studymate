@@ -116,6 +116,11 @@ test('very long text (dearer per token on some models) is refused', () => {
   const ask = (n) => cleanBody('claude', raw({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: '가'.repeat(n) }] }));
   assert.ok(ask(60_000));
   assert.equal(ask(120_000), null);
+  // 답 모양 안에 사진 칸과 같은 이름을 만들어 숨긴 긴 글도 센다
+  const schema = { properties: { data: { description: 'a'.repeat(120_000) }, image_url: { description: 'a'.repeat(120_000) } } };
+  assert.equal(cleanBody('claude', raw({ model: 'm', messages: [{ role: 'user', content: 'a' }], output_config: { format: { schema } } })), null);
+  assert.equal(cleanBody('openai', raw({ model: 'm', input: [{ role: 'user', content: 'a' }], text: { format: { schema } } })), null);
+  assert.equal(cleanBody('gemini', raw({ contents: [{ parts: [{ text: 'a' }] }], generationConfig: { responseJsonSchema: schema } })), null);
 });
 
 test('odd shapes never crash the filter', () => {
