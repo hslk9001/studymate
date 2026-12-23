@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -68,8 +69,17 @@ class GuardAccessibilityService : AccessibilityService() {
         null
     }
 
-    /** 맨 앞 앱(front)과, 함께 보이는 창들을 살핀다 */
+    /** 한 번 실패해도 다음 창에서 이어 본다. 되풀이해 죽으면 안드로이드가 접근성 권한을 꺼 버린다 */
     private fun check(front: String?) {
+        try {
+            look(front)
+        } catch (e: Exception) {
+            Log.w("StudyMate.A11y", "창 확인 실패", e)
+        }
+    }
+
+    /** 맨 앞 앱(front)과, 함께 보이는 창들을 살핀다 */
+    private fun look(front: String?) {
         val st = Store.current
         val clock = Clock.now()
         val locked = Policy.locked(st, clock)

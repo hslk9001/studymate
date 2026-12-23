@@ -70,4 +70,15 @@ class HostileTest {
             read<Question>("""{"id":"q","text":"왜요","hasPhoto":false,"subject":"수학","createdAt":1,"answers":[{"text":"답","by":"ai","at":2}],"status":"open"}""")
         }
     }
+
+    /** 끝없이 겹친 기록에 스택이 넘치면 예외로 안 잡히고 앱이 죽는다 */
+    @Test
+    fun deeplyNestedDocumentsAreHarmless() {
+        for (deep in listOf("[".repeat(400_000), "{\"a\":".repeat(150_000), "[".repeat(200_000) + "]".repeat(200_000))) {
+            for (json in listOf(deep, "{\"zzz\":$deep}", "{\"items\":$deep}", "{\"items\":[{\"quiz\":$deep}]}", "{\"answers\":$deep}")) {
+                runCatching { AppJson.decodeFromString<Schedule>(json) }.exceptionOrNull()?.let { if (it !is IllegalArgumentException) throw it }
+                runCatching { AppJson.decodeFromString<Question>(json) }.exceptionOrNull()?.let { if (it !is IllegalArgumentException) throw it }
+            }
+        }
+    }
 }
