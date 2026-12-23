@@ -131,8 +131,8 @@ export function AdminApp() {
     if (user) void act(load);
   }, [user, load, act]);
 
-  if (!isService()) return <div class="center-page muted">서비스 모드로 운영할 때만 쓰는 페이지예요.</div>;
-  if (user === undefined) return <div class="center-page muted">확인 중…</div>;
+  if (!isService()) return <main class="center-page muted">서비스 모드로 운영할 때만 쓰는 페이지예요.</main>;
+  if (user === undefined) return <main class="center-page muted">확인 중…</main>;
 
   const c = bakedFirebase()!;
   const signIn = () =>
@@ -150,7 +150,7 @@ export function AdminApp() {
 
   if (!user || denied)
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           <h2>총괄</h2>
           <p class="muted">{denied ? `${user?.email ?? ''} ${denied}` : '운영자 구글 계정으로 로그인해 주세요.'}</p>
@@ -166,7 +166,7 @@ export function AdminApp() {
             )}
           </div>
         </div>
-      </div>
+      </main>
     );
 
   const change = (fn: () => Promise<unknown>, done: string) =>

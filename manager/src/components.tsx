@@ -110,7 +110,7 @@ export function Loading({ text = '불러오는 중…' }: { text?: string }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <div class="center-page">
+    <main class="center-page">
       <div class="loading" role="status">
         <Spinner />
         <p class="muted">{text}</p>
@@ -123,7 +123,7 @@ export function Loading({ text = '불러오는 중…' }: { text?: string }) {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 

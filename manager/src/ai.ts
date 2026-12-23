@@ -8,6 +8,8 @@ import { looseText } from './notebook';
 import { AI_BASE } from './service';
 import { applySubjectDefaults, GROUP_LABEL, judgeRubric, quizByDefault, subjectGroup } from './subjects';
 
+z.config({ jitless: true }); // 보안 정책(CSP)이 막는 eval 을 시도하지 않게
+
 // 안드로이드 앱의 Prompts.kt 와 같은 내용을 유지한다.
 export const SCHEDULE_SYSTEM = `You read a photo of a handwritten daily plan (일과표) written by a Korean student who is about to start high school (예비 고1), and turn it into structured schedule items.
 

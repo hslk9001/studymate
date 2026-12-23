@@ -276,7 +276,8 @@ div.center {
   color: var(--bad);
 }
 .choice.dim {
-  opacity: 0.5;
+  color: var(--muted); /* 고르지 않은 보기도 복습할 때 읽을 수 있게 */
+  box-shadow: none;
 }
 .note-verdict {
   font-weight: 700;

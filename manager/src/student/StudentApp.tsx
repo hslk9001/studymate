@@ -170,7 +170,7 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
     if (isLoginReturn(location.hash)) void byGoogle();
   }, []);
   return (
-    <div class="center-page">
+    <main class="center-page">
       <div class="card setup">
         <h1>스터디메이트</h1>
         {why && <div class="alert warn">{why}</div>}
@@ -204,7 +204,7 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
         {busy && <Spinner />}
         {err && <div class="alert err">{err}</div>}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -356,7 +356,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
 
   if (blocked) {
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           <h2>{blocked === 'removed' ? '연결이 끝났어요' : '이용이 중지됐어요'}</h2>
           <p class="muted">
@@ -366,13 +366,13 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
             연결 끊기
           </button>
         </div>
-      </div>
+      </main>
     );
   }
   if (!settings) {
     if (!err) return <Loading />;
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           <h2>불러오지 못했어요</h2>
           <p class="muted">{err}</p>
@@ -385,7 +385,7 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
             </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
   const ctx: Ctx2 = { db, conn, settings: s, secrets, date, views, subs, toast };

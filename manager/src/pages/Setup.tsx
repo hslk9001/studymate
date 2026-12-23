@@ -123,7 +123,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
   }
 
   return (
-    <div class="setup">
+    <main class="setup">
       <h1>스터디 매니저</h1>
       {step === 'start' && isService() && (
         <>
@@ -307,7 +307,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
 
       {err && <div class="alert err">{err}</div>}
       {rulesHint && <RulesHelp toast={toast} />}
-    </div>
+    </main>
   );
 }
 
@@ -599,7 +599,7 @@ export function FirstPerson({
   onCancel: () => void;
 }) {
   return (
-    <div class="setup">
+    <main class="setup">
       <h1>첫 학생 추가</h1>
       <p class="muted">관리할 사람을 추가해요. 가족은 「강하게」, 과외 학생은 「과외용」이 기본이에요.</p>
       <div class="card">
@@ -608,6 +608,6 @@ export function FirstPerson({
       <button class="btn ghost" onClick={onCancel}>
         {isService() ? '로그아웃' : '처음으로'}
       </button>
-    </div>
+    </main>
   );
 }

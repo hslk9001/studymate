@@ -103,7 +103,7 @@ export function App() {
 
   if (!cfg && legacy) {
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           {migrateErr ? (
             <>
@@ -122,7 +122,7 @@ export function App() {
             <p class="muted">새 버전(사람 목록)으로 옮기는 중… 학생 기기는 다시 연결할 필요 없어요.</p>
           )}
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -245,7 +245,7 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
   if (state === 'closed') return <HubClosed onLeave={onDisconnect} />;
   if (state === 'blocked')
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           <h2>이용이 중지됐어요</h2>
           <p class="muted">운영자가 이 계정의 이용을 중지했어요. 학생 기기의 연결도 끊겼어요. 자세한 것은 운영자에게 물어봐 주세요.</p>
@@ -258,12 +258,12 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
             </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   if (state === 'check') return <Loading text="확인 중…" />;
   const fail = state === 'fail';
   return (
-    <div class="center-page">
+    <main class="center-page">
       <div class="card">
         <h2>{fail ? '연결하지 못했어요' : '구글로 로그인해 주세요'}</h2>
         {!fail && <p class="muted">선생님 계정으로 로그인해야 학생 공간을 쓸 수 있어요.</p>}
@@ -282,14 +282,14 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
 /** 다른 기기에서 매니저 코드를 새로 만들었거나 계정을 지웠다 */
 function HubClosed({ onLeave }: { onLeave: () => void }) {
   return (
-    <div class="center-page">
+    <main class="center-page">
       <div class="card">
         <h2>이 기기의 연결이 끊겼어요</h2>
         <p class="muted">선생님이 매니저 코드를 새로 만들었거나 계정을 지웠어요. 내 계정이면 구글로 다시 로그인하고, 함께 관리하던 기기면 새 매니저 코드를 받아 주세요.</p>
@@ -297,7 +297,7 @@ function HubClosed({ onLeave }: { onLeave: () => void }) {
           처음으로
         </button>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -382,7 +382,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
 
   if (loadErr) {
     return (
-      <div class="center-page">
+      <main class="center-page">
         <div class="card">
           <h2>{isService() ? '학생 목록을 열지 못했어요' : 'Firebase에 연결하지 못했어요'}</h2>
           <p class="muted">{koError(loadErr)}</p>
@@ -394,7 +394,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
             연결 다시 설정
           </button>
         </div>
-      </div>
+      </main>
     );
   }
   if (!people) return <Loading />;
