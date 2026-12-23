@@ -5,6 +5,8 @@
 //   firebase deploy --only functions,firestore:rules
 import { onRequest } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { prunePhotos } from './photos.js';
 import { sendAll, vapidKeys } from './push.js';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
@@ -231,6 +233,15 @@ async function admin(req, res) {
     return send(500, { error: '서버 오류예요. 잠시 뒤 다시 해 주세요.' });
   }
 }
+
+/** 매일 새벽: 7일이 넘은 사진 지우기 (photos.js) */
+export const cleanup = onSchedule(
+  { schedule: 'every day 04:10', timeZone: 'Asia/Seoul', region: 'asia-northeast3', timeoutSeconds: 540, maxInstances: 1 },
+  async () => {
+    const r = await prunePhotos(db, Date.now());
+    logger[r.failed ? 'warn' : 'info']('photos pruned', r);
+  },
+);
 
 // 학생 기기가 families/{fid}/notify/{id} 에 알림을 쓰면 선생님 기기로 웹 푸시 (push.js)
 export const notifyPush = onDocumentCreated(

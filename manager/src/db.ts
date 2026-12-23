@@ -751,10 +751,6 @@ export class Db {
     } satisfies Schedule, { date, source: 'manager' });
     await this.bump((c) => c);
   }
-  async listScheduleDates(): Promise<string[]> {
-    const snap = await getDocs(collection(this.fs, `${this.base()}/schedules`));
-    return snap.docs.map((d) => d.id).sort();
-  }
 
   // ---- 제출물 ----
   watchSubmissions(date: string, cb: (list: Submission[]) => void) {

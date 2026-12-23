@@ -32,4 +32,4 @@ jobs:
           npm test
       - name: 보안 규칙
         working-directory: firebase
-        run: npx --yes firebase-tools@15.40.0 emulators:exec --project demo-studymate --only firestore,auth 'node test/rules.cjs'
+        run: npx --yes firebase-tools@15.40.0 emulators:exec --project demo-studymate --only firestore,auth 'node test/rules.cjs && node functions/test/photos.emu.mjs'
