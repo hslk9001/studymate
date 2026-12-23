@@ -142,7 +142,10 @@ object Store {
     private fun save(s: LocalState) {
         try {
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(AppJson.encodeToString(s))
+            tmp.outputStream().use {
+                it.write(AppJson.encodeToString(s).toByteArray())
+                it.fd.sync() // 저장 직후 전원을 꺼도 빈 파일이 되지 않게 (비면 연결이 풀린다)
+            }
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
@@ -159,5 +162,6 @@ object Store {
         File(filesDir, "state.broken.json").delete()
         photosDir.deleteRecursively()
         Outbox.clear()
+        Plans.clear()
     }
 }

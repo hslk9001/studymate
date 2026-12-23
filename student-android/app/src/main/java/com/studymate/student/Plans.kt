@@ -22,6 +22,12 @@ object Plans {
     private val local = ConcurrentHashMap<String, Schedule>()
     private val lastPush = ConcurrentHashMap<String, Long>()
 
+    /** 연결을 끊을 때: 다른 학생으로 다시 연결해도 앞 학생 일정이 보이지 않게 */
+    fun clear() {
+        local.clear()
+        lastPush.clear()
+    }
+
     fun canEdit(st: LocalState = Store.current): Boolean = !st.strong
 
     fun weekOf(d: LocalDate): List<LocalDate> {

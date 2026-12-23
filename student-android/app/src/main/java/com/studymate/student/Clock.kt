@@ -46,8 +46,8 @@ object Clock {
 
     fun onServerTime(serverMs: Long) {
         val el = SystemClock.elapsedRealtime()
-        // Date 헤더는 초 단위라서 1초 넘게 바뀔 때만 저장
-        if (anchorServer != 0L && abs(estimate(el) - serverMs) < 1500) return
+        // Date 헤더는 초 단위라서 1초 넘게 바뀔 때만 저장. 껐다 켰을 때의 하한(floor)이 오래된 값이 되지 않게 10분마다도 저장한다
+        if (anchorServer != 0L && abs(estimate(el) - serverMs) < 1500 && el - anchorElapsed < 10 * 60_000) return
         anchorServer = serverMs
         anchorElapsed = el
         anchorBoot = bootCount

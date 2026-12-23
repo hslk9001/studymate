@@ -23,6 +23,9 @@ import (
 // exitAlreadyRunning: 화면 쪽 프로그램이 이미 켜져 있어서 그냥 끝남
 const exitAlreadyRunning = 3
 
+// exitFrozen: 멈춰 있어서 서비스가 끔
+const exitFrozen = 4
+
 type agentProc struct {
 	h          windows.Handle
 	pid        uint32
@@ -30,6 +33,7 @@ type agentProc struct {
 	user       string
 	started    time.Time
 	reportMark int64
+	silence    guard.Silence
 }
 
 type service struct {
@@ -202,7 +206,7 @@ func (s *service) superviseOnce() {
 				s.nextSpawn[sid] = now.Add(15 * time.Second)
 			}
 		case s.stopping.Load() || now.Sub(s.logoffAt) < 30*time.Second:
-		case !reported && ran < 20*time.Second:
+		case !reported && (ran < 20*time.Second || code == exitFrozen):
 			// 켜자마자 죽음: 화면 구성 요소(WebView2) 문제일 수 있다
 			s.quickCrashes[sid]++
 			n := s.quickCrashes[sid]
@@ -211,7 +215,7 @@ func (s *service) superviseOnce() {
 		default:
 			if userLoggedOn(sid) {
 				log.Printf("화면 쪽 프로그램이 강제로 꺼짐 (세션 %d, %s, 코드 %d)", sid, a.user, code)
-				go s.g.OnAgentKilled(a.user)
+				go s.g.OnAgentKilled(a.user, code == exitFrozen)
 			}
 		}
 		if ran > time.Minute {
@@ -221,6 +225,10 @@ func (s *service) superviseOnce() {
 
 	sid, ok := activeSessionID()
 	running := ok && s.agents[sid] != nil
+	if running && s.agents[sid].silence.Stuck(s.g.LastReportAt()) {
+		log.Printf("화면 쪽 프로그램이 멈춰 있어서 다시 켬 (세션 %d)", sid)
+		_ = windows.TerminateProcess(s.agents[sid].h, exitFrozen) // 다음 번에 꺼진 걸 보고 다시 켠다
+	}
 	if !ok || !s.g.Config().Paired() || running || now.Before(s.nextSpawn[sid]) {
 		s.g.SetAgentRunning(running)
 		return
@@ -255,7 +263,7 @@ func adoptAgent(sid uint32, like *agentProc) *agentProc {
 		if windows.ProcessIdToSessionId(pe.ProcessID, &ps) != nil || ps != sid {
 			continue
 		}
-		h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pe.ProcessID)
 		if err != nil {
 			continue
 		}

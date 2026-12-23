@@ -371,6 +371,60 @@ func TestStatePersistsAcrossRestart(t *testing.T) {
 	}
 }
 
+func TestSilenceCountsOnlyMissingReports(t *testing.T) {
+	var s Silence
+	for i := range int64(3) {
+		for n := 1; n < silentTicks; n++ {
+			if s.Stuck(i + 1) {
+				t.Fatal("아직 90초가 안 됐다")
+			}
+		}
+	}
+	s = Silence{}
+	stuck := false
+	for n := 0; n <= silentTicks; n++ {
+		stuck = s.Stuck(7)
+	}
+	if !stuck || s.Stuck(8) {
+		t.Fatal("90초 동안 소식이 없으면 멈춘 것, 다시 보내면 아니다")
+	}
+}
+
+func TestFetchRetriesWhenCutHalfway(t *testing.T) {
+	now := at(9, 10)
+	g, _ := newTestGuard(t, &now)
+	cut := true
+	doc := func(w http.ResponseWriter, v any) {
+		b, _ := json.Marshal(v)
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": "x/y/z", "fields": map[string]any{"data": map[string]string{"stringValue": string(b)}}})
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "config/command"):
+			doc(w, model.Command{Rev: 77})
+		case strings.Contains(r.URL.Path, "/schedules/") && cut:
+			w.WriteHeader(503)
+		case strings.Contains(r.URL.Path, "/schedules/"):
+			doc(w, model.Schedule{Date: "2026-03-02", Items: []model.ScheduleItem{{ID: "new", Title: "바뀐 일정", Start: "09:00", End: "10:00", Kind: "study"}}})
+		case strings.HasSuffix(r.URL.Path, "/devices"):
+			_, _ = w.Write([]byte("{}"))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	g.BaseURL = srv.URL
+	g.fetch(t.Context())
+	if g.st.Schedule.Items[0].ID == "new" {
+		t.Fatal("끊겼는데 받았다")
+	}
+	cut = false
+	g.fetch(t.Context())
+	if g.st.Schedule.Items[0].ID != "new" {
+		t.Fatal("같은 명령 번호라도 못 받은 것은 바로 다시 받아야 한다")
+	}
+}
+
 // ---------------------------------------------------------------- Firestore 에뮬레이터 통합 테스트
 // FIRESTORE_EMULATOR_URL=http://127.0.0.1:8080 go test ./...
 

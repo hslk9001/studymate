@@ -30,11 +30,15 @@ data class OutboxOp(
 object Outbox {
     private const val TAG = "StudyMate.Outbox"
     private val dir: File get() = File(Store.filesDir, "outbox").apply { mkdirs() }
+    /** 보내는 동안 잡고 있다 (인터넷이 느리면 몇십 초). add 는 화면에서도 부르니 이것을 기다리면 안 된다 */
     private val lock = Any()
 
-    fun add(op: OutboxOp): Unit = synchronized(lock) {
-        val name = "%013d_%s.json".format(System.currentTimeMillis(), Ids.random(6))
-        File(dir, name).writeText(AppJson.encodeToString(op))
+    fun add(op: OutboxOp) {
+        val f = File(dir, "%013d_%s.json".format(System.currentTimeMillis(), Ids.random(6)))
+        // 다 쓴 다음에 이름을 바꿔서, 쓰는 중인 것을 flush 가 읽지 않게
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(AppJson.encodeToString(op))
+        tmp.renameTo(f)
     }
 
     fun size(): Int = dir.listFiles()?.size ?: 0

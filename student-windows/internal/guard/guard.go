@@ -208,7 +208,13 @@ func writeAtomic(path string, v any) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	// 저장 직후 전원을 꺼도 빈 파일이 되지 않게 디스크까지 쓰고 나서 바꾼다
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -341,6 +347,9 @@ func (g *Guard) fetch(ctx context.Context) {
 	g.st.LastSyncOk = now.UnixMilli()
 	g.st.LastError = ""
 	follow := g.st.Settings.PcFollowTablet
+	if full {
+		g.st.LastFetchAt = 0 // 끝까지 받아야 다시 적는다. 중간에 끊기면 다음 동기화 때 처음부터 다시 받는다
+	}
 	g.mu.Unlock()
 
 	if full {
@@ -351,8 +360,8 @@ func (g *Guard) fetch(ctx context.Context) {
 			g.mu.Unlock()
 			return
 		}
-		d, err := fs.Get(ctx, "config/settings")
-		if err == nil && d != nil {
+		d, settingsErr := fs.Get(ctx, "config/settings")
+		if settingsErr == nil && d != nil {
 			if s, err := model.ParseSettings(d.Data()); err == nil {
 				g.mu.Lock()
 				g.st.Settings = s
@@ -388,7 +397,9 @@ func (g *Guard) fetch(ctx context.Context) {
 				g.st.Schedule = nil
 			}
 			g.st.FetchedDate = date
-			g.st.LastFetchAt = now.UnixMilli()
+			if settingsErr == nil {
+				g.st.LastFetchAt = now.UnixMilli()
+			}
 			g.fetchedOnce = true
 			g.mu.Unlock()
 		}
@@ -1034,8 +1045,27 @@ func (g *Guard) SetAgentRunning(running bool) {
 	g.mu.Unlock()
 }
 
+// Silence: 화면 쪽 프로그램이 켜져 있는데 창 정보를 안 보내는지 센다 (리소스 모니터의 「일시 중단」 등).
+// 2초마다 부른다. 시계 대신 횟수로 세서 PC가 절전이었던 시간은 빠진다.
+type Silence struct {
+	last int64
+	n    int
+}
+
+const silentTicks = 45 // 90초
+
+func (s *Silence) Stuck(lastReport int64) bool {
+	if lastReport != s.last {
+		s.last, s.n = lastReport, 0
+		return false
+	}
+	s.n++
+	return s.n >= silentTicks
+}
+
 // OnAgentKilled: 화면 쪽 프로그램이 로그아웃이 아닌데 꺼졌다 (작업 관리자 등). 서비스가 바로 다시 켠다.
-func (g *Guard) OnAgentKilled(user string) {
+// frozen: 꺼진 게 아니라 멈춰 있어서 서비스가 끄고 다시 켰다
+func (g *Guard) OnAgentKilled(user string, frozen bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.cfg.Paired() {
@@ -1047,11 +1077,17 @@ func (g *Guard) OnAgentKilled(user string) {
 		g.st.AgentKillsDate = today
 	}
 	g.st.AgentKills++
-	g.eventLocked("tamper", fmt.Sprintf("💻 PC 지킴이 화면을 강제로 껐어요 (%s, 오늘 %d번째) → 다시 켰어요", user, g.st.AgentKills), nil)
+	event := "PC 지킴이 화면을 강제로 껐어요"
+	push := pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 강제 종료", Message: "작업 관리자 등으로 지킴이를 끄려고 했어요. 바로 다시 켜졌어요.", Priority: 4}
+	if frozen {
+		event = "PC 지킴이 화면이 멈춰 있었어요"
+		push.Title, push.Message = "🚨 "+g.deviceName()+" 지킴이 멈춤", "지킴이를 일시 중단했거나 PC가 아주 느려서 멈췄어요. 다시 켰어요."
+	}
+	g.eventLocked("tamper", fmt.Sprintf("💻 %s (%s, 오늘 %d번째) → 다시 켰어요", event, user, g.st.AgentKills), nil)
 	now := g.now().UnixMilli()
 	if now-g.st.LastTamperPush > 10*60_000 {
 		g.st.LastTamperPush = now
-		g.pushLocked(pushMsg{Title: "🚨 " + g.deviceName() + " 지킴이 강제 종료", Message: "작업 관리자 등으로 지킴이를 끄려고 했어요. 바로 다시 켜졌어요.", Priority: 4})
+		g.pushLocked(push)
 	}
 	g.saveLocked()
 	go g.Kick()
