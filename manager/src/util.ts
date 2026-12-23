@@ -2,15 +2,23 @@ export function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
-export function dateKey(d: Date = new Date()): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** 한국 시각. getUTC… 로 읽는다. 날짜와 시각은 기기의 시간대가 아니라 태블릿·PC·서버와 같이 한국 시각으로 센다 (해외에 있는 선생님, 시간대를 바꾼 학생 기기) */
+const kst = (t: number | Date) => new Date(Number(t) + 9 * 3600_000);
+
+export function dateKey(t: number | Date = Date.now()): string {
+  const d = kst(t);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+/** 오늘 0시부터 지난 분 (한국 시각) */
+export function minuteOfDay(t: number | Date = Date.now()): number {
+  const d = kst(t);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
 }
 
 export function addDays(key: string, days: number): string {
   const [y, m, d] = key.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + days);
-  return dateKey(dt);
+  return dateKey(Date.UTC(y, m - 1, d + days));
 }
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -35,8 +43,8 @@ export function dateLabel(key: string): string {
 
 export function timeLabel(ms: number): string {
   if (!ms) return '-';
-  const d = new Date(ms);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const m = minuteOfDay(ms);
+  return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 }
 
 export function agoLabel(ms: number): string {

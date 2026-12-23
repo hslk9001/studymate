@@ -51,13 +51,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val SUBJECTS = listOf("국어", "수학", "영어", "탐구", "한국사", "기타")
 private val WHEN_FMT = DateTimeFormatter.ofPattern("M/d HH:mm")
 
-private fun whenText(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(WHEN_FMT)
+private fun whenText(at: Long) = Instant.ofEpochMilli(at).atZone(Clock.ZONE).format(WHEN_FMT)
 
 /** 질문함: 모르는 걸 글이나 사진으로 묻고, 선생님(또는 AI)의 답을 본다 */
 @Composable

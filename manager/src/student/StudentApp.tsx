@@ -33,7 +33,7 @@ import {
   type SubmissionStatus,
 } from '../types';
 import { useUnsaved, leaveOk } from '../unsaved';
-import { addDays, agoLabel, bigDate, dateKey, ddayLabel, josa, jpegSrc, koError, normalizeEnd, normalizeTime, pad2, randomId, safeJson, sortItems, timeInput, timeLabel, toMinutes, upcomingExams } from '../util';
+import { addDays, agoLabel, bigDate, dateKey, ddayLabel, josa, jpegSrc, koError, minuteOfDay, normalizeEnd, normalizeTime, pad2, randomId, safeJson, sortItems, timeInput, timeLabel, toMinutes, upcomingExams } from '../util';
 import { isQuizBlock, itemView, needsQuiz, STATE_LABEL, summaryState, type ItemView } from './progress';
 
 // ---------------------------------------------------------------- 연결 정보 (이 기기에만)
@@ -221,8 +221,8 @@ function Main({ conn, disconnect }: { conn: Conn; disconnect: (why?: string) => 
     document.addEventListener('visibilitychange', vis);
     return () => (clearInterval(t), document.removeEventListener('visibilitychange', vis));
   }, []);
-  const date = dateKey(new Date(now));
-  const nowMin = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  const date = dateKey(now);
+  const nowMin = minuteOfDay(now);
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsExist, setSettingsExist] = useState(true);

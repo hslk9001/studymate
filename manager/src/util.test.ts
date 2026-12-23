@@ -1,7 +1,7 @@
 // node --test src/*.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { easyPassword, josa, koError, normalizeEnd, normalizeTime, PIN_OK, pinFields, timeInput, toMinutes } from './util.ts';
+import { addDays, dateKey, easyPassword, josa, koError, minuteOfDay, normalizeEnd, normalizeTime, PIN_OK, pinFields, timeInput, timeLabel, toMinutes } from './util.ts';
 import { looseText } from './notebook.ts';
 
 test('밤 12시까지인 일정은 24:00 으로 남는다', () => {
@@ -12,6 +12,21 @@ test('밤 12시까지인 일정은 24:00 으로 남는다', () => {
   assert.equal(normalizeEnd('23:30'), '23:30');
   assert.ok(toMinutes(normalizeEnd('00:00')) > toMinutes('22:00'));
   assert.equal(timeInput('24:00'), '00:00');
+});
+
+test('어느 나라에서 열어도 날짜와 시각은 한국 기준', () => {
+  const was = process.env.TZ;
+  for (const tz of ['Asia/Seoul', 'America/New_York', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC']) {
+    process.env.TZ = tz;
+    const t = Date.UTC(2026, 11, 31, 15, 5); // 한국은 1월 1일 0시 5분
+    assert.equal(dateKey(t), '2027-01-01', tz);
+    assert.equal(timeLabel(t), '00:05', tz);
+    assert.equal(minuteOfDay(t - 600_000), 23 * 60 + 55, tz);
+    assert.equal(addDays('2026-12-31', 1), '2027-01-01', tz);
+    assert.equal(addDays('2027-03-01', -1), '2027-02-28', tz);
+  }
+  process.env.TZ = was;
+  assert.equal(timeLabel(1e300), 'NaN:NaN'); // 지어낸 시각이 화면을 멈추지 않는다
 });
 
 test('영어 오류는 읽을 수 있는 말로, 한글 오류는 그대로', () => {

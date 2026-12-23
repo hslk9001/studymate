@@ -25,10 +25,7 @@ function dowOf(key: string): string {
   const [y, m, d] = key.split('-').map(Number);
   return DOW[new Date(y, m - 1, d).getDay()];
 }
-function msOf(key: string): number {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d).getTime();
-}
+const msOf = (key: string) => Date.parse(`${key}T00:00:00+09:00`);
 export function fmtMin(min: number): string {
   if (min < 60) return `${min}분`;
   const h = Math.floor(min / 60);

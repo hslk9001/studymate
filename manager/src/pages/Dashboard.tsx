@@ -3,7 +3,7 @@ import { useApp } from '../state';
 import { DeviceIcon, Icon } from '../icons';
 import type { AppEvent, Exam, ItemProgressSummary, RewardGoal, Schedule, ScheduleItem, Submission } from '../types';
 import { KIND_LABEL } from '../types';
-import { bigDate, dateKey, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
+import { bigDate, dateKey, daysUntil, ddayLabel, mdLabel, minuteOfDay, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
 import { subClass } from '../subjects';
 import { useUnsaved } from '../unsaved';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
@@ -461,8 +461,7 @@ function TodaySummary({
   attention: number;
   onReview: () => void;
 }) {
-  const d = new Date();
-  const nowM = d.getHours() * 60 + d.getMinutes();
+  const nowM = minuteOfDay();
   const need = items.filter((it) => it.requirePhoto || it.kind === 'quiz');
   const done = need.filter((it) => ['done', 'exempt'].includes(states.get(it.id) ?? '')).length;
   const late = need.filter(
@@ -525,8 +524,7 @@ function itemState(it: ScheduleItem, deviceState: string | undefined, subs: Subm
   if (review === 'approved') return 'done';
   if (deviceState) return deviceState;
   const needs = it.requirePhoto || it.kind === 'quiz';
-  const now = new Date();
-  const mins = now.getHours() * 60 + now.getMinutes();
+  const mins = minuteOfDay();
   if (mins < toMinutes(it.start)) return 'upcoming';
   if (mins < toMinutes(it.end)) return 'active';
   if (!needs) return 'free';

@@ -622,7 +622,7 @@ export class Db {
   async addUsage(u: Omit<UsageDoc, 'deviceId' | 'source'>, deviceId: string, source: UsageDoc['source']) {
     const at = u.at || Date.now();
     const d: UsageDoc = { ...u, at, deviceId, source };
-    await setDoc(this.ref(`aiUsage/${randomId(20)}`), this.s({ month: dateKey(new Date(at)).slice(0, 7), at, data: JSON.stringify(d) }));
+    await setDoc(this.ref(`aiUsage/${randomId(20)}`), this.s({ month: dateKey(at).slice(0, 7), at, data: JSON.stringify(d) }));
   }
   /** 한 달(YYYY-MM) 사용량 */
   async readUsage(month: string): Promise<UsageDoc[]> {
@@ -791,7 +791,7 @@ export class Db {
   /** 학생 웹앱: 기록 남기기 (태블릿 Remote.event 와 같은 모양) */
   async addEvent(type: string, text: string, data: Record<string, unknown> = {}, deviceId = '') {
     const at = Date.now();
-    await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(new Date(at)), type, text, data: JSON.stringify(data), deviceId, at }));
+    await setDoc(this.ref(`events/${randomId(20)}`), this.s({ date: dateKey(at), type, text, data: JSON.stringify(data), deviceId, at }));
   }
 
   /** 선생님 기기로 푸시 (서버 함수 notifyPush 가 보내고 지운다). 제목·내용은 공간 키로 잠긴다 — 태블릿·PC 도 같은 모양 */

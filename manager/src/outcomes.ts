@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Db } from './db';
 import type { Command, RewardGoal, Schedule, ScheduleItem, Submission } from './types';
-import { addDays, dateKey, toMinutes } from './util';
+import { addDays, dateKey, minuteOfDay, toMinutes } from './util';
 
 type Lite = Omit<Submission, 'photo'>;
 export type ItemOutcome = 'done' | 'exempt' | 'missed' | 'later' | 'none';
@@ -16,7 +16,7 @@ export function outcomeOf(date: string, it: ScheduleItem, subs: Lite[], cmd: Com
   if (review === 'exempt' || mine.some((s) => s.status === 'exempt')) return 'exempt';
   if (review === 'approved' || mine.some((s) => ['submitted', 'approved', 'flagged'].includes(s.status))) return 'done';
   const today = dateKey(now);
-  if (date > today || (date === today && toMinutes(it.end) > now.getHours() * 60 + now.getMinutes())) return 'later';
+  if (date > today || (date === today && toMinutes(it.end) > minuteOfDay(now))) return 'later';
   return 'missed';
 }
 
