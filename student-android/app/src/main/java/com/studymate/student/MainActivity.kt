@@ -1,6 +1,7 @@
 package com.studymate.student
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -110,8 +111,9 @@ class MainActivity : ComponentActivity() {
         i.getStringExtra(EXTRA_OPEN)?.let { if (it.startsWith("item:")) nav.focusItem = it.removePrefix("item:") }
     }
 
-    /** 기기 소유자(강력 잠금) 모드면 잠긴 동안 화면 고정(lock task) 으로 홈/최근 앱 버튼도 막는다. */
+    /** 잠긴 동안 다른 앱의 떠다니는 창을 숨기고, 기기 소유자(강력 잠금) 모드면 화면 고정(lock task) 으로 홈/최근 앱 버튼도 막는다. */
     fun updateLockTask(locked: Boolean) {
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(locked)
         if (!Protect.isDeviceOwner(this)) return
         try {
             val inTask = Protect.inLockTask(this)

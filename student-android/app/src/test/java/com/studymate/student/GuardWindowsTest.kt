@@ -114,6 +114,30 @@ class GuardWindowsTest {
     }
 
     @Test
+    fun floatingPlayerCountsOnlyWhenItStays() {
+        fun floating() = window(youtube).also { shadowOf(it).setType(AccessibilityWindowInfo.TYPE_SYSTEM) }
+        show(book, window(book), floating())
+        later(5_000)
+        show(book, window(book))
+        later(20_000)
+        assertEquals("알림처럼 떴다 사라진 창은 세지 않는다", 0, count())
+        show(book, window(book), floating())
+        later(11_000)
+        assertEquals(1, count())
+        study(locked = true)
+        show(book, window(book), floating())
+        assertEquals("잠긴 동안에는 세지 않는다", 0, count())
+    }
+
+    @Test
+    fun videoOnAnotherDisplayIsSeen() {
+        shadowOf(guard).setWindowsOnDisplay(2, listOf(window(youtube)))
+        show(book, window(book))
+        later(2_000)
+        assertEquals(1, count())
+    }
+
+    @Test
     fun lockedTabletClosesAnySmallWindow() {
         study(locked = true)
         val pip = window(book, pip = true)

@@ -3,6 +3,7 @@ package com.studymate.student
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -17,7 +18,7 @@ import android.view.accessibility.AccessibilityWindowInfo
  * - 집중 시간(쉬는 시간 계열이 아닌 일정)이면: 오락 앱(유튜브, 인스타, 게임 등)을 열면 되돌리고 경고한다.
  *   경고를 (잠금 기준 - 1)번 받고도 또 열면 엔진이 잠근다. 선생님한테는 잠길 때 알림이 간다.
  * - 목록에 없는 앱은 AI에게 한 번 물어본다 (AppJudge).
- * - 맨 앞 앱만이 아니라 함께 보이는 창(분할 화면의 옆 칸, 유튜브 같은 작은 창)도 본다.
+ * - 맨 앞 앱만이 아니라 함께 보이는 창(분할 화면의 옆 칸, 유튜브 같은 작은 창, 떠다니는 팝업 플레이어, 이어 놓은 모니터)도 본다.
  * 화면 내용은 읽지 않는다. 지금 화면에 뜬 앱의 이름(패키지)만 본다.
  */
 class GuardAccessibilityService : AccessibilityService() {
@@ -29,6 +30,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
         /** 앱을 바꾸는 동안 두 앱이 잠깐 겹쳐 보이는 시간. 이보다 오래 함께 보이면 따진다 */
         const val SETTLE_MS = 1_500L
+        /** 다른 앱 위에 떠다니는 창은 알림처럼 스스로 떴다 사라지기도 해서 더 기다린다 */
+        private const val OVERLAY_SETTLE_MS = 10_000L
         /** 옆에 띄워 둔 딴짓 창이 안 닫히면 이만큼 뒤에 한 번 더 센다 */
         private const val BESIDE_AGAIN_MS = 60_000L
 
@@ -82,16 +85,17 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         val wins = try {
-            windows
+            if (Build.VERSION.SDK_INT >= 30) windowsOnAllDisplays.let { d -> (0 until d.size()).flatMap { d.valueAt(it) } } else windows
         } catch (e: Exception) {
             return
         }
         val now = SystemClock.elapsedRealtime()
-        val side = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        // 떠다니는 창(TYPE_SYSTEM)은 잠금 화면이 스스로 숨긴다 (MainActivity.updateLockTask)
+        val side = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || (!locked && it.type == AccessibilityWindowInfo.TYPE_SYSTEM) }
             .mapNotNull { w -> w.root?.packageName?.toString()?.let { it to w } }
             .filter { (pkg, _) -> pkg != front }
             .toMap()
-        beside = side.mapValues { (pkg, _) -> beside[pkg] ?: (now + SETTLE_MS) }
+        beside = side.mapValues { (pkg, w) -> beside[pkg] ?: (now + if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM) OVERLAY_SETTLE_MS else SETTLE_MS) }
         for ((pkg, w) in side) {
             if (now < beside.getValue(pkg) || !judge(pkg)) continue
             beside = beside + (pkg to now + BESIDE_AGAIN_MS)
