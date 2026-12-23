@@ -1,7 +1,8 @@
 import { createContext } from 'preact';
-import { useContext } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import type { Db, Hub } from './db';
 import type { Command, DeviceStatus, GlobalSettings, Person, Question, Secrets, Settings } from './types';
+import { dateKey } from './util';
 
 export interface AppState {
   /** 선생님 공간 (사람 목록, 공통 설정) */
@@ -32,6 +33,16 @@ export function useApp(): AppState {
   const v = useContext(Ctx);
   if (!v) throw new Error('no app state');
   return v;
+}
+
+/** 오늘 날짜. 앱을 켜 둔 채 자정이 지나면 바뀐다 */
+export function useToday(): string {
+  const [day, setDay] = useState(dateKey());
+  useEffect(() => {
+    const t = setInterval(() => setDay(dateKey()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return day;
 }
 
 export const ONLINE_MS = 3 * 60_000;

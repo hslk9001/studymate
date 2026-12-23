@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { useApp, deviceLabel, isOnline } from '../state';
 import { DeviceIcon } from '../icons';
 import { getLook, setLook, type Look } from '../look';
@@ -18,7 +18,8 @@ import {
   QNA_GUIDE_MAX,
   QNA_GUIDE_SUBJECTS,
 } from '../types';
-import { agoLabel, clampInt, randomId, sha256Hex } from '../util';
+import { agoLabel, clampInt, copyText, randomId, sha256Hex } from '../util';
+import { useUnsaved } from '../unsaved';
 import { QrImage } from '../components';
 import { AiFields } from './AiFields';
 import { AiUsageCard } from './AiUsage';
@@ -48,7 +49,7 @@ type Section = 'devices' | 'rules' | 'ai' | 'notify' | 'security';
 const SECTIONS: [Section, string][] = [
   ['devices', '기기'],
   ['rules', '규칙'],
-  ['ai', 'AI'],
+  ['ai', 'AI·호칭'],
   ['notify', '알림'],
   ['security', '보안·기타'],
 ];
@@ -95,19 +96,16 @@ function LookCard() {
   );
 }
 
-export function SettingsPage({ initialSection }: { initialSection?: string }) {
-  const { person } = useApp();
-  const [sec, setSec] = useState<Section>(SECTIONS.some(([s]) => s === initialSection) ? (initialSection as Section) : 'devices');
-  useEffect(() => {
-    if (initialSection && SECTIONS.some(([s]) => s === initialSection)) setSec(initialSection as Section);
-  }, [initialSection]);
+export function SettingsPage({ section }: { section: string }) {
+  const { person, go } = useApp();
+  const sec = SECTIONS.find(([s]) => s === section)?.[0] ?? 'devices';
 
   return (
     <div class="page settings">
       <h2 class="page-title">설정</h2>
       <nav class="subnav" aria-label="설정 메뉴">
         {SECTIONS.map(([s, label]) => (
-          <button key={s} class={sec === s ? 'on' : ''} onClick={() => setSec(s)}>
+          <button key={s} class={sec === s ? 'on' : ''} aria-current={sec === s ? 'page' : undefined} onClick={() => go('settings', { section: s })}>
             {label}
           </button>
         ))}
@@ -138,7 +136,7 @@ function DevicesSection() {
   const apk = apkUrl();
   const pc = pcUrl();
   const web = `${studentWebUrl()}#c=${code}`;
-  const copy = (t: string, msg = '복사했어요') => navigator.clipboard.writeText(t).then(() => toast(msg));
+  const copy = (t: string, msg?: string) => copyText(t, toast, msg);
 
   return (
     <>
@@ -173,8 +171,8 @@ function DevicesSection() {
         {platform === 'android' && (
           <>
             <ol class="steps">
-              <li>기기 카메라로 왼쪽 QR을 찍어 <b>스터디 메이트 앱(APK)</b>을 내려받아 설치해요. (출처를 알 수 없는 앱 설치 허용 필요)</li>
-              <li>앱을 열고 「QR로 연결」을 눌러 오른쪽 QR을 찍어요.</li>
+              <li>기기 카메라로 ①번 QR을 찍어 <b>스터디 메이트 앱(APK)</b>을 내려받아 설치해요. (출처를 알 수 없는 앱 설치 허용 필요)</li>
+              <li>앱을 열고 「QR로 연결」을 눌러 ②번 QR을 찍어요.</li>
               <li>
                 앱이 안내하는 권한을 켜요.{' '}
                 {mode === 'tutor' ? '(과외용은 알림·카메라 정도만 필요해요)' : mode === 'weak' ? '(약하게는 접근성·다른 앱 위에 표시가 필요해요)' : '(접근성, 기기 관리자, 다른 앱 위에 표시, 알림, 배터리)'}
@@ -318,22 +316,18 @@ function DevicesSection() {
 
 // ---------------------------------------------------------------- 규칙 (사람마다)
 
+/** 고친 칸만 들고 있다가 저장할 때 지금 설정에 얹는다. 그 사이 다른 화면이나 기기에서 바꾼 것(시험·보상 등)을 되돌리지 않는다 */
 function useDraft() {
   const { settings } = useApp();
-  const [s, setS] = useState<Settings>(settings);
-  const [dirty, setDirty] = useState(false);
-  useEffect(() => {
-    if (!dirty) setS(settings);
-  }, [settings, dirty]);
-  return {
-    s,
-    dirty,
-    set: (p: Partial<Settings>) => {
-      setS((x) => ({ ...x, ...p }));
-      setDirty(true);
-    },
-    reset: () => setDirty(false),
-  };
+  const [p, setP] = useState<Partial<Settings>>({});
+  const dirty = Object.keys(p).length > 0;
+  useUnsaved(dirty);
+  return { s: { ...settings, ...p }, dirty, set: (x: Partial<Settings>) => setP((old) => ({ ...old, ...x })), reset: () => setP({}) };
+}
+
+/** 숫자 칸. 지우고 다시 쓰는 동안에는 비워 둔다 (저장할 때 clampInt 가 기본값을 넣는다) */
+function Num({ v, set, min, max }: { v: number; set: (n: number) => void; min: number; max: number }) {
+  return <input type="number" inputMode="numeric" min={min} max={max} value={Number.isNaN(v) ? '' : v} onInput={(e) => set((e.target as HTMLInputElement).valueAsNumber)} />;
 }
 
 function SaveBar({ dirty, busy, onSave, label = '저장' }: { dirty: boolean; busy: boolean; onSave: () => void; label?: string }) {
@@ -353,7 +347,6 @@ function RulesSection() {
   const [busy, setBusy] = useState(false);
   const modes = new Set(devices.map((d) => modeOf(d, command)));
   const onlyTutor = devices.length > 0 && [...modes].every((m) => m === 'tutor');
-  const num = (k: keyof Settings) => (e: Event) => set({ [k]: Number((e.target as HTMLInputElement).value) } as Partial<Settings>);
 
   async function save() {
     setBusy(true);
@@ -366,7 +359,8 @@ function RulesSection() {
         repeatEveryMin: clampInt(s.repeatEveryMin, 1, 60, 3),
         distractionLockThreshold: clampInt(s.distractionLockThreshold, 0, 50, 3),
         defaultQuizCount: clampInt(s.defaultQuizCount, 1, 10, 3),
-        pinUnlockMinutes: clampInt(s.pinUnlockMinutes, 5, 600, 60),
+        qnaNightStart: clampInt(s.qnaNightStart, 0, 23, 22),
+        qnaNightEnd: clampInt(s.qnaNightEnd, 0, 23, 8),
         distractingApps: clean(s.distractingApps),
         pcBlockedApps: clean(s.pcBlockedApps, true).map((x) => (x.endsWith('.exe') ? x : `${x}.exe`)),
         pcDistractingKeywords: clean(s.pcDistractingKeywords),
@@ -395,11 +389,11 @@ function RulesSection() {
         <div class="grid2">
           <label>
             끝나고 인증까지 여유 (분)
-            <input type="number" value={s.graceMinutes} onInput={num('graceMinutes')} />
+            <Num v={s.graceMinutes} min={0} max={120} set={(n) => set({ graceMinutes: n })} />
           </label>
           <label>
             AI 반려 후 다시 찍기 횟수
-            <input type="number" value={s.maxRetakes} onInput={num('maxRetakes')} />
+            <Num v={s.maxRetakes} min={0} max={10} set={(n) => set({ maxRetakes: n })} />
           </label>
           <label>
             재촬영을 다 써도 반려되면
@@ -419,15 +413,15 @@ function RulesSection() {
           </label>
           <label>
             끝나기 몇 분 전 알림
-            <input type="number" value={s.remindBeforeEndMin} onInput={num('remindBeforeEndMin')} />
+            <Num v={s.remindBeforeEndMin} min={0} max={60} set={(n) => set({ remindBeforeEndMin: n })} />
           </label>
           <label>
             미인증 시 반복 알림 간격 (분)
-            <input type="number" value={s.repeatEveryMin} onInput={num('repeatEveryMin')} />
+            <Num v={s.repeatEveryMin} min={1} max={60} set={(n) => set({ repeatEveryMin: n })} />
           </label>
           <label>
             기본 퀴즈 문제 수
-            <input type="number" value={s.defaultQuizCount} onInput={num('defaultQuizCount')} />
+            <Num v={s.defaultQuizCount} min={1} max={10} set={(n) => set({ defaultQuizCount: n })} />
           </label>
         </div>
         <label class="toggle">
@@ -442,11 +436,11 @@ function RulesSection() {
           <div class="row wrap">
             <label>
               시작 (시)
-              <input type="number" min={0} max={23} value={s.qnaNightStart ?? 22} onInput={num('qnaNightStart')} />
+              <Num v={s.qnaNightStart ?? 22} min={0} max={23} set={(n) => set({ qnaNightStart: n })} />
             </label>
             <label>
               끝 (시)
-              <input type="number" min={0} max={23} value={s.qnaNightEnd ?? 8} onInput={num('qnaNightEnd')} />
+              <Num v={s.qnaNightEnd ?? 8} min={0} max={23} set={(n) => set({ qnaNightEnd: n })} />
             </label>
             <span class="muted small">한국 시간. 기본은 밤 22시 ~ 아침 8시예요.</span>
           </div>
@@ -510,7 +504,7 @@ function RulesSection() {
             </label>
             <label>
               몇 번째에 잠글까요(약하게: 알릴까요)? <span class="muted small">(그 전까지는 경고만 · 0 = 경고만)</span>
-              <input type="number" min={0} value={s.distractionLockThreshold} onInput={num('distractionLockThreshold')} />
+              <Num v={s.distractionLockThreshold} min={0} max={50} set={(n) => set({ distractionLockThreshold: n })} />
               <span class="muted small">
                 {s.distractionLockThreshold > 1
                   ? `→ 경고 ${s.distractionLockThreshold - 1}번, ${s.distractionLockThreshold}번째에 잠금 (일정마다 새로 세요)`
@@ -589,28 +583,20 @@ function RulesSection() {
 
 function useGlobalDraft() {
   const { global, hubSecrets } = useApp();
-  const [g, setG] = useState<GlobalSettings>(global);
-  const [sec, setSec] = useState<Secrets>(hubSecrets);
-  const [dirty, setDirty] = useState(false);
-  useEffect(() => {
-    if (!dirty) {
-      setG(global);
-      setSec(hubSecrets);
-    }
-  }, [global, hubSecrets, dirty]);
+  const [g, setG] = useState<Partial<GlobalSettings>>({});
+  const [sec, setSec] = useState<Partial<Secrets>>({});
+  const dirty = Object.keys(g).length + Object.keys(sec).length > 0;
+  useUnsaved(dirty);
   return {
-    g,
-    sec,
+    g: { ...global, ...g },
+    sec: { ...hubSecrets, ...sec },
     dirty,
-    setG: (p: Partial<GlobalSettings>) => {
-      setG((x) => ({ ...x, ...p }));
-      setDirty(true);
+    setG: (p: Partial<GlobalSettings>) => setG((x) => ({ ...x, ...p })),
+    setSec: (p: Partial<Secrets>) => setSec((x) => ({ ...x, ...p })),
+    reset: () => {
+      setG({});
+      setSec({});
     },
-    setSec: (p: Partial<Secrets>) => {
-      setSec((x) => ({ ...x, ...p }));
-      setDirty(true);
-    },
-    reset: () => setDirty(false),
   };
 }
 
@@ -655,7 +641,7 @@ function AiSection() {
         <h3>이름</h3>
         <label>
           학생들이 나를 부르는 호칭
-          <input value={d.g.managerName} onInput={(e) => d.setG({ managerName: (e.target as HTMLInputElement).value })} />
+          <input value={d.g.managerName} maxLength={20} onInput={(e) => d.setG({ managerName: (e.target as HTMLInputElement).value })} />
         </label>
       </section>
       <SaveBar dirty={d.dirty} busy={busy} onSave={save} />
@@ -760,6 +746,23 @@ function SecuritySection() {
   const { s, set, dirty, reset } = useDraft();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const act = async (change: () => Promise<Partial<Settings>>, ok: string) => {
+    setBusy(true);
+    try {
+      await db.saveSettings({ ...settings, ...(await change()) });
+      toast(ok);
+      return true;
+    } catch (e) {
+      toast((e as Error).message, 'err');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const savePin = async () => {
+    const salt = randomId(12);
+    if (await act(async () => ({ pinSalt: salt, pinHash: await sha256Hex(salt + pin) }), `PIN을 ${settings.pinHash ? '바꿨' : '정했'}어요. 잊지 않게 적어 두세요`)) setPin('');
+  };
   const strong = devices.some((d) => modeOf(d, command) === 'strong') || person.defaultMode === 'strong';
 
   return (
@@ -770,41 +773,36 @@ function SecuritySection() {
           <p class="muted small">
             잠긴 기기의 「보호자 PIN」에 넣으면 정해진 시간 동안 잠금이 풀리고 알림이 와요. 지금: {settings.pinHash ? '설정됨' : <b class="danger-text">없음</b>}
           </p>
-          <div class="row">
-            <input inputMode="numeric" type="password" placeholder="새 PIN (숫자 4~8자리)" value={pin} onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))} />
-            <button
-              class="btn"
-              disabled={!/^\d{4,8}$/.test(pin) || busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const salt = randomId(12);
-                  await db.saveSettings({ ...settings, pinSalt: salt, pinHash: await sha256Hex(salt + pin) });
-                  setPin('');
-                  toast('PIN을 바꿨어요');
-                } catch (e) {
-                  toast((e as Error).message, 'err');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              PIN 바꾸기
+          <form
+            class="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void savePin();
+            }}
+          >
+            {/* 한 번만 넣으므로 무엇을 눌렀는지 보여 준다 */}
+            <input
+              inputMode="numeric"
+              autocomplete="off"
+              maxLength={8}
+              placeholder="새 PIN (숫자 4~8자리)"
+              aria-label="새 PIN"
+              value={pin}
+              onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))}
+            />
+            <button class="btn" disabled={!/^\d{4,8}$/.test(pin) || busy}>
+              PIN {settings.pinHash ? '바꾸기' : '정하기'}
             </button>
-          </div>
+          </form>
           <label>
             PIN으로 풀리는 시간 (분)
-            <input type="number" value={s.pinUnlockMinutes} onInput={(e) => set({ pinUnlockMinutes: Number((e.target as HTMLInputElement).value) })} />
+            <Num v={s.pinUnlockMinutes} min={5} max={600} set={(n) => set({ pinUnlockMinutes: n })} />
           </label>
           {dirty && (
             <button
               class="btn primary"
               disabled={busy}
-              onClick={async () => {
-                await db.saveSettings({ ...settings, pinUnlockMinutes: clampInt(s.pinUnlockMinutes, 5, 600, 60) });
-                reset();
-                toast('저장했어요');
-              }}
+              onClick={async () => (await act(async () => ({ pinUnlockMinutes: clampInt(s.pinUnlockMinutes, 5, 600, 60) }), '저장했어요')) && reset()}
             >
               저장
             </button>

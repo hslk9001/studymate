@@ -3,30 +3,36 @@ import { useApp } from '../state';
 import type { Schedule, Submission } from '../types';
 import { KIND_LABEL } from '../types';
 import { dateLabel, timeLabel } from '../util';
+import { useUnsaved } from '../unsaved';
 import { AiDetails, DateNav, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { Icon } from '../icons';
 
-export function Review({ initialDate }: { initialDate: string }) {
-  const { db } = useApp();
-  const [date, setDate] = useState(initialDate);
-  const [subs, setSubs] = useState<Submission[]>([]);
+export function Review({ date }: { date: string }) {
+  const { db, go } = useApp();
+  const [subs, setSubs] = useState<Submission[] | null>(null);
   const [showAttempts, setShowAttempts] = useState(false);
 
   useEffect(() => db.watchSubmissions(date, setSubs), [db, date]);
 
-  const visible = showAttempts ? subs : subs.filter((s) => s.status !== 'ai_rejected');
-  const hidden = subs.length - visible.length;
+  const all = subs ?? [];
+  const visible = showAttempts ? all : all.filter((s) => s.status !== 'ai_rejected');
+  const hidden = all.length - visible.length;
 
   return (
     <div class="page">
-      <DateNav date={date} onChange={setDate} />
+      <DateNav date={date} onChange={(d) => go('review', { date: d })} />
       <div class="row">
         <label class="toggle">
           <input type="checkbox" checked={showAttempts} onChange={(e) => setShowAttempts((e.target as HTMLInputElement).checked)} />
           AI가 반려한 사진도 보기 {hidden > 0 && !showAttempts ? `(${hidden}장)` : ''}
         </label>
       </div>
-      {visible.length === 0 && <div class="card empty">{dateLabel(date)}에 제출된 것이 없어요.</div>}
+      {!subs && <div class="card muted">불러오는 중…</div>}
+      {subs && visible.length === 0 && (
+        <div class="card empty">
+          {dateLabel(date)}에 제출된 것이 없어요.{hidden > 0 && ` AI가 반려한 사진만 ${hidden}장 있어요.`}
+        </div>
+      )}
       {visible.map((s) =>
         s.type === 'schedule' ? <ScheduleSubmission key={s.id} sub={s} /> : s.type === 'quiz' ? <QuizCard key={s.id} sub={s} /> : <PhotoCard key={s.id} sub={s} />,
       )}
@@ -38,14 +44,15 @@ function ReviewButtons({ sub }: { sub: Submission }) {
   const { db, toast } = useApp();
   const [comment, setComment] = useState(sub.data.managerComment ?? '');
   const [busy, setBusy] = useState(false);
+  useUnsaved(comment.trim() !== (sub.data.managerComment ?? ''));
   async function go(status: 'approved' | 'rejected' | 'exempt') {
     if (status === 'rejected' && !comment.trim()) {
-      if (!confirm('반려 이유를 안 적었어요. 그래도 반려할까요? (학생 태블릿이 바로 잠기고 다시 인증해야 해요)')) return;
+      if (!confirm('반려 이유를 안 적었어요. 그래도 반려할까요? (학생이 다시 인증해야 하고, 「강하게」 기기는 바로 잠겨요)')) return;
     }
     setBusy(true);
     try {
       await db.review(sub, status, comment.trim());
-      toast(status === 'approved' ? '승인했어요' : status === 'rejected' ? '반려했어요. 태블릿이 다시 인증을 요구해요.' : '면제했어요');
+      toast(status === 'approved' ? '승인했어요' : status === 'rejected' ? '반려했어요. 학생이 다시 인증해야 해요.' : '면제했어요');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -54,7 +61,7 @@ function ReviewButtons({ sub }: { sub: Submission }) {
   }
   return (
     <div class="review-actions">
-      <input placeholder="학생에게 남길 말 (선택)" value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} />
+      <input placeholder="학생에게 남길 말 (선택)" aria-label="학생에게 남길 말" maxLength={300} value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} />
       <div class="row">
         <button class="btn primary" disabled={busy} onClick={() => go('approved')}>
           승인
@@ -137,10 +144,12 @@ function ScheduleSubmission({ sub }: { sub: Submission }) {
   async function apply() {
     setBusy(true);
     try {
+      const old = await db.readSchedule(sch!.targetDate);
+      if (old?.items.length && !confirm(`${dateLabel(sch!.targetDate)}에 이미 일정이 ${old.items.length}개 있어요. 이 일과표로 바꿀까요?`)) return;
       const s: Schedule = {
         date: sch!.targetDate,
         items: sch!.items,
-        note: '',
+        note: old?.note ?? '',
         source: 'student',
         paperSubmissionId: sub.id,
         updatedAt: Date.now(),

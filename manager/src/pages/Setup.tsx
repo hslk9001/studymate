@@ -11,7 +11,7 @@ import {
   MODE_LABEL,
   PERSON_KIND_LABEL,
 } from '../types';
-import { randomId, sha256Hex } from '../util';
+import { copyText, koError, randomId, sha256Hex } from '../util';
 import { RULES_TEXT } from '../rules';
 import { AiFields } from './AiFields';
 import { cleanSecrets, keyFor } from '../ai';
@@ -62,9 +62,8 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
     try {
       await fn();
     } catch (e) {
-      const msg = (e as Error).message || String(e);
-      setErr(msg);
-      if (!isService() && /permission|insufficient|규칙/i.test(msg)) setRulesHint(true);
+      setErr(koError(e));
+      if (!isService() && /permission|insufficient|규칙/i.test(String(e))) setRulesHint(true);
     } finally {
       setBusy(false);
     }
@@ -305,7 +304,7 @@ export function Setup({ onReady, toast }: { onReady: (h: HubConfig, personId?: s
       )}
 
       {err && <div class="alert err">{err}</div>}
-      {rulesHint && <RulesHelp />}
+      {rulesHint && <RulesHelp toast={toast} />}
     </div>
   );
 }
@@ -374,13 +373,13 @@ export function NewPassword({ onChange }: { onChange: (pw: string) => void }) {
   );
 }
 
-export function RulesHelp() {
+function RulesHelp({ toast }: { toast: Toast }) {
   return (
     <div class="card">
       <h3>Firestore 보안 규칙을 바꿔 주세요</h3>
       <p class="small">Firebase 콘솔 → Firestore Database → 규칙 탭에 아래 내용을 붙여넣고 「게시」를 누른 다음 다시 해 보세요.</p>
       <pre class="code">{RULES_TEXT}</pre>
-      <button class="btn" onClick={() => navigator.clipboard.writeText(RULES_TEXT)}>
+      <button class="btn" onClick={() => copyText(RULES_TEXT, toast)}>
         규칙 복사
       </button>
     </div>
@@ -438,7 +437,7 @@ function GlobalSetup({
       }
       onDone(h);
     } catch (e) {
-      setMsg((e as Error).message);
+      setMsg(koError(e));
     } finally {
       setBusy(false);
     }
@@ -450,7 +449,7 @@ function GlobalSetup({
       {isService() && user && <p class="muted small">{user.email} 계정으로 만들어요.</p>}
       <label>
         학생들이 나를 부르는 호칭 {isService() && <span class="muted small">(예: 선생님, 민수쌤)</span>}
-        <input value={g.managerName} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
+        <input value={g.managerName} maxLength={20} onInput={(e) => setG({ ...g, managerName: (e.target as HTMLInputElement).value })} />
       </label>
       {isService() && user && (
         <>
@@ -494,8 +493,9 @@ export function PersonForm({
   submitLabel?: string;
 }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<PersonKind>('family');
-  const [mode, setMode] = useState<DeviceMode>('strong');
+  // 여러 선생님이 쓰는 서비스에서는 대부분 과외 학생이다
+  const [kind, setKind] = useState<PersonKind>(isService() ? 'tutee' : 'family');
+  const [mode, setMode] = useState<DeviceMode>(isService() ? 'tutor' : 'strong');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -524,10 +524,16 @@ export function PersonForm({
   }
 
   return (
-    <div class="form">
+    <form
+      class="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void add();
+      }}
+    >
       <label>
         이름(호칭)
-        <input value={name} placeholder={kind === 'family' ? '예: 민지' : '예: 김민수'} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <input value={name} maxLength={20} placeholder={kind === 'family' ? '예: 민지' : '예: 김민수'} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
       </label>
       <div class="seg">
         {(Object.keys(PERSON_KIND_LABEL) as PersonKind[]).map((k) => (
@@ -560,20 +566,20 @@ export function PersonForm({
       {mode === 'strong' && (
         <label>
           보호자 긴급 해제 PIN <span class="muted small">(숫자 4~8자리 · 잠긴 기기에서 이 PIN을 넣으면 잠시 풀려요 · 나중에 넣어도 돼요)</span>
-          <input inputMode="numeric" type="password" value={pin} onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))} />
+          <input inputMode="numeric" autocomplete="off" maxLength={8} value={pin} onInput={(e) => setPin((e.target as HTMLInputElement).value.replace(/\D/g, ''))} />
         </label>
       )}
       <div class="row">
-        <button class="btn primary" disabled={busy} onClick={add}>
+        <button class="btn primary" disabled={busy}>
           {busy ? '추가하는 중…' : submitLabel}
         </button>
         {onCancel && (
-          <button class="btn ghost" onClick={onCancel}>
+          <button type="button" class="btn ghost" onClick={onCancel}>
             취소
           </button>
         )}
       </div>
-    </div>
+    </form>
   );
 }
 

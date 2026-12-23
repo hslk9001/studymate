@@ -5,6 +5,7 @@ import { hubCode, saveHubConfig } from '../db';
 import { wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
+import { copyText } from '../util';
 import { isService, OPERATOR_SEES } from '../service';
 import { NewPassword, PersonForm, PW_ERROR } from './Setup';
 
@@ -204,7 +205,7 @@ export function People() {
 
       <section class="card">
         <h3>다른 매니저 기기 연결</h3>
-        <p class="muted small">엄마 아이폰 같은 다른 기기에서 이 사람 목록을 같이 관리하려면, 그 기기에서 매니저 웹앱을 열고 「매니저 코드로 접속」에 이 코드를 넣어요.</p>
+        <p class="muted small">다른 보호자의 휴대폰 같은 기기에서 이 사람 목록을 같이 관리하려면, 그 기기에서 매니저 웹앱을 열고 「매니저 코드로 접속」에 이 코드를 넣어요.</p>
         <button class="btn ghost small" onClick={() => setShowHub(!showHub)}>
           {showHub ? '숨기기' : '매니저 코드 보기'}
         </button>
@@ -216,7 +217,7 @@ export function People() {
               </div>
             </div>
             <pre class="code wrap">{code}</pre>
-            <button class="btn small" onClick={() => navigator.clipboard.writeText(code).then(() => toast('복사했어요'))}>
+            <button class="btn small" onClick={() => copyText(code, toast)}>
               매니저 코드 복사
             </button>
             <p class="alert warn small">이 코드는 모든 학생을 관리할 수 있는 열쇠예요. 학생 기기나 남에게 주지 마세요.</p>
@@ -291,7 +292,18 @@ function PersonRow({
               보기
             </button>
           )}
-          <button class="btn ghost small" onClick={() => setEdit(!edit)}>
+          <button
+            class="btn ghost small"
+            aria-expanded={edit}
+            onClick={() => {
+              // 닫았다 열면 저장된 값부터 다시 (다른 기기에서 바꿨을 수도 있다)
+              setName(p.name);
+              setKind(p.kind);
+              setMode(p.defaultMode);
+              setEmail(p.email ?? '');
+              setEdit(!edit);
+            }}
+          >
             {edit ? '닫기' : '수정'}
           </button>
         </div>
@@ -300,7 +312,7 @@ function PersonRow({
         <div class="subcard form">
           <label>
             이름
-            <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+            <input value={name} maxLength={20} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
           </label>
           <div class="grid2">
             <label>
@@ -347,10 +359,10 @@ function PersonRow({
             학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. (선생님이 구글로 로그인해 있어야 해요)
           </p>
           <div class="row">
-            <input type="email" placeholder="student@gmail.com" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+            <input type="email" aria-label="학생의 구글 메일" autocomplete="off" placeholder="student@gmail.com" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
             <button
               class="btn"
-              disabled={busy}
+              disabled={busy || !email.trim()}
               onClick={() =>
                 act(async () => {
                   const a = await loadAuth();
@@ -391,7 +403,7 @@ function PersonRow({
             class="btn ghost danger-text"
             disabled={busy}
             onClick={() => {
-              if (!confirm(`${p.name}을(를) 목록에서 지울까요? 그 사람 기기는 모두 연결이 끊겨요. (기록은 남아요)`)) return;
+              if (!confirm(`「${p.name}」 학생을 목록에서 지울까요? 그 사람 기기는 모두 연결이 끊겨요. (기록은 남아요)`)) return;
               void act(async () => {
                 if (p.email && user) await (await loadAuth()).deleteInvite(fb, p.email).catch(() => {});
                 await hub.removePerson(p.id);

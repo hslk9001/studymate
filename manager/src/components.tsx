@@ -1,20 +1,17 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import type { AiVerdict, Submission, SubmissionStatus } from './types';
 import { addDays, dateKey, dateLabel, jpegSrc } from './util';
 import { Icon } from './icons';
 
 export function Modal({ onClose, children, wide }: { onClose: () => void; children: ComponentChildren; wide?: boolean }) {
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box, onClose);
   return (
     <div class="modal-bg" onClick={onClose}>
-      <div class={`modal ${wide ? 'wide' : ''}`} onClick={(e) => e.stopPropagation()}>
-        <button class="modal-x" onClick={onClose} aria-label="닫기">
+      <div ref={box} class={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" class="modal-x" onClick={onClose} aria-label="닫기">
           <Icon name="x" size={18} />
         </button>
         {children}
@@ -23,18 +20,107 @@ export function Modal({ onClose, children, wide }: { onClose: () => void; childr
   );
 }
 
+/** 창이 떠 있는 동안: Esc 로 닫기, 초점을 창 안에 두고 닫으면 누르던 버튼으로 되돌리기, 뒤 화면이 같이 움직이지 않게 하기 */
+function useDialog(box: { current: HTMLElement | null }, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const scroll = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (!box.current?.contains(before)) box.current?.focus();
+    const h = (e: KeyboardEvent) => {
+      const all = [...document.querySelectorAll('[aria-modal]')];
+      if (all[all.length - 1] !== box.current) return; // 겹쳐 뜨면 맨 위 창만
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab') return;
+      const f = [...box.current!.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent);
+      const edge = e.shiftKey ? f[0] : f[f.length - 1];
+      if (document.activeElement !== edge && box.current!.contains(document.activeElement)) return;
+      e.preventDefault();
+      (e.shiftKey ? f[f.length - 1] : f[0])?.focus();
+    };
+    window.addEventListener('keydown', h);
+    return () => {
+      window.removeEventListener('keydown', h);
+      document.body.style.overflow = scroll;
+      before?.focus?.();
+    };
+  }, []);
+}
+
 export function PhotoView({ b64, alt }: { b64: string; alt: string }) {
   const [open, setOpen] = useState(false);
   if (!b64) return <div class="photo-empty">사진 없음 · 하루 지나면 지워져요</div>;
   return (
     <>
-      <img class="thumb" src={jpegSrc(b64)} alt={alt} onClick={() => setOpen(true)} />
-      {open && (
-        <div class="photo-full" onClick={() => setOpen(false)}>
-          <img src={jpegSrc(b64)} alt={alt} />
-        </div>
-      )}
+      <button type="button" class="thumb" onClick={() => setOpen(true)} aria-label={`${alt} 크게 보기`}>
+        <img src={jpegSrc(b64)} alt={alt} />
+      </button>
+      {open && <PhotoFull b64={b64} alt={alt} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+function PhotoFull({ b64, alt, onClose }: { b64: string; alt: string; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box, onClose);
+  return (
+    <div ref={box} class="photo-full" role="dialog" aria-modal="true" aria-label={alt} tabIndex={-1} onClick={onClose}>
+      <img src={jpegSrc(b64)} alt={alt} />
+      <button type="button" class="modal-x" aria-label="닫기">
+        <Icon name="x" size={18} />
+      </button>
+    </div>
+  );
+}
+
+/** 화면 아래 알림. 인터넷이 끊긴 동안에는 그것도 계속 보여 준다 (그 사이 저장한 것은 연결되면 Firestore 가 올린다) */
+export function Toasts({ list }: { list: { id: number; msg: string; err: boolean }[] }) {
+  const [off, setOff] = useState(!navigator.onLine);
+  useEffect(() => {
+    const h = () => setOff(!navigator.onLine);
+    window.addEventListener('online', h);
+    window.addEventListener('offline', h);
+    return () => {
+      window.removeEventListener('online', h);
+      window.removeEventListener('offline', h);
+    };
+  }, []);
+  return (
+    <div class="toasts" role="status">
+      {list.map((t) => (
+        <div key={t.id} class={`toast ${t.err ? 'err' : ''}`}>
+          {t.msg}
+        </div>
+      ))}
+      {off && <div class="toast">인터넷이 끊겼어요. 연결되면 이어서 저장하니 앱을 닫지 마세요.</div>}
+    </div>
+  );
+}
+
+/** 화면 전체 불러오기. 오래 걸리면 왜 그런지 알려 준다 */
+export function Loading({ text = '불러오는 중…' }: { text?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div class="center-page">
+      <div class="loading" role="status">
+        <Spinner />
+        <p class="muted">{text}</p>
+        {slow && (
+          <>
+            <p class="muted small">오래 걸리고 있어요. 인터넷 연결을 확인해 주세요.</p>
+            <button class="btn small" onClick={() => location.reload()}>
+              다시 시도
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -90,14 +176,14 @@ export function ItemStateChip({ state }: { state: string }) {
 export function DateNav({ date, onChange }: { date: string; onChange: (d: string) => void }) {
   return (
     <div class="datenav">
-      <button class="btn ghost" onClick={() => onChange(addDays(date, -1))}>
+      <button class="btn ghost" onClick={() => onChange(addDays(date, -1))} aria-label="전날">
         <Icon name="chevL" size={18} />
       </button>
       <label class="datelabel">
         {dateLabel(date)}
-        <input type="date" value={date} onChange={(e) => onChange((e.target as HTMLInputElement).value || dateKey())} />
+        <input type="date" value={date} aria-label="날짜 고르기" onChange={(e) => onChange((e.target as HTMLInputElement).value || dateKey())} />
       </label>
-      <button class="btn ghost" onClick={() => onChange(addDays(date, 1))}>
+      <button class="btn ghost" onClick={() => onChange(addDays(date, 1))} aria-label="다음 날">
         <Icon name="chevR" size={18} />
       </button>
       {date !== dateKey() && (

@@ -5,6 +5,7 @@ import type { AppEvent, Exam, ItemProgressSummary, RewardGoal, Schedule, Schedul
 import { KIND_LABEL } from '../types';
 import { bigDate, dateKey, daysUntil, ddayLabel, mdLabel, randomId, timeLabel, toMinutes, sortItems, upcomingExams } from '../util';
 import { subClass } from '../subjects';
+import { useUnsaved } from '../unsaved';
 import { AiDetails, ItemStateChip, PhotoView, StatusChip, VerdictBadge } from '../components';
 import { DevicesCard } from './Devices';
 import { rewardProgress, todayStatus, usePastStreak, type RewardProgress, type TodayStatus } from '../outcomes';
@@ -26,7 +27,6 @@ const EVENT_TAG: Record<string, [string, string]> = {
   started: ['시작', ''],
 };
 
-/** 기기가 보낸 글 앞의 그림 글자(💻 등)는 빼고 보여 준다 */
 /** 기기가 보낸 기록 글의 꾸밈 이모지를 뺀다 (태그·기기 아이콘이 따로 있어서). 예전 기기 글에도 붙어 있어 화면에서 지운다 */
 export const stripEmoji = (t: string) =>
   t.replace(/\s*(?:\p{Extended_Pictographic}\uFE0F?)+\s*/gu, (_m, off: number) => (off === 0 ? '' : ' ')).replace(/ {2,}/g, ' ').trim();
@@ -34,10 +34,11 @@ export const stripEmoji = (t: string) =>
 export function Dashboard() {
   const { db, devices, command, toast, go, settings } = useApp();
   const today = dateKey();
-  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [schedule, setSchedule] = useState<Schedule | null | undefined>(undefined); // undefined = 불러오는 중
   const [subs, setSubs] = useState<Submission[]>([]);
-  const [events, setEvents] = useState<AppEvent[]>([]);
-  const [, setBusy] = useState(false);
+  const [events, setEvents] = useState<AppEvent[] | null>(null);
+  const [allEvents, setAllEvents] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const u1 = db.watchSchedule(today, setSchedule);
@@ -51,7 +52,10 @@ export function Dashboard() {
   }, [db, today]);
 
   const needsLook = subs.filter((s) => s.status === 'escalated' || s.status === 'flagged' || (s.type === 'schedule' && s.status === 'submitted'));
-  const unlockReqs = events.filter((e) => e.type === 'unlock_request' && Date.now() - e.at < 3 * 3600_000);
+  // 이미 풀린 기기의 요청은 빼고, 기기마다 마지막 것만
+  const unlockReqs = devices
+    .filter((d) => d.locked)
+    .flatMap((d) => (events ?? []).find((e) => e.type === 'unlock_request' && e.deviceId === d.id && Date.now() - e.at < 3 * 3600_000) ?? []);
   const items = sortItems(schedule?.items ?? []);
   // 일정 진행 상황은 태블릿이 계산한다. 딴짓 횟수는 모든 기기를 더한다.
   // 일정 진행은 태블릿 → 학생 웹 → PC 순서로 믿는다
@@ -96,13 +100,15 @@ export function Dashboard() {
           pastStreak={pastStreakN}
           distractions={totalDistractions}
           attention={needsLook.length + unlockReqs.length}
-          onReview={() => go('review', { date: today })}
+          onReview={() =>
+            needsLook.length || !unlockReqs.length ? go('review', { date: today }) : document.querySelector('.attention')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
         />
       )}
 
       {/* 넓은 화면(아이패드 가로)에서는 메모와 시험을 나란히 */}
       <div class="duo">
-        <MemoCard schedule={schedule} today={today} />
+        <MemoCard key={today} schedule={schedule} today={today} />
         <div class="stack">
           <ExamsCard />
           <RewardCard progress={reward} today={todayTs} />
@@ -117,18 +123,25 @@ export function Dashboard() {
           <h3>확인해 주세요</h3>
           {unlockReqs.map((e) => (
             <div key={e.id} class="attn-row">
-              <span class="ev-tag warn">해제 요청</span> {timeLabel(e.at)} “{e.text}”
+              <span class="ev-tag warn">해제 요청</span> {timeLabel(e.at)} “{stripEmoji(e.text)}”
             </div>
           ))}
+          {unlockReqs.length > 0 && (
+            <button class="btn primary" disabled={busy} onClick={() => act(() => db.forgiveAll(), '잠금을 모두 풀었어요')}>
+              잠금 모두 풀기
+            </button>
+          )}
           {needsLook.map((s) => (
             <div key={s.id} class="attn-row">
               <StatusChip status={s.status} /> {s.type === 'schedule' ? '학생이 새 일과표를 올렸어요' : s.data.title}{' '}
               <span class="muted small">{timeLabel(s.createdAt)}</span>
             </div>
           ))}
-          <button class="btn" onClick={() => go('review', { date: today })}>
-            제출물 보러 가기
-          </button>
+          {needsLook.length > 0 && (
+            <button class="btn" onClick={() => go('review', { date: today })}>
+              제출물 보러 가기
+            </button>
+          )}
         </section>
       )}
 
@@ -140,7 +153,8 @@ export function Dashboard() {
             편집
           </button>
         </div>
-        {items.length === 0 && (
+        {schedule === undefined && <div class="muted">불러오는 중…</div>}
+        {schedule !== undefined && items.length === 0 && (
           <div class="empty">
             오늘 일과표가 아직 없어요.
             <br />
@@ -157,6 +171,7 @@ export function Dashboard() {
               state={states.get(it.id) ?? 'upcoming'}
               subs={subs.filter((s) => s.itemId === it.id)}
               distractions={distractionsOf(it.id)}
+              busy={busy}
               onExempt={() => act(() => db.exemptItem(today, it.id), '이 일정은 인증을 면제했어요')}
             />
           ))}
@@ -166,9 +181,10 @@ export function Dashboard() {
       {/* 기록 */}
       <section class="card">
         <h3>오늘 기록</h3>
-        {events.length === 0 && <div class="muted">아직 기록이 없어요.</div>}
+        {!events && <div class="muted">불러오는 중…</div>}
+        {events?.length === 0 && <div class="muted">아직 기록이 없어요.</div>}
         <ul class="events">
-          {events.slice(0, 40).map((e) => {
+          {(events ?? []).slice(0, allEvents ? undefined : 40).map((e) => {
             const dev = e.deviceId && devices.length > 1 ? deviceById.get(e.deviceId) : undefined;
             return (
               <li key={e.id}>
@@ -184,14 +200,18 @@ export function Dashboard() {
             );
           })}
         </ul>
+        {!allEvents && events && events.length > 40 && (
+          <button class="btn ghost small" onClick={() => setAllEvents(true)}>
+            {events.length - 40}개 더 보기
+          </button>
+        )}
       </section>
     </div>
   );
 }
 
-/** 다가오는 시험: 넣으면 학생 화면에 D-day 로 보인다 */
 /** 📌 오늘 메모: 학생 태블릿·아이폰 첫 화면 맨 위에 보이는 한마디 (오늘 일과표의 note) */
-function MemoCard({ schedule, today }: { schedule: Schedule | null; today: string }) {
+function MemoCard({ schedule, today }: { schedule: Schedule | null | undefined; today: string }) {
   const { db, toast, person } = useApp();
   const cur = (schedule?.note ?? '').trim();
   const [text, setText] = useState(cur);
@@ -212,7 +232,9 @@ function MemoCard({ schedule, today }: { schedule: Schedule | null; today: strin
       toast((e as Error).message, 'err');
     }
   };
-  const changed = text.trim() !== cur;
+  // 일과표를 아직 못 받았는데 저장하면 빈 일과표로 덮어쓴다
+  const changed = schedule !== undefined && text.trim() !== cur;
+  useUnsaved(dirty && text.trim() !== cur);
   return (
     <section class="card memo-edit">
       <div class="card-head">
@@ -252,6 +274,7 @@ function MemoCard({ schedule, today }: { schedule: Schedule | null; today: strin
   );
 }
 
+/** 다가오는 시험: 넣으면 학생 화면에 D-day 로 보인다 */
 function ExamsCard() {
   const { db, settings, toast, person } = useApp();
   const [open, setOpen] = useState(false);
@@ -308,8 +331,15 @@ function ExamsCard() {
       )}
       {open && (
         <div class="row wrap exam-form">
-          <input placeholder="예) 기말고사, 수학 단원평가" value={name} maxLength={30} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-          <input type="date" value={date} min={dateKey()} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+          <input
+            placeholder="예) 기말고사, 수학 단원평가"
+            aria-label="시험 이름"
+            value={name}
+            maxLength={30}
+            onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.isComposing && void add()}
+          />
+          <input type="date" aria-label="시험 날짜" value={date} min={dateKey()} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
           <button class="btn primary" onClick={add}>
             넣기
           </button>
@@ -395,7 +425,7 @@ function RewardCard({ progress, today }: { progress: RewardProgress | null; toda
               placeholder="받을 것 (예: 주말에 게임 1시간)"
               aria-label="받을 것"
               onInput={(e) => setText((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              onKeyDown={(e) => e.key === 'Enter' && !e.isComposing && submit()}
             />
             <button class="btn primary" disabled={!text.trim()} onClick={submit}>
               저장
@@ -476,7 +506,7 @@ function TodaySummary({
       <button class={`stat ${attention > 0 ? 'warn' : ''}`} onClick={onReview}>
         <span class="stat-label">확인할 것</span>
         <span class="stat-val">{attention}</span>
-        <span class="stat-sub">{attention > 0 ? '제출물 보러 가기 →' : '지금은 없어요'}</span>
+        <span class="stat-sub">{attention > 0 ? '보러 가기 →' : '지금은 없어요'}</span>
       </button>
       <div class={`stat ${distractions > 0 ? 'bad' : 'ok'}`}>
         <span class="stat-label">오락 시도</span>
@@ -511,12 +541,14 @@ function TimelineRow({
   state,
   subs,
   distractions,
+  busy,
   onExempt,
 }: {
   item: ScheduleItem;
   state: string;
   subs: Submission[];
   distractions: number;
+  busy: boolean;
   onExempt: () => void;
 }) {
   const latest = subs.find((s) => s.type === 'photo');
@@ -557,7 +589,7 @@ function TimelineRow({
           </div>
         )}
         {needs && !['done', 'exempt', 'upcoming'].includes(state) && (
-          <button class="btn ghost small" onClick={onExempt}>
+          <button class="btn ghost small" disabled={busy} onClick={onExempt}>
             인증 면제
           </button>
         )}

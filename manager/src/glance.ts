@@ -1,9 +1,8 @@
 // 여러 사람 한눈에: 사람 고르기 메뉴에 오늘 인증 · 안 읽은 질문 · 켜져 있는지를 보여 준다
 import { useEffect, useState } from 'preact/hooks';
 import type { Hub } from './db';
-import { isOnline } from './state';
+import { isOnline, useToday } from './state';
 import type { DeviceStatus, Person, Question, Schedule } from './types';
-import { dateKey } from './util';
 
 export interface Glance {
   online: boolean;
@@ -30,16 +29,16 @@ export function glanceOf(today: string, schedule: Schedule | null, devices: Devi
   };
 }
 
-/** 지금 보고 있는 사람을 뺀 나머지 사람들 (사람이 2명 이상일 때만 듣는다) */
-export function usePeopleGlance(hub: Hub, people: Person[], currentId: string): Map<string, Glance> {
+/** 모든 사람의 오늘 요약 (사람이 2명 이상일 때만 듣는다) */
+export function usePeopleGlance(hub: Hub, people: Person[]): Map<string, Glance> {
   const [map, setMap] = useState<Map<string, Glance>>(new Map());
   const ids = people.map((p) => p.id).join(',');
+  const today = useToday();
   useEffect(() => {
     if (people.length < 2) {
       setMap(new Map());
       return;
     }
-    const today = dateKey();
     const parts = new Map<string, { schedule: Schedule | null; devices: DeviceStatus[]; questions: Question[] }>();
     const unsubs: (() => void)[] = [];
     const update = (id: string) => {
@@ -62,9 +61,7 @@ export function usePeopleGlance(hub: Hub, people: Person[], currentId: string): 
       }
     }
     return () => unsubs.forEach((u) => u());
-  }, [hub, ids]);
-  // 날짜가 바뀌면 다시 듣도록 currentId 는 키에 넣지 않는다 (지금 사람도 메뉴에 같이 보인다)
-  void currentId;
+  }, [hub, ids, today]);
   return map;
 }
 

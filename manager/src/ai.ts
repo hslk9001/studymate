@@ -3,7 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { AiFeature, AiProvider, AiRoute, AiVerdict, QuizQuestion, ScheduleItem, Kind, Secrets, Settings } from './types';
 import { AI_PROVIDERS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, emptyQuiz, QNA_GUIDE_MAX } from './types';
-import { normalizeTime, randomId, sortItems } from './util';
+import { normalizeEnd, normalizeTime, randomId, sortItems } from './util';
 import { AI_BASE } from './service';
 import { applySubjectDefaults, GROUP_LABEL, judgeRubric, quizByDefault, subjectGroup } from './subjects';
 
@@ -519,7 +519,7 @@ export async function parseSchedulePhoto(ai: AiConfig, opts: { jpegBase64: strin
     .map((it) => ({
       id: randomId(8),
       start: normalizeTime(it.start),
-      end: normalizeTime(it.end),
+      end: normalizeEnd(it.end),
       title: it.title,
       subject: it.subject,
       detail: it.detail,

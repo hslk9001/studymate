@@ -54,12 +54,37 @@ export function toMinutes(hhmm: string): number {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+/** "9:5", "9시 30" → "09:05", "09:30". 밤 12시는 "24:00" */
 export function normalizeTime(v: string): string {
   const m = /^(\d{1,2})(?::|시\s*)?(\d{0,2})/.exec(v.trim());
   if (!m) return v;
-  const h = Math.min(23, Number(m[1]));
-  const mi = Math.min(59, Number(m[2] || 0));
+  const h = Math.min(24, Number(m[1]));
+  const mi = h === 24 ? 0 : Math.min(59, Number(m[2] || 0));
   return `${pad2(h)}:${pad2(mi)}`;
+}
+/** 끝나는 시각의 00:00 은 그날 밤 12시다 */
+export function normalizeEnd(v: string): string {
+  const t = normalizeTime(v);
+  return t === '00:00' ? '24:00' : t;
+}
+/** <input type="time"> 은 24:00 을 못 보여 준다 */
+export const timeInput = (v: string) => (v === '24:00' ? '00:00' : v);
+
+/** Firebase·브라우저가 주는 영어 오류를 읽을 수 있는 말로 바꾼다. 우리가 쓴 한글은 그대로 둔다 */
+export function koError(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/[가-힣]/.test(m)) return m;
+  if (/offline|unavailable|network|failed to fetch|load failed|time.?out|deadline/i.test(m)) return '인터넷 연결을 확인하고 다시 해 주세요.';
+  if (/permission|insufficient/i.test(m)) return '이 공간을 쓸 권한이 없어요. 로그인한 계정이나 연결을 확인해 주세요.';
+  if (/quota|resource.?exhausted/i.test(m)) return 'Firebase 사용 한도를 다 썼어요. 잠시 뒤에 다시 해 주세요.';
+  return `잘 안 됐어요. 다시 해 주세요. (${m})`;
+}
+
+export function copyText(text: string, toast: (msg: string, kind?: 'ok' | 'err') => void, ok = '복사했어요') {
+  void navigator.clipboard?.writeText(text).then(
+    () => toast(ok),
+    () => toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요', 'err'),
+  );
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';

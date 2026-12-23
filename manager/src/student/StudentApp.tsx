@@ -1032,7 +1032,12 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => {
-    for (const q of questions) seen.mark(q.id, q.answers.length);
+    for (const q of questions) {
+      seen.mark(q.id, q.answers.length);
+      // 선생님 화면에 「답을 봤어요」로 보인다 (태블릿과 같이)
+      const last = q.answers[q.answers.length - 1];
+      if (last && last.at > q.studentSeenAt) void ctx.db.updateQuestion(q.id, () => ({ studentSeenAt: Date.now() })).catch(() => {});
+    }
   }, [questions]);
   const send = async () => {
     if (!text.trim() && !photo) return setErr('질문을 적거나 사진을 찍어 줘요');
@@ -1053,7 +1058,10 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
     if (qnaAutoAiNow(s) && hasAiKey(s, ctx.secrets, 'qna')) {
       try {
         const ans = await draftAnswer(aiConfig(s, ctx.secrets, 'qna'), { question: q.text, subject, photo: photo || undefined, guide: s });
-        if (ans) await ctx.db.saveQuestion({ ...q, hasPhoto: !!photo, answers: [{ text: ans, at: Date.now(), by: 'ai' }], status: 'answered' });
+        if (ans) {
+          await ctx.db.answerQuestion(q.id, { text: ans, at: Date.now(), by: 'ai' });
+          pushSend(s, `🤖 ${s.studentName} 질문에 AI가 답했어요`, ans.slice(0, 300), 2);
+        }
       } catch {
         /* 선생님이 답해 줄 거라 조용히 넘어간다 */
       }
@@ -1121,7 +1129,7 @@ function QnaTab({ ctx, questions, seen }: { ctx: Ctx2; questions: Question[]; se
           </div>
           {q.answers.length > 0 && q.answers.every((a) => a.by === 'ai') && <p class="small muted">AI 답은 틀릴 수도 있어요. 모르겠으면 {s.managerName}에게 다시 물어봐요.</p>}
           {q.status !== 'closed' && q.answers.length > 0 && (
-            <button class="btn small" onClick={() => ctx.db.saveQuestion({ ...q, status: 'closed', studentSeenAt: Date.now() }).catch(() => {})}>
+            <button class="btn small" onClick={() => ctx.db.updateQuestion(q.id, () => ({ status: 'closed', studentSeenAt: Date.now() })).catch((e) => ctx.toast(friendly(e), true))}>
               이해했어요 (끝내기)
             </button>
           )}

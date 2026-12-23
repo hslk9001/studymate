@@ -2,7 +2,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import type { Question } from '../types';
 import { aiConfig, draftAnswer } from '../ai';
-import { agoLabel, jpegSrc } from '../util';
+import { agoLabel } from '../util';
+import { PhotoView } from '../components';
+import { useUnsaved } from '../unsaved';
 
 const STATUS_LABEL: Record<Question['status'], [string, string]> = {
   open: ['답 기다림', 'warn'],
@@ -11,7 +13,7 @@ const STATUS_LABEL: Record<Question['status'], [string, string]> = {
 };
 
 export function Qna() {
-  const { questions, person, settings, db, toast } = useApp();
+  const { questions, person, settings, db, toast, go } = useApp();
   const [filter, setFilter] = useState<'open' | 'all'>('open');
   const list = filter === 'open' ? questions.filter((q) => q.status === 'open') : questions;
   const openCount = questions.filter((q) => q.status === 'open').length;
@@ -44,7 +46,12 @@ export function Qna() {
           질문이 오면 항상 AI가 먼저 바로 답하기
         </label>
         {!settings.qnaAutoAi && settings.qnaAutoNight !== false && (
-          <p class="muted small">지금은 꺼 둬도 밤 {settings.qnaNightStart ?? 22}시 ~ 아침 {settings.qnaNightEnd ?? 8}시에는 AI가 먼저 답해요. (설정 → 질문 답변에서 바꿔요)</p>
+          <p class="muted small">
+            지금은 꺼 둬도 밤 {settings.qnaNightStart ?? 22}시 ~ 아침 {settings.qnaNightEnd ?? 8}시에는 AI가 먼저 답해요.{' '}
+            <button class="link" onClick={() => go('settings', { section: 'rules' })}>
+              바꾸기
+            </button>
+          </p>
         )}
       </div>
       {list.length === 0 && (
@@ -62,14 +69,21 @@ export function Qna() {
 function QuestionCard({ q }: { q: Question }) {
   const { db, global, hubSecrets, toast, person, settings } = useApp();
   const [photo, setPhoto] = useState<string | null>(null); // null = 불러오는 중, '' = 없음(하루 지나 지움)
-  const [big, setBig] = useState(false);
+  const [photoErr, setPhotoErr] = useState(false);
   const [text, setText] = useState('');
   const [draft, setDraft] = useState('');
+  const [drafting, setDrafting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [label, cls] = STATUS_LABEL[q.status];
 
+  useUnsaved(!!text.trim());
+
+  const loadPhoto = () => {
+    setPhotoErr(false);
+    db.readQuestionPhoto(q.id).then(setPhoto, () => setPhotoErr(true));
+  };
   useEffect(() => {
-    if (q.hasPhoto) db.readQuestionPhoto(q.id).then(setPhoto).catch(() => setPhoto(''));
+    if (q.hasPhoto) loadPhoto();
   }, [db, q.id, q.hasPhoto]);
 
   async function act(fn: () => Promise<void>) {
@@ -91,16 +105,16 @@ function QuestionCard({ q }: { q: Question }) {
         </div>
       </div>
       <div class="q-body">
-        {photo && <img class="thumb" src={jpegSrc(photo)} alt="질문 사진" onClick={() => setBig(true)} />}
-        {q.hasPhoto && photo === null && <div class="photo-empty">사진 불러오는 중…</div>}
+        {photo && <PhotoView b64={photo} alt="질문 사진" />}
+        {q.hasPhoto && photo === null && !photoErr && <div class="photo-empty">사진 불러오는 중…</div>}
+        {photoErr && (
+          <button class="photo-empty" onClick={loadPhoto}>
+            사진을 못 불러왔어요. 다시 불러오기
+          </button>
+        )}
         {q.hasPhoto && photo === '' && <div class="photo-empty">사진은 하루 지나 지웠어요</div>}
         <p class="q-text">{q.text || <span class="muted">(사진만 보냈어요)</span>}</p>
       </div>
-      {big && (
-        <div class="photo-full" onClick={() => setBig(false)}>
-          <img src={jpegSrc(photo ?? '')} alt="질문 사진" />
-        </div>
-      )}
       {q.answers.length > 0 && (
         <ul class="answers">
           {q.answers.map((a, i) => (
@@ -117,27 +131,29 @@ function QuestionCard({ q }: { q: Question }) {
 
       {q.status !== 'closed' && (
         <div class="form">
-          <textarea rows={4} placeholder="답을 적어 주세요" value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+          <textarea rows={4} placeholder="답을 적어 주세요" aria-label="답" value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
           <div class="row wrap">
             <button
               class="btn ghost"
               disabled={busy}
               onClick={() =>
+                (!text.trim() || confirm('적던 답을 AI 초안으로 바꿀까요?')) &&
                 act(async () => {
+                  setDrafting(true);
                   const a = await draftAnswer(aiConfig(global, hubSecrets, 'qna'), { question: q.text, subject: q.subject, photo: photo || undefined, guide: settings });
                   setText(a);
                   setDraft(a);
-                })
+                }).finally(() => setDrafting(false))
               }
             >
-              {busy ? '…' : 'AI 초안'}
+              {drafting ? 'AI가 쓰는 중…' : 'AI 초안'}
             </button>
             <button
               class="btn primary"
               disabled={busy || !text.trim()}
               onClick={() =>
                 act(async () => {
-                  await db.answerQuestion(q, { text: text.trim(), at: Date.now(), by: draft && draft.trim() === text.trim() ? 'ai' : 'manager' });
+                  await db.answerQuestion(q.id, { text: text.trim(), at: Date.now(), by: draft && draft.trim() === text.trim() ? 'ai' : 'manager' });
                   setText('');
                   setDraft('');
                   toast('답을 보냈어요');
@@ -146,7 +162,7 @@ function QuestionCard({ q }: { q: Question }) {
             >
               답 보내기
             </button>
-            <button class="btn ghost small" disabled={busy} onClick={() => act(() => db.saveQuestion({ ...q, status: 'closed' }))}>
+            <button class="btn ghost small" disabled={busy} onClick={() => act(() => db.updateQuestion(q.id, () => ({ status: 'closed' })))}>
               끝내기
             </button>
           </div>
@@ -154,7 +170,7 @@ function QuestionCard({ q }: { q: Question }) {
       )}
       <div class="row q-foot">
         {q.status === 'closed' && (
-          <button class="btn ghost small" disabled={busy} onClick={() => act(() => db.saveQuestion({ ...q, status: q.answers.length ? 'answered' : 'open' }))}>
+          <button class="btn ghost small" disabled={busy} onClick={() => act(() => db.updateQuestion(q.id, (x) => ({ status: x.answers.length ? 'answered' : 'open' })))}>
             다시 열기
           </button>
         )}

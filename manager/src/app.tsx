@@ -35,7 +35,9 @@ import { Review } from './pages/Review';
 import { SettingsPage } from './pages/SettingsPage';
 import { People } from './pages/People';
 import { Qna } from './pages/Qna';
-import { dateKey } from './util';
+import { dateKey, koError } from './util';
+import { hasUnsaved, leaveOk } from './unsaved';
+import { Loading, Toasts } from './components';
 import { setAiUsageListener } from './ai';
 import { othersAttention, usePeopleGlance, type Glance } from './glance';
 
@@ -49,7 +51,7 @@ if (isService())
 interface ToastMsg {
   id: number;
   msg: string;
-  kind: 'ok' | 'err';
+  err: boolean;
 }
 type Toast = (msg: string, kind?: 'ok' | 'err') => void;
 
@@ -63,8 +65,9 @@ export function App() {
 
   const toast = useCallback<Toast>((msg, kind = 'ok') => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6000 : 3000);
+    const err = kind === 'err';
+    setToasts((t) => [...t.slice(-2), { id, msg: err ? koError(msg) : msg, err }]); // 화면을 가리지 않게 최대 3개
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), err ? 6000 : 3000);
   }, []);
 
   // 예전 버전(학생 한 명)에서 쓰던 연결을 사람 목록으로 옮긴다. 학생 기기는 그대로 둬도 된다.
@@ -86,7 +89,7 @@ export function App() {
       saveLocalConfig(null);
       setCfg(h);
     } catch (e) {
-      setMigrateErr((e as Error).message || String(e));
+      setMigrateErr(koError(e));
     } finally {
       setMigrating(false);
     }
@@ -95,15 +98,7 @@ export function App() {
     if (legacy) void runMigrate();
   }, [legacy, runMigrate]);
 
-  const toastView = (
-    <div class="toasts">
-      {toasts.map((t) => (
-        <div key={t.id} class={`toast ${t.kind}`}>
-          {t.msg}
-        </div>
-      ))}
-    </div>
-  );
+  const toastView = <Toasts list={toasts} />;
 
   if (!cfg && legacy) {
     return (
@@ -150,6 +145,7 @@ export function App() {
     // 구글 계정도 같이 로그아웃해야 다음에 다른 계정을 고를 수 있다
     if (isService()) await import('./auth').then((a) => a.googleSignOut(a.bakedFirebase()!)).catch(() => {});
     saveHubConfig(null);
+    history.replaceState(null, '', location.pathname + location.search); // 다음에 들어오면 첫 화면부터
     setCfg(null);
   };
   return (
@@ -171,7 +167,7 @@ export function App() {
  * 예전부터 쓰던 공간(진짜 키가 들어 있음)은 서버 주소·통행 키로 바꾼다.
  */
 function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDisconnect: () => void; children: preact.ComponentChildren }) {
-  const [state, setState] = useState<'check' | 'login' | 'ready' | 'blocked'>('check');
+  const [state, setState] = useState<'check' | 'login' | 'fail' | 'ready' | 'blocked'>('check');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -199,10 +195,27 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
 
   useEffect(() => {
     prepare().catch((e) => {
-      setErr((e as Error).message || String(e));
-      setState('login');
+      setErr(koError(e));
+      setState('fail');
     });
   }, [prepare]);
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr('');
+    try {
+      await f();
+    } catch (e) {
+      setErr(koError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const signIn = () =>
+    run(async () => {
+      const a = await import('./auth');
+      await a.googleSignIn(a.bakedFirebase()!);
+      await prepare();
+    });
 
   // 쓰는 중에 운영자가 내보내면 바로 화면을 닫는다
   useEffect(() => {
@@ -244,32 +257,22 @@ function ServiceGate({ cfg, onDisconnect, children }: { cfg: HubConfig; onDiscon
         </div>
       </div>
     );
-  if (state === 'check') return <div class="center-page muted">확인 중…</div>;
+  if (state === 'check') return <Loading text="확인 중…" />;
+  const fail = state === 'fail';
   return (
     <div class="center-page">
       <div class="card">
-        <h2>구글로 로그인해 주세요</h2>
-        <p class="muted">선생님 계정으로 로그인해야 학생 공간을 쓸 수 있어요.</p>
+        <h2>{fail ? '연결하지 못했어요' : '구글로 로그인해 주세요'}</h2>
+        {!fail && <p class="muted">선생님 계정으로 로그인해야 학생 공간을 쓸 수 있어요.</p>}
         {err && <div class="alert err">{err}</div>}
-        <div class="row">
-          <button
-            class="btn primary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setErr('');
-              try {
-                const a = await import('./auth');
-                await a.googleSignIn(a.bakedFirebase()!);
-                await prepare();
-              } catch (e) {
-                setErr((e as Error).message || String(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? '로그인하는 중…' : '구글로 로그인'}
+        <div class="row wrap">
+          {fail && (
+            <button class="btn primary" disabled={busy} onClick={() => run(prepare)}>
+              {busy ? '확인 중…' : '다시 시도'}
+            </button>
+          )}
+          <button class={`btn ${fail ? '' : 'primary'}`} disabled={busy} onClick={signIn}>
+            {fail ? '다른 계정으로 로그인' : busy ? '로그인하는 중…' : '구글로 로그인'}
           </button>
           <button class="btn ghost" onClick={leave}>
             처음으로
@@ -287,7 +290,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
   const [hubSecrets, setHubSecrets] = useState<Secrets>({ claudeApiKey: '' });
   const [selected, setSelected] = useState(loadSelectedPerson());
   // 사람을 바꾸면서 열 화면 (예: 새 사람 추가 → 그 사람의 기기 연결)
-  const [nav, setNav] = useState<{ tab: Tab; section?: string }>({ tab: 'today' });
+  const [nav, setNav] = useState<Nav | null>(null);
   const [loadErr, setLoadErr] = useState('');
 
   useEffect(() => {
@@ -305,7 +308,8 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     };
   }, [hub]);
 
-  const selectPerson = useCallback((id: string, open?: { tab: Tab; section?: string }) => {
+  const selectPerson = useCallback((id: string, open?: Nav) => {
+    if (!leaveOk()) return;
     saveSelectedPerson(id);
     setNav(open ?? { tab: 'today' });
     setSelected(id);
@@ -332,7 +336,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     await hub.close().catch(() => {});
     onDisconnect();
   }, [hub, people, onDisconnect]);
-  const glance = usePeopleGlance(hub, people ?? [], selected);
+  const glance = usePeopleGlance(hub, people ?? []);
   // 하루 지난 사진 지우기: 앱을 열 때 사람마다 한 번 (실패해도 다음에 다시)
   const pruned = useRef(new Set<string>());
   useEffect(() => {
@@ -358,9 +362,9 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
     return (
       <div class="center-page">
         <div class="card">
-          <h2>Firebase에 연결하지 못했어요</h2>
-          <p class="muted">{loadErr}</p>
-          <p>Firestore 보안 규칙을 README 안내대로 넣었는지 확인해 주세요.</p>
+          <h2>{isService() ? '학생 목록을 열지 못했어요' : 'Firebase에 연결하지 못했어요'}</h2>
+          <p class="muted">{koError(loadErr)}</p>
+          {!isService() && <p>Firestore 보안 규칙을 README 안내대로 넣었는지 확인해 주세요.</p>}
           <button class="btn" onClick={() => location.reload()}>
             다시 시도
           </button>{' '}
@@ -371,7 +375,7 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
       </div>
     );
   }
-  if (!people) return <div class="center-page muted">불러오는 중…</div>;
+  if (!people) return <Loading />;
   if (people.length === 0) {
     return <FirstPerson hub={hub} global={global} toast={toast} onAdded={(id) => selectPerson(id, { tab: 'settings', section: 'devices' })} onCancel={disconnect} />;
   }
@@ -393,6 +397,26 @@ function HubShell({ cfg, toast, onDisconnect }: { cfg: HubConfig; toast: Toast; 
   );
 }
 
+type Nav = { tab: Tab; section?: string };
+type Route = { tab: Tab; date: string; section: string };
+
+const TABS: [Tab, IconName, string][] = [
+  ['today', 'home', '오늘'],
+  ['schedule', 'calendar', '일과표'],
+  ['review', 'photo', '제출물'],
+  ['qna', 'help', '질문'],
+  ['report', 'chart', '리포트'],
+  ['settings', 'settings', '설정'],
+];
+
+/** 주소 뒤 #탭/날짜, #settings/칸: 새로고침이나 뒤로 가기를 해도 보던 화면이 나온다. 날짜가 없으면 오늘 */
+function readRoute(): Route {
+  const [t, arg = ''] = location.hash.slice(1).split('/');
+  const isDate = /^\d{4}-\d{2}-\d{2}$/.test(arg);
+  return { tab: t === 'people' ? t : (TABS.find(([x]) => x === t)?.[0] ?? 'today'), date: isDate ? arg : dateKey(), section: isDate ? '' : arg };
+}
+const routeHash = (r: Route) => `#${r.tab}${r.section ? `/${r.section}` : r.date !== dateKey() ? `/${r.date}` : ''}`;
+
 function PersonView(p: {
   hub: Hub;
   people: Person[];
@@ -401,9 +425,9 @@ function PersonView(p: {
   global: GlobalSettings;
   hubSecrets: Secrets;
   toast: Toast;
-  selectPerson: (id: string, open?: { tab: Tab; section?: string }) => void;
+  selectPerson: (id: string, open?: Nav) => void;
   disconnect: () => void;
-  nav: { tab: Tab; section?: string };
+  nav: Nav | null;
 }) {
   const { hub, person, people, toast, glance } = p;
   const othersN = othersAttention(glance, person.id);
@@ -413,9 +437,9 @@ function PersonView(p: {
   const [command, setCommand] = useState<Command>(emptyCommand());
   const [devices, setDevices] = useState<DeviceStatus[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [tab, setTab] = useState<Tab>(p.nav.tab);
-  const [section, setSection] = useState(p.nav.section ?? '');
-  const [focusDate, setFocusDate] = useState<string>(dateKey());
+  const today = dateKey();
+  const [route, setRoute] = useState<Route>(() => (p.nav ? { date: today, section: '', ...p.nav } : readRoute()));
+  const { tab } = route;
   const [menu, setMenu] = useState(false);
   const [, setTick] = useState(0);
 
@@ -457,13 +481,54 @@ function PersonView(p: {
     return () => clearInterval(t);
   }, []);
 
-  if (!settings) return <div class="center-page muted">불러오는 중…</div>;
+  // 뒤로 가기·앞으로 가기
+  const cur = useRef(route);
+  cur.current = route;
+  useEffect(() => {
+    history.replaceState(null, '', routeHash(cur.current));
+    const back = () => {
+      if (!leaveOk()) return history.pushState(null, '', routeHash(cur.current));
+      setMenu(false);
+      setRoute(readRoute());
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  // 켜 둔 채 자정이 지나면 「오늘」도 넘어간다 (쓰던 것이 있으면 그대로 둔다)
+  const wasToday = useRef(today);
+  useEffect(() => {
+    const old = wasToday.current;
+    wasToday.current = today;
+    if (old !== today && !hasUnsaved()) setRoute((r) => (r.date === old ? { ...r, date: today } : r));
+  }, [today]);
+  useEffect(() => {
+    document.title = `${tab === 'people' ? '사람 관리' : TABS.find(([t]) => t === tab)![2]} · ${person.name}`;
+    return () => void (document.title = '스터디 매니저');
+  }, [tab, person.name]);
+  // 사람 메뉴는 바깥을 누르거나 Esc 로 닫는다
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as Element).closest('.person-menu, .person-switch')) setMenu(false);
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('click', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('click', close);
+    };
+  }, [menu]);
+
+  if (!settings) return <Loading />;
 
   const go = (t: Tab, opts?: { date?: string; section?: string }) => {
-    if (opts?.date) setFocusDate(opts.date);
-    setSection(opts?.section ?? '');
-    setTab(t);
+    const next: Route = { tab: t, date: opts?.date ?? today, section: opts?.section ?? '' };
     setMenu(false);
+    if (routeHash(next) !== routeHash(route)) {
+      if (!leaveOk()) return;
+      history.pushState(null, '', routeHash(next));
+      setRoute(next);
+    }
     window.scrollTo(0, 0);
   };
   const openQs = questions.filter((q) => q.status === 'open').length;
@@ -546,27 +611,18 @@ function PersonView(p: {
             </div>
           )}
         </header>
-        <main class="content" onClick={() => menu && setMenu(false)}>
+        <main class="content">
           {tab === 'today' && <Dashboard />}
-          {tab === 'schedule' && <ScheduleEditor initialDate={focusDate} />}
-          {tab === 'review' && <Review initialDate={focusDate} />}
+          {tab === 'schedule' && <ScheduleEditor key={route.date} date={route.date} />}
+          {tab === 'review' && <Review key={route.date} date={route.date} />}
           {tab === 'qna' && <Qna />}
-          {tab === 'report' && <Report />}
-          {tab === 'settings' && <SettingsPage initialSection={section} />}
+          {tab === 'report' && <Report date={route.date} />}
+          {tab === 'settings' && <SettingsPage section={route.section} />}
           {tab === 'people' && <People />}
         </main>
         <nav class="tabbar">
-          {(
-            [
-              ['today', 'home', '오늘'],
-              ['schedule', 'calendar', '일과표'],
-              ['review', 'photo', '제출물'],
-              ['qna', 'help', '질문'],
-              ['report', 'chart', '리포트'],
-              ['settings', 'settings', '설정'],
-            ] as const satisfies readonly (readonly [Tab, IconName, string])[]
-          ).map(([t, icon, label]) => (
-            <button key={t} class={`tab ${tab === t ? 'active' : ''}`} onClick={() => go(t)}>
+          {TABS.map(([t, icon, label]) => (
+            <button key={t} class={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)}>
               <span class="tab-icon">
                 <Icon name={icon} size={22} />
                 {t === 'qna' && openQs > 0 && <span class="badge">{openQs}</span>}

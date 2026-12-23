@@ -70,7 +70,7 @@ export interface Settings {
   /** 기능별로 따로 고른 AI (없는 기능은 기본 AI). 고른 회사의 키가 없으면 기본 AI로 한다 */
   aiRoutes: Partial<Record<AiFeature, AiRoute>>;
   pinSalt: string;
-  pinHash: string; // sha256(salt + pin) hex, 엄마용 긴급 해제
+  pinHash: string; // sha256(salt + pin) hex, 보호자용 긴급 해제
   pinUnlockMinutes: number;
   /** 선생님이 자체 푸시를 켰는지: 켜져 있을 때만 기기가 notify 문서를 쓴다 (서버 함수가 없는 곳에 쌓이지 않게) */
   pushOn: boolean;

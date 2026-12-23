@@ -126,6 +126,7 @@ export function ModeSelect({ d }: { d: DeviceStatus }) {
     <label class="mode-select">
       <select
         value={mode}
+        aria-label={`${deviceLabel(d)} 관리 강도`}
         onChange={async (e) => {
           const m = (e.target as HTMLSelectElement).value as DeviceMode;
           try {
@@ -205,7 +206,7 @@ export function DevicesCard() {
 
       {devices.length === 0 && (
         <div class="alert">
-          아직 연결된 기기가 없어요. <a onClick={() => go('settings', { section: 'devices' })}>설정 → 기기</a>에서 연결 QR이나 코드를 보여 주세요.
+          아직 연결된 기기가 없어요. <button class="link" onClick={() => go('settings', { section: 'devices' })}>설정 → 기기</button>에서 연결 QR이나 코드를 보여 주세요.
         </div>
       )}
 
@@ -218,6 +219,8 @@ export function DevicesCard() {
       {lockable.length > 0 && (
       <div class="lock-actions">
         <input
+          aria-label="잠금 화면에 보일 말"
+          maxLength={100}
           placeholder={`잠금 화면에 보일 말 (예: ${settings.studentName}, 영어 단어 다시 해)`}
           value={lockMsg}
           onInput={(e) => setLockMsg((e.target as HTMLInputElement).value)}
@@ -299,7 +302,7 @@ function DeviceRow({
       </div>
 
       {d.pinOverrideUntil > Date.now() && (
-        <div class="alert warn small">엄마 PIN으로 {timeLabel(d.pinOverrideUntil)}까지 잠금이 풀려 있어요.</div>
+        <div class="alert warn small">보호자 PIN으로 {timeLabel(d.pinOverrideUntil)}까지 잠금이 풀려 있어요.</div>
       )}
       {myLock?.locked && !d.locked && online && <div class="alert small">잠금 명령을 보냈어요. 곧 잠겨요.</div>}
 

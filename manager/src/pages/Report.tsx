@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useApp } from '../state';
 import { aiConfig, hasAiKey, weeklyReview, type WeeklyReview } from '../ai';
 import type { AppEvent, Command, Question, Schedule, ScheduleItem, Submission } from '../types';
-import { addDays, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingExams } from '../util';
+import { addDays, copyText, dateKey, ddayLabel, randomId, sortItems, toMinutes, upcomingExams } from '../util';
 import { wrongOf } from '../notebook';
 import { outcomeOf, type ItemOutcome } from '../outcomes';
 import { MonthView } from './Month';
@@ -151,16 +151,12 @@ function ParentShare({ text, tutee, withAi }: { text: string; tutee: boolean; wi
   useEffect(() => setVal(text), [text]);
   const who = tutee ? '학부모님' : '부모님';
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  const copy = () =>
-    navigator.clipboard?.writeText(val).then(
-      () => toast('복사했어요. 카톡·문자에 붙여 넣으면 돼요'),
-      () => toast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요', 'err'),
-    );
+  const copy = () => copyText(val, toast, '복사했어요. 카톡·문자에 붙여 넣으면 돼요');
   const share = async () => {
     try {
       await navigator.share({ text: val });
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') void copy();
+      if ((e as Error).name !== 'AbortError') copy();
     }
   };
   return (
@@ -192,9 +188,10 @@ function ParentShare({ text, tutee, withAi }: { text: string; tutee: boolean; wi
   );
 }
 
-export function Report() {
+export function Report({ date }: { date: string }) {
   const { db, command, settings, global, hubSecrets, person, toast, go } = useApp();
-  const [start, setStart] = useState(() => weekStart(dateKey()));
+  const start = weekStart(date);
+  const setStart = (d: string) => go('report', { date: d });
   const [data, setData] = useState<WeekData | null>(null);
   const [err, setErr] = useState('');
   const [review, setReview] = useState<WeeklyReview | null>(null);
@@ -207,6 +204,8 @@ export function Report() {
     localStorage.setItem('studymate.reportView', v);
   };
   const thisWeek = weekStart(dateKey());
+  const shown = useRef(start); // AI 가 쓰는 사이 다른 주로 넘겼으면 그 주에 보이지 않게
+  shown.current = start;
   const end = addDays(start, 6);
 
   useEffect(() => {
@@ -290,9 +289,11 @@ export function Report() {
         upcomingExams: upcomingExams(settings.exams, addDays(start, 7)).map((e) => ({ name: e.name, date: e.date, daysLeftFromNextMonday: e.left })),
       };
       const out = await weeklyReview(aiConfig(global, hubSecrets, 'report'), { studentName: person.name, managerName: settings.managerName || '선생님', report: payload });
-      setReview(out);
-      setSentAt(0);
-      await db.writeJson(`reports/${start}`, { review: out, at: Date.now() }).catch(() => {});
+      if (shown.current === start) {
+        setReview(out);
+        setSentAt(0);
+      }
+      await db.writeJson(`reports/${start}`, { review: out, at: Date.now() });
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -323,7 +324,7 @@ export function Report() {
         studentSeenAt: 0,
       });
       await db.writeJson(`reports/${start}`, { review, at: now, sentAt: now });
-      setSentAt(now);
+      if (shown.current === start) setSentAt(now);
       toast(`${person.name}에게 보냈어요 (질문함에 떠요)`);
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -520,12 +521,7 @@ export function Report() {
                       </button>
                       <button
                         class="btn ghost small"
-                        onClick={() =>
-                          navigator.clipboard?.writeText(review.message_to_student).then(
-                            () => toast('복사했어요'),
-                            () => toast('복사하지 못했어요', 'err'),
-                          )
-                        }
+                        onClick={() => copyText(review.message_to_student, toast)}
                       >
                         복사
                       </button>
@@ -539,7 +535,7 @@ export function Report() {
               </div>
             ) : (
               <>
-                <p class="muted small">이번 주 숫자(인증률·공부 시간·퀴즈·오락 시도)를 AI에게 보내 잘한 점·아쉬운 점·다음 주 제안을 받아요. 사진은 보내지 않아요.</p>
+                <p class="muted small">{start === thisWeek ? '이번 주' : '이 주'} 숫자(인증률·공부 시간·퀴즈·오락 시도)를 AI에게 보내 잘한 점·아쉬운 점·다음 주 제안을 받아요. 사진은 보내지 않아요.</p>
                 <button class="btn primary" disabled={busy || !canAi} onClick={makeReview}>
                   {busy ? '쓰는 중…' : 'AI 총평 받기'}
                 </button>

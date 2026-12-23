@@ -130,7 +130,7 @@ export function saveSelectedPerson(id: string) {
   else localStorage.removeItem(PERSON_KEY);
 }
 
-/** 다른 매니저 기기(엄마 아이폰 등)로 같은 사람 목록에 들어가는 코드 */
+/** 다른 매니저 기기(보호자 휴대폰 등)로 같은 사람 목록에 들어가는 코드 */
 export function hubCode(h: HubConfig): string {
   return 'SMH1.' + b64urlEncode(JSON.stringify({ p: h.projectId, k: h.apiKey, h: h.hubId, ...(h.key ? { x: h.key } : {}) }));
 }
@@ -505,7 +505,10 @@ export class Db {
   watchJson<T>(path: string, fallback: T, cb: (v: T, exists: boolean) => void, onErr?: (e: Error) => void): Unsub {
     return onSnapshot(
       this.ref(path),
+      { includeMetadataChanges: true }, // 「없음」이 서버에서 확인됐을 때도 불리게
       (snap) => {
+        // 인터넷이 끊긴 채 열면 있는 문서도 「없음」으로 온다. 빈 값으로 보고 덮어쓰면 기록을 잃는다
+        if (!snap.exists() && snap.metadata.fromCache) return;
         try {
           cb(this.data(snap, fallback), snap.exists());
         } catch (e) {
@@ -785,22 +788,26 @@ export class Db {
   }
   async saveQuestion(q: Question, photo?: string) {
     if (photo) await setDoc(doc(this.fs, `${this.base()}/qnaPhotos/${q.id}`), this.s({ photo, createdAt: q.createdAt }));
-    await setDoc(
-      doc(this.fs, `${this.base()}/qna/${q.id}`),
-      this.s({
-        data: JSON.stringify({ ...q, hasPhoto: q.hasPhoto || !!photo }),
-        status: q.status,
-        createdAt: q.createdAt,
-        updatedAt: Date.now(),
-      }),
-    );
+    await setDoc(this.ref(`qna/${q.id}`), this.sealQuestion({ ...q, hasPhoto: q.hasPhoto || !!photo }));
+  }
+  private sealQuestion(q: Question) {
+    return this.s({ data: JSON.stringify(q), status: q.status, createdAt: q.createdAt, updatedAt: Date.now() });
+  }
+  /** 지금 저장된 질문을 읽어서 고친다. 선생님 답과 AI 답이 거의 같이 와도 서로 지우지 않는다. 지워진 질문이면 그만둔다 */
+  async updateQuestion(id: string, change: (q: Question) => Partial<Question>) {
+    const ref = this.ref(`qna/${id}`);
+    await runTransaction(this.fs, async (tx) => {
+      const snap = await tx.get(ref);
+      const q = snap.exists() ? normQuestion(this.data<Partial<Question> | null>(snap, null), id) : null;
+      if (q) tx.set(ref, this.sealQuestion({ ...q, ...change(q) }));
+    });
   }
   async readQuestionPhoto(id: string): Promise<string> {
     const snap = await getDoc(doc(this.fs, `${this.base()}/qnaPhotos/${id}`));
     return snap.exists() ? String(this.g(snap, 'photo') ?? '') : '';
   }
-  async answerQuestion(q: Question, a: QnaAnswer, close = false) {
-    await this.saveQuestion({ ...q, answers: [...q.answers, a], status: close ? 'closed' : 'answered' });
+  async answerQuestion(id: string, a: QnaAnswer) {
+    await this.updateQuestion(id, (q) => ({ answers: [...q.answers, a], status: q.status === 'closed' ? 'closed' : 'answered' }));
     await this.bump((c) => c);
   }
   async deleteQuestion(id: string) {
@@ -940,7 +947,7 @@ export class Db {
   async reseal(key: string) {
     const next = keyOf(key);
     if (!next) throw new Error('키 모양이 틀렸어요');
-    const cols = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests'];
+    const cols = ['config', 'schedules', 'submissions', 'events', 'qna', 'qnaPhotos', 'notebook', 'devices', 'aiUsage', 'digests', 'reports'];
     for (const c of cols) {
       const snap = await getDocs(collection(this.fs, `${this.base()}/${c}`));
       for (const d of snap.docs) {
