@@ -53,6 +53,7 @@ export default defineConfig({
   build: {
     target: 'safari15',
     outDir: 'dist',
+    license: { fileName: 'licenses.txt' }, // 묶어 넣은 오픈소스의 저작권 표시 (설정 → 보안·기타 → 버전)
     chunkSizeWarningLimit: 2000,
     // 매니저(index.html)와 학생 웹앱(student/index.html, 아이폰·아이패드용), 총괄(admin/index.html, 운영자용)을 같이 만든다
     rollupOptions: { input: { main: resolve(__dirname, 'index.html'), student: resolve(__dirname, 'student/index.html'), admin: resolve(__dirname, 'admin/index.html') } },

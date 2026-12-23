@@ -392,6 +392,18 @@ firebase deploy --only hosting             # 아이패드·홈 화면 앱용 로
 - 학생 개인정보(이름, 일과표, 공부 사진)가 운영자의 Firebase에 저장되고, 운영자는 총괄 페이지에서 호칭·학생 이름·사용량을 볼 수 있다는 걸 미리 말해 주세요(가입 화면에도 나와요). 미성년자라면 보호자 동의도 받아 두는 게 좋아요.
 - 학생이나 계정을 지우면 기록도 바로 지워져요. 매일 백업을 켜 두었다면 백업에는 7일 동안 더 남아 있다가 사라져요.
 
+### 5. 돈을 받거나 널리 쓰게 하기 전에 (미성년자가 쓰는 서비스)
+
+AI 회사마다 미성년자가 쓰는 앱에 조건이 있어요. 어기면 API 계정이 멈출 수 있으니, 지금 약관을 직접 읽고 맞는 회사만 켜세요.
+
+- **Claude**: 미성년자용 서비스에 쓸 수 있어요. 학생에게 AI라고 알리기, 내용 걸러내기와 신고·확인 방법, 관련 법을 지킨다고 웹에 공개하기를 요구해요([안내](https://support.claude.com/en/articles/9307344-responsible-use-of-anthropic-s-models-guidelines-for-organizations-serving-minors), 2026년 3월 16일 판).
+- **제미나이**: 2025년 약관에는 18세 미만이 쓸 만한 앱에 쓰지 말라는 조항이 있었어요([보관된 약관](https://ai.google.dev/gemini-api/terms-archive/terms_04_03_25)). 지금도 그런지 [현재 약관](https://ai.google.dev/gemini-api/terms)의 Age Requirements 를 꼭 보세요. 무료 키는 보낸 사진과 글을 구글이 제품 개선에 쓰고 사람이 볼 수도 있어서, 학생 자료에는 결제를 켠 키만 쓰세요.
+- **OpenAI**: 미성년자용 추가 안전 조치와 보호자 동의를 요구하고, 13세 미만의 개인정보는 데이터를 남기지 않는 설정(zero data retention) 없이는 보내지 말라고 해요([안내](https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance)).
+
+앱이 이미 하는 것: AI 답에 AI라고 표시하기, 공부 밖의 질문과 해로운 내용은 답하지 않기, 위급해 보이면 어른과 상담전화(1388·109)로 안내하기, AI가 학생에게 한 답을 선생님이 모두 보기.
+
+직접 할 것: [개인정보처리방침 초안](docs/개인정보처리방침-초안.md)의 빈칸을 채워 공개하기, 만 14세 미만은 보호자 동의 받기.
+
 ### 총괄 페이지 (운영자 전용)
 
 주소는 매니저 주소 뒤에 `admin/`이에요(예: `https://내아이디.github.io/studymate/admin/`). `OPERATOR_EMAIL`에 적은 구글 계정만 들어갈 수 있고, 확인은 서버가 해요.

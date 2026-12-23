@@ -862,6 +862,10 @@ function SecuritySection() {
         <h3>버전</h3>
         <p class="small">
           매니저 웹앱 <code>{__BUILD_ID__.slice(0, 7)}</code> · 새 버전이 나오면 자동으로 새로고침돼요. 안드로이드 앱과 PC 프로그램도 3시간마다 스스로 업데이트를 확인해요.
+          <br />
+          <a href="licenses.txt" target="_blank" rel="noopener">
+            오픈소스 라이선스
+          </a>
         </p>
         <ul class="small">
           {devices.map((d) => (
