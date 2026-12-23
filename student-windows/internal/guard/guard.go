@@ -404,6 +404,9 @@ func (g *Guard) fetch(ctx context.Context) {
 			if !found {
 				sch = model.Schedule{}
 			}
+			if len(sch.Items) > model.MaxItems { // 지어낸 일정 수천 줄로 화면이 굳지 않게
+				sch.Items = sch.Items[:model.MaxItems]
+			}
 			// 선생님이 저장하면 명령 번호가 꼭 오른다. 번호는 그대로인데 일정만 느슨해졌으면 다른 곳에서 바꾼 것이다
 			if old := g.st.Schedule; sameRev && old != nil && g.st.FetchedDate == date && g.Mode() == model.ModeStrong {
 				if odd := policy.Weakened(old.Items, sch.Items); len(odd) > 0 {

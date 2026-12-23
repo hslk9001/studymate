@@ -14,6 +14,7 @@ import com.studymate.core.DeviceStatus
 import com.studymate.core.Digest
 import com.studymate.core.Engine
 import com.studymate.core.Exams
+import com.studymate.core.FirestoreException
 import com.studymate.core.FirestoreRest
 import com.studymate.core.ItemProgress
 import com.studymate.core.ItemProgressSummary
@@ -163,7 +164,7 @@ object Sync {
                 // 내일 일과표: 선생님이 방금 넣었을 수도 있으니 서버에서 바로 읽는다 (못 읽으면 이 줄만 뺀다)
                 val tomorrow = LocalDate.parse(dk).plusDays(1).toString()
                 val tomorrowLine = try {
-                    Digest.tomorrowLine(fs.getJson<Schedule>("schedules/$tomorrow"))
+                    Digest.tomorrowLine(fs.schedule(tomorrow))
                 } catch (e: Exception) {
                     null
                 }
@@ -189,7 +190,7 @@ object Sync {
         val dates = (1..Streak.DAYS).map { today.minusDays(it.toLong()).toString() }
         try {
             val schedules = fs.queryIn("schedules", "date", dates, select = listOf("date", "data")).mapNotNull { (id, d) ->
-                d.data?.let { runCatching { AppJson.decodeFromString<Schedule>(it) }.getOrNull() }?.let { id to it }
+                d.data?.let { runCatching { AppJson.decodeFromString<Schedule>(it) }.getOrNull() }?.let { id to it.bounded() }
             }.toMap()
             val subs = fs.queryIn("submissions", "date", dates, select = listOf("date", "itemId", "status")).map { (_, d) ->
                 Streak.SubLite(d.strings["date"] ?: "", d.strings["itemId"] ?: "", d.strings["status"] ?: "")
@@ -197,7 +198,8 @@ object Sync {
             val past = Streak.past(dates.map { Streak.dayResult(it, schedules[it], subs, st.command.reviews, dk, 0) })
             Store.update { it.copy(streakPast = past, streakDate = dk, streakAt = now, streakRev = st.command.rev) }
         } catch (e: IOException) {
-            // 다음 틱에 다시
+            // 다음 틱에 다시. 기록이 너무 많아 못 읽은 것이면 틱마다 되풀이하지 않는다
+            if ((e as? FirestoreException)?.code == 413) Store.update { it.copy(streakPast = 0, streakDate = dk, streakAt = now, streakRev = st.command.rev) }
         }
     }
 
@@ -224,8 +226,8 @@ object Sync {
             }
             val settings = fs.getJson<Settings>("config/settings")
             val secrets = fs.getJson<Secrets>("config/secrets")
-            val todaySch = fs.getJson<Schedule>("schedules/$dk")
-            val tomorrowSch = fs.getJson<Schedule>("schedules/$tk")
+            val todaySch = fs.schedule(dk)
+            val tomorrowSch = fs.schedule(tk)
             // 선생님이 저장하면 명령 번호가 꼭 오른다. 번호는 그대로인데 일정만 느슨해졌으면 다른 곳에서 바꾼 것이다
             val odd = if (st.strong && cmd.rev == st.command.rev) Engine.weakened(st.schedules[dk], todaySch) + Engine.weakened(st.schedules[tk], tomorrowSch) else emptyList()
             Store.update { s ->

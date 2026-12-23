@@ -73,7 +73,17 @@ data class Schedule(
     val source: String = "manager",
     val paperSubmissionId: String = "",
     val updatedAt: Long = 0,
-)
+) {
+    /** 새어 나간 코드로 지어낸 수천 줄·수백만 글자짜리 일정에 화면이 굳지 않게 */
+    fun bounded(): Schedule = copy(
+        items = items.take(MAX_ITEMS).map { it.copy(title = it.title.take(200), subject = it.subject.take(50), detail = it.detail.take(2000), criteria = it.criteria.take(2000)) },
+        note = note.take(2000),
+    )
+
+    companion object {
+        const val MAX_ITEMS = 100
+    }
+}
 
 @Serializable
 data class Settings(

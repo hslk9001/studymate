@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import com.studymate.core.AiFeatures
 import com.studymate.core.AppJson
+import com.studymate.core.FirestoreException
 import com.studymate.core.FirestoreRest
 import com.studymate.core.Ids
 import com.studymate.core.QnaAnswer
@@ -151,6 +152,7 @@ object Qna {
                 }
             }
         } catch (e: IOException) {
+            if ((e as? FirestoreException)?.code == 413) Store.update { it.copy(questionsFetchedAt = now) }
             return
         } catch (e: Exception) {
             Log.w(TAG, "질문 받기 실패: ${e.message}")

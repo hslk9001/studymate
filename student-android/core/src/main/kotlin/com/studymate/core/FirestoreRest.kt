@@ -12,6 +12,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -77,6 +78,16 @@ class FirestoreRest(
             .writeTimeout(60, TimeUnit.SECONDS)
             .build()
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** 한 번에 받는 답의 상한 (PC remote.go 와 같다) */
+        const val MAX_BODY = 8L shl 20
+    }
+
+    /** 누가 거대한 기록을 쏟아부어도 메모리가 넘쳐 지킴이가 죽지 않게, 너무 큰 답은 읽지 않고 413 으로 끝낸다 */
+    private fun Response.text(): String {
+        val src = body?.source() ?: return ""
+        if (src.request(MAX_BODY + 1)) throw FirestoreException("답이 너무 커요 ($MAX_BODY 바이트 넘음)", 413)
+        return src.readUtf8()
     }
 
     private val root get() = "$baseUrl/v1/projects/${pairing.projectId}/databases/(default)/documents/families/${pairing.fid}"
@@ -91,7 +102,7 @@ class FirestoreRest(
         val req = Request.Builder().url(url(path)).get().build()
         http.newCall(req).execute().use { res ->
             if (res.code == 404) return null
-            val body = res.body?.string() ?: ""
+            val body = res.text()
             if (!res.isSuccessful) throw FirestoreException("GET $path → ${res.code} ${body.take(200)}", res.code)
             return parseDoc(body)
         }
@@ -128,7 +139,7 @@ class FirestoreRest(
         val u = "$root:runQuery".toHttpUrl().newBuilder().addQueryParameter("key", pairing.apiKey).build()
         val req = Request.Builder().url(u).post(body.toRequestBody(JSON_TYPE)).build()
         http.newCall(req).execute().use { res ->
-            val text = res.body?.string() ?: ""
+            val text = res.text()
             if (!res.isSuccessful) throw FirestoreException("QUERY $collection → ${res.code} ${text.take(200)}", res.code)
             val arr = AppJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonArray ?: return emptyList()
             return arr.mapNotNull { el ->
@@ -160,6 +171,7 @@ class FirestoreRest(
                             })
                         })
                     })
+                    put("limit", 2000)
                     if (select.isNotEmpty()) {
                         put("select", buildJsonObject {
                             put("fields", kotlinx.serialization.json.JsonArray(select.map { f -> buildJsonObject { put("fieldPath", f) } }))
@@ -170,7 +182,7 @@ class FirestoreRest(
             val u = "$root:runQuery".toHttpUrl().newBuilder().addQueryParameter("key", pairing.apiKey).build()
             val req = Request.Builder().url(u).post(body.toRequestBody(JSON_TYPE)).build()
             http.newCall(req).execute().use { res ->
-                val text = res.body?.string() ?: ""
+                val text = res.text()
                 if (!res.isSuccessful) throw FirestoreException("QUERY $collection → ${res.code} ${text.take(200)}", res.code)
                 val arr = AppJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonArray ?: return@use
                 for (el in arr) {
@@ -199,6 +211,8 @@ class FirestoreRest(
     }
 
     // ---- 편의 함수 ----
+    fun schedule(date: String): Schedule? = getJson<Schedule>("schedules/$date")?.bounded()
+
     inline fun <reified T> getJson(path: String): T? {
         val d = get(path) ?: return null
         val text = d.data ?: return null

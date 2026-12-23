@@ -363,4 +363,22 @@ class NetworkTest {
         assertEquals("https://x/gemini", Ai.relayBase("https://x/", "gemini"))
         server.shutdown()
     }
+
+    @Test
+    fun floodedRecordsCannotExhaustMemory() {
+        val server = MockWebServer()
+        val big = "x".repeat(9 shl 20)
+        repeat(3) { server.enqueue(MockResponse().setBody("""[{"document":{"name":"a/b","fields":{"date":{"stringValue":"$big"}}}}]""")) }
+        val items = (1..500).joinToString(",") { """{\"id\":\"i$it\",\"title\":\"${"가".repeat(300)}\"}""" }
+        server.enqueue(MockResponse().setBody("""{"fields":{"data":{"stringValue":"{\"date\":\"2026-03-02\",\"items\":[$items]}"}}}"""))
+        server.start()
+        val fs = FirestoreRest(Pairing("p", "k", "f".repeat(28)), okhttp3.OkHttpClient(), server.url("/").toString().trimEnd('/'))
+        for (call in listOf({ fs.queryIn("submissions", "date", listOf("2026-03-02")) }, { fs.listRecent("qna", "createdAt", 40) }, { fs.get("schedules/x") })) {
+            assertEquals(413, runCatching { call() }.exceptionOrNull().let { (it as FirestoreException).code })
+        }
+        val s = fs.schedule("2026-03-02")!!
+        assertEquals(Schedule.MAX_ITEMS, s.items.size)
+        assertEquals(200, s.items[0].title.length)
+        server.shutdown()
+    }
 }

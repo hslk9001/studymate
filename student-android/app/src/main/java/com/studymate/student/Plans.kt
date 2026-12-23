@@ -49,7 +49,7 @@ object Plans {
         var offline = false
         val out = dates.associateWith { d ->
             val server = if (offline) null else try {
-                fs.getJson<Schedule>("schedules/$d")
+                fs.schedule(d)
             } catch (e: Exception) {
                 offline = true
                 null
