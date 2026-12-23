@@ -122,6 +122,8 @@ export function saveHubConfig(c: HubConfig | null) {
   else {
     localStorage.removeItem(HUB_KEY);
     localStorage.removeItem(PERSON_KEY);
+    // 학생 공간 id(비밀 값)가 이름에 들어 있는 표시도 남기지 않는다
+    for (const k of Object.keys(localStorage)) if (k.startsWith('studymate.photoScan.')) localStorage.removeItem(k);
   }
 }
 export function loadSelectedPerson(): string {

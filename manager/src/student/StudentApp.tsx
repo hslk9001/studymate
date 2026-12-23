@@ -53,7 +53,11 @@ const loadConn = (): Conn | null => {
     return null;
   }
 };
-const saveConn = (c: Conn | null) => (c ? localStorage.setItem(LS, JSON.stringify(c)) : localStorage.removeItem(LS));
+/** 끊을 때는 풀다 만 문제 같은 것까지 다 지운다: 같은 기기를 다른 학생이 쓸 수 있다 */
+const saveConn = (c: Conn | null) => {
+  if (c) return localStorage.setItem(LS, JSON.stringify(c));
+  for (const k of Object.keys(localStorage)) if (k.startsWith(LS)) localStorage.removeItem(k);
+};
 
 function deviceName(): string {
   const ua = navigator.userAgent;
@@ -110,6 +114,7 @@ export function StudentApp() {
       const old = loadConn();
       // 남이 보낸 링크를 눌렀다가 모르는 사람의 공간으로 바뀌지 않게
       if (old && old.cfg.fid !== p.fid && !confirm('이 기기는 이미 다른 선생님과 연결돼 있어요. 이 링크로 바꿀까요?\n\n아는 선생님이 보낸 링크일 때만 바꾸세요. 바꾸면 그 선생님이 내 일정, 인증 사진, 질문을 볼 수 있어요.')) return old;
+      if (old?.cfg.fid !== p.fid) saveConn(null);
       const c: Conn = { cfg: { projectId: p.projectId, apiKey: p.apiKey, fid: p.fid, key: p.key }, deviceId: old?.cfg.fid === p.fid ? old.deviceId : randomId(16), name: p.name ?? '', at: Date.now() };
       saveConn(c);
       return c;
