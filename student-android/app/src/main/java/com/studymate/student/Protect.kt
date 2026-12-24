@@ -272,9 +272,10 @@ object Policy {
         if (!s.blockDistractions || !s.aiAppCheck || !Remote.hasAi(st, AiFeatures.APPS)) return false
         if (pkg in st.aiApps || pkg in s.allowedApps || listed(ctx, st, pkg)) return false
         if (isAlwaysAllowed(ctx, pkg) || isSettings(pkg) || pkg in homePackages(ctx)) return false
-        // 아이콘이 있는(직접 여는) 앱만. 시스템 창·위젯·알림 패널 같은 건 묻지 않는다
+        // 처음부터 깔려 있던 앱은 아이콘이 있는(직접 여는) 것만: 시스템 창·위젯 같은 건 묻지 않는다.
+        // 따로 깐 앱은 아이콘이 없어도 묻는다: 아이콘을 숨기고 링크나 바로가기로 여는 앱이 있다
         return try {
-            ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+            ctx.packageManager.getLaunchIntentForPackage(pkg) != null || info(ctx, pkg)?.let { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 } == true
         } catch (e: Exception) {
             false
         }

@@ -543,4 +543,16 @@ class GuardWindowsTest {
         users.setUserForeground(false)
         assertEquals("돌아왔다가 또 바꾸면 다시", 2, told())
     }
+
+    /** 아이콘을 숨긴 앱도 AI에게 묻는다. 처음부터 있던 부품은 아이콘이 없으면 묻지 않는다 */
+    @Test
+    fun appsWithoutAnIconAreJudgedToo() {
+        val part = "com.example.part"
+        install(part)
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).getInternalMutablePackageInfo(part).applicationInfo!!.flags =
+            android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_INSTALLED
+        val st = Store.current.copy(settings = Settings(), secrets = com.studymate.core.Secrets(claudeApiKey = "k"))
+        assertTrue(Policy.needsAiCheck(guard, st, book))
+        assertEquals(false, Policy.needsAiCheck(guard, st, part))
+    }
 }
