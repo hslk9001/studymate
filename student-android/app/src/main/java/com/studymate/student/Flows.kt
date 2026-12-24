@@ -83,7 +83,7 @@ object Flows {
             return "이 태블릿에 구글 계정이 없어요. 설정에서 구글 계정을 먼저 추가해 주세요."
         } catch (e: androidx.credentials.exceptions.GetCredentialException) {
             Log.w(TAG, "구글 로그인 실패", e)
-            return "구글 로그인 실패: ${e.message ?: e.type}"
+            return "구글로 로그인하지 못했어요. 인터넷을 확인하고 다시 해 주세요. (${e.message ?: e.type})"
         }
         return withContext(Dispatchers.IO) {
             try {

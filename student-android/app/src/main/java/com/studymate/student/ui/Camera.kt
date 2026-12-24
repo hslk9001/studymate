@@ -118,7 +118,7 @@ fun CameraView(
                 p.bindToLifecycle(owner, selector, *cases.toTypedArray())
             } catch (e: Exception) {
                 Log.e("StudyMate", "camera", e)
-                error = "카메라를 열지 못했어요: ${e.message}"
+                error = "카메라를 열지 못했어요. 카메라를 쓰는 다른 앱을 끄고 다시 들어와 주세요."
             }
         }, ContextCompat.getMainExecutor(ctx))
         onDispose {
@@ -170,7 +170,8 @@ fun CameraView(
 
                                 override fun onError(exception: ImageCaptureException) {
                                     busy = false
-                                    error = "사진을 찍지 못했어요: ${exception.message}"
+                                    Log.e("StudyMate", "capture", exception)
+                                    if (error.isBlank()) error = "사진을 찍지 못했어요. 다시 눌러 주세요."
                                 }
                             },
                         )
