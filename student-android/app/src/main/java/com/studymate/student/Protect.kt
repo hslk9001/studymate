@@ -205,7 +205,8 @@ object Policy {
 
     fun isGame(ctx: Context, pkg: String): Boolean = gameCache[pkg] ?: info(ctx, pkg)?.let { ai ->
         @Suppress("DEPRECATION")
-        (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0).also { gameCache[pkg] = it }
+        // com.android.egg: 설정의 「안드로이드 버전」을 여러 번 누르면 나오는 숨은 게임. 아이콘이 없어서 AI 에게도 안 묻는다
+        (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 || pkg == "com.android.egg").also { gameCache[pkg] = it }
     } ?: false
 
     /**

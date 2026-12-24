@@ -880,6 +880,27 @@ func TestAINotUsedInRestOrWithoutKeyOrOverLimit(t *testing.T) {
 	if f.n() != 0 {
 		t.Fatal("하루 한도를 넘으면 묻지 않는다")
 	}
+	// 마지막 한 번을 쓰면 선생님에게 남긴다
+	told := func() (n int) {
+		for _, op := range g.st.Outbox {
+			if strings.Contains(op.Strings["text"], "판단하는 횟수") {
+				n++
+			}
+		}
+		return
+	}
+	g.st.AiCalls = aiDailyLimit - 2
+	for i, want := range []int{0, 1, 1} {
+		w := &WindowInfo{Hwnd: 9, Exe: string(rune('a'+i)) + "pp.exe", Title: "창"}
+		for range 3 {
+			g.HandleReport(Report{Foreground: w, Windows: []WindowInfo{*w}})
+			now = now.Add(10 * time.Second)
+		}
+		g.WaitAI()
+		if told() != want {
+			t.Fatalf("%d번째 앱 뒤 알림 %d개", i+1, told())
+		}
+	}
 }
 
 func TestWarnOnlyModeNeverLocks(t *testing.T) {

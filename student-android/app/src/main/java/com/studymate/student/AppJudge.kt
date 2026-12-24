@@ -44,8 +44,9 @@ object AppJudge {
         val now = Clock.now()
         val day = Clock.today(now).toString()
         var allowed = false
+        var used = 0
         Store.update { s ->
-            val used = if (s.aiCallsDate == day) s.aiCalls else 0
+            used = if (s.aiCallsDate == day) s.aiCalls else 0
             if (used >= DAILY_LIMIT) return@update s
             allowed = true
             s.copy(aiCallsDate = day, aiCalls = used + 1)
@@ -55,6 +56,8 @@ object AppJudge {
             failedAt[pkg] = Clock.now()
             return
         }
+        // 학생이 앱을 여럿 깔아 일부러 다 써 버리면 그 뒤로는 아무것도 안 걸린다
+        if (used + 1 == DAILY_LIMIT) Remote.event("protection", "오늘 AI가 새 앱을 판단하는 횟수(${DAILY_LIMIT}번)를 다 썼어요. 내일까지는 막을 목록에 있는 앱과 게임만 막아요")
         val label = Policy.appLabel(ctx, pkg)
         val verdict = try {
             claude.classifyApp(pkg, label, Policy.categoryName(ctx, pkg), now)

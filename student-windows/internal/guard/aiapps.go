@@ -2,6 +2,7 @@ package guard
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"sort"
 	"strings"
@@ -159,7 +160,10 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 	if g.st.AiCalls >= aiDailyLimit {
 		return
 	}
-	g.st.AiCalls++
+	if g.st.AiCalls++; g.st.AiCalls == aiDailyLimit {
+		// 학생이 여러 페이지를 일부러 넘겨 다 써 버리면 그 뒤로는 아무것도 안 걸린다
+		g.eventLocked("protection", fmt.Sprintf("💻 오늘 AI가 새 프로그램·페이지를 판단하는 횟수(%d번)를 다 썼어요. 내일까지는 막을 목록에 있는 것만 막아요", aiDailyLimit), nil)
+	}
 	g.aiInFlight[key] = true
 	classify := g.Classifier
 	if classify == nil {
