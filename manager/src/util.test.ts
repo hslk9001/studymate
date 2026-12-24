@@ -32,6 +32,8 @@ test('어느 나라에서 열어도 날짜와 시각은 한국 기준', () => {
 test('영어 오류는 읽을 수 있는 말로, 한글 오류는 그대로', () => {
   assert.match(koError(new Error('Failed to get document because the client is offline.')), /인터넷/);
   assert.match(koError(new TypeError('Load failed')), /인터넷/);
+  assert.match(koError(new Error('Connection failed.')), /인터넷/);
+  assert.match(koError(new Error('Failed to get documents from server. (However, these documents may exist in the local cache.)')), /인터넷/);
   assert.match(koError(new Error('Missing or insufficient permissions.')), /권한/);
   assert.equal(koError(new Error('복구 비밀번호가 틀렸어요.')), '복구 비밀번호가 틀렸어요.');
 });

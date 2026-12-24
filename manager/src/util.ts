@@ -82,7 +82,7 @@ export const timeInput = (v: string) => (v === '24:00' ? '00:00' : v);
 export function koError(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
   if (/[가-힣]/.test(m)) return m;
-  if (/offline|unavailable|network|failed to fetch|load failed|time.?out|deadline/i.test(m)) return '인터넷 연결을 확인하고 다시 해 주세요.';
+  if (/offline|unavailable|network|connection failed|failed to (fetch|get doc)|load failed|time.?out|deadline/i.test(m)) return '인터넷 연결을 확인하고 다시 해 주세요.';
   if (/permission|insufficient/i.test(m)) return '이 공간을 쓸 권한이 없어요. 로그인한 계정이나 연결을 확인해 주세요.';
   if (/quota|resource.?exhausted/i.test(m)) return 'Firebase 사용 한도를 다 썼어요. 잠시 뒤에 다시 해 주세요.';
   return `잘 안 됐어요. 다시 해 주세요. (${m})`;
