@@ -243,3 +243,22 @@ func TestZzDesk(t *testing.T) {
 		}
 	}
 }
+
+func fgLine() string {
+	fg := windows.GetForegroundWindow()
+	return exeOfPid(windowPid(fg)) + "|" + className(fg) + "|" + windowText(fg)
+}
+
+func TestZzStart(t *testing.T) {
+	for _, ks := range [][][]uintptr{{{0x5B}}, {{0x5B}, {'Y'}, {'O'}, {'U'}}, {{0x5B, 'S'}}, {{0x5B, 'Q'}}, {{0x5B, 'N'}}, {{0x5B, 'W'}}, {{0x5B, 'V'}}, {{0x5B, 0xBE}}, {{0x5B, 'G'}}, {{0x5B, 'K'}}, {{0x5B, 'P'}}, {{0x5B, 'H'}}, {{0x5B, 0x0D}}, {{0x5B, 'E'}}, {{0x5B, 'I'}}, {{0x12, 0x09}}, {{0x11, 0x1B}}} {
+		for _, k := range ks {
+			press(k...)
+		}
+		out := ""
+		for i := 0; i < 6; i++ {
+			out += fmt.Sprintf(" +%d:%s", i+1, fgLine())
+			time.Sleep(time.Second)
+		}
+		fmt.Printf("ZZ %x%s\n", ks, strings.ReplaceAll(out, "studymatepc.exe|webview|StudyMate PC 지킴이", "LOCK"))
+	}
+}
