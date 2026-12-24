@@ -175,3 +175,45 @@ func TestZzOrig(t *testing.T) {
 		fmt.Printf("ZZ %q orig=%q\n", p, originalName(p))
 	}
 }
+
+func press(keys ...uintptr) {
+	k := user32.NewProc("keybd_event")
+	for _, c := range keys {
+		call(k, c, 0, 0, 0)
+	}
+	for i := len(keys) - 1; i >= 0; i-- {
+		call(k, keys[i], 0, 2, 0)
+	}
+	time.Sleep(1200 * time.Millisecond)
+}
+
+func allWindows() (out []string) {
+	cb := windows.NewCallback(func(h windows.HWND, _ uintptr) uintptr {
+		if windows.IsWindowVisible(h) && !isCloaked(h) {
+			out = append(out, fmt.Sprintf("%s|%s|%q", exeOfPid(windowPid(h)), className(h), windowText(h)))
+		}
+		return 1
+	})
+	_ = windows.EnumWindows(cb, nil)
+	return
+}
+
+func TestZzKeys(t *testing.T) {
+	base := map[string]bool{}
+	for _, w := range allWindows() {
+		base[w] = true
+	}
+	fmt.Println("ZZ base", allWindows())
+	const ctrl, shift, alt = 0x11, 0x10, 0x12
+	for _, k := range [][]uintptr{{ctrl, 'P'}, {ctrl, shift, 'P'}, {ctrl, 'S'}, {ctrl, 'O'}, {ctrl, 'F'}, {ctrl, 'J'}, {ctrl, 'N'}, {ctrl, 'T'}, {ctrl, 'U'}, {ctrl, shift, 'I'}, {ctrl, shift, 'S'}, {ctrl, shift, 'O'}, {ctrl, shift, 'N'}, {0x70}, {0x72}, {0x74}, {0x76}, {0x7B}, {shift, 0x1B}, {shift, 0x79}, {0x5D}, {alt, 0x20}, {alt, 'F'}, {ctrl, 'P'}} {
+		press(k...)
+		for _, w := range allWindows() {
+			if !base[w] {
+				base[w] = true
+				fmt.Printf("ZZ %x opened %s\n", k, w)
+			}
+		}
+	}
+	fg := windows.GetForegroundWindow()
+	fmt.Println("ZZ fg", exeOfPid(windowPid(fg)), windowText(fg))
+}
