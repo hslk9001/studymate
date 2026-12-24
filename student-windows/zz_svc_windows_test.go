@@ -184,7 +184,7 @@ func press(keys ...uintptr) {
 	for i := len(keys) - 1; i >= 0; i-- {
 		call(k, keys[i], 0, 2, 0)
 	}
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
 }
 
 func allWindows() (out []string) {
@@ -250,7 +250,7 @@ func fgLine() string {
 }
 
 func TestZzStart(t *testing.T) {
-	for _, ks := range [][][]uintptr{{{0x5B}}, {{0x5B}, {'Y'}, {'O'}, {'U'}}, {{0x5B, 'S'}}, {{0x5B, 'Q'}}, {{0x5B, 'N'}}, {{0x5B, 'W'}}, {{0x5B, 'V'}}, {{0x5B, 0xBE}}, {{0x5B, 'G'}}, {{0x5B, 'K'}}, {{0x5B, 'P'}}, {{0x5B, 'H'}}, {{0x5B, 0x0D}}, {{0x5B, 'E'}}, {{0x5B, 'I'}}, {{0x12, 0x09}}, {{0x11, 0x1B}}} {
+	for _, ks := range [][][]uintptr{{{0x5B}}, {{0x5B}, {'Y'}, {'O'}, {'U'}}, {{0x5B, 'S'}}, {{0x5B, 'S'}, {'Y'}, {'O'}, {'U'}}, {{0x5B, 'Q'}}, {{0x5B, 'N'}}, {{0x5B, 'W'}}, {{0x5B, 'V'}}, {{0x5B, 0xBE}}, {{0x5B, 'G'}}, {{0x5B, 'K'}}, {{0x5B, 'P'}}, {{0x5B, 'H'}}, {{0x5B, 0x0D}}, {{0x5B, 'E'}}, {{0x5B, 'I'}}, {{0x12, 0x09}}, {{0x11, 0x1B}}} {
 		for _, k := range ks {
 			press(k...)
 		}

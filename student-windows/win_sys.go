@@ -57,6 +57,7 @@ var (
 	pCreateWindowExW               = user32.NewProc("CreateWindowExW")
 	pDestroyWindow                 = user32.NewProc("DestroyWindow")
 	pMouseEvent                    = user32.NewProc("mouse_event")
+	pKeybdEvent                    = user32.NewProc("keybd_event")
 	pFindWindowExW                 = user32.NewProc("FindWindowExW")
 	pGetMessageW                   = user32.NewProc("GetMessageW")
 	pTranslateMessage              = user32.NewProc("TranslateMessage")
@@ -143,6 +144,8 @@ const (
 
 	gwOwner       = 4
 	mouseMove     = 1
+	vkEscape      = 0x1B
+	keyUp         = 2
 	cfUnicodeText = 13
 )
 

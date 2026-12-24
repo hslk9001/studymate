@@ -382,9 +382,16 @@ func showLock(h windows.HWND) {
 // keepLockOnTop: 1초마다. 모니터를 옮기거나 다른 창이 앞에 와도 다시 덮는다.
 func keepLockOnTop(h windows.HWND) {
 	setPos(h, hwndTopmost, primaryScreen(), swpShowWindow|swpNoActivate)
-	if windows.GetForegroundWindow() != h {
-		forceForeground(h)
+	fg := windows.GetForegroundWindow()
+	if fg == h {
+		return
 	}
+	// 시작 메뉴와 검색창은 잠금 화면보다 위에 뜨고 앞자리를 내주지 않는다. 사람이 닫듯이 Esc 로 닫는다
+	if className(fg) == coreWindow {
+		call(pKeybdEvent, vkEscape, 0, 0, 0)
+		call(pKeybdEvent, vkEscape, 0, keyUp, 0)
+	}
+	forceForeground(h)
 }
 
 var cover uintptr // 검은 창
@@ -450,7 +457,7 @@ func forceForeground(h windows.HWND) {
 	}
 	call(pShowWindow, uintptr(h), swShow)
 	call(pBringWindowToTop, uintptr(h))
-	// 윈도우는 마지막 입력을 받은 프로그램만 앞으로 나오게 한다. 제자리에서 마우스를 움직인 셈 친다 (아니면 시작 메뉴·검색창이 잠금 화면 위에 남는다)
+	// 윈도우는 마지막 입력을 받은 프로그램만 앞으로 나오게 한다. 제자리에서 마우스를 움직인 셈 친다 (아니면 새로 연 창이 몇 초씩 앞에 남는다)
 	call(pMouseEvent, mouseMove, 0, 0, 0, 0)
 	call(pSetForegroundWindow, uintptr(h))
 }
