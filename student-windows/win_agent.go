@@ -450,6 +450,8 @@ func forceForeground(h windows.HWND) {
 	}
 	call(pShowWindow, uintptr(h), swShow)
 	call(pBringWindowToTop, uintptr(h))
+	// 윈도우는 마지막 입력을 받은 프로그램만 앞으로 나오게 한다. 제자리에서 마우스를 움직인 셈 친다 (아니면 시작 메뉴·검색창이 잠금 화면 위에 남는다)
+	call(pMouseEvent, mouseMove, 0, 0, 0, 0)
 	call(pSetForegroundWindow, uintptr(h))
 }
 
