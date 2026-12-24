@@ -1,8 +1,10 @@
 package com.studymate.student
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.os.BatteryManager
 import android.os.PowerManager
@@ -410,6 +412,20 @@ object Sync {
         } catch (e: Exception) {
             Log.w(TAG, "화면 띄우기 실패: ${e.message}")
         }
+    }
+
+    /**
+     * 잠긴 채로 접근성 서비스가 꺼지면(「와이파이 연결」로 설정에 들어가 끌 수 있다) 잠금 화면을 자꾸 도로 띄운다. 그러고 있으면 true.
+     * 무엇이 떠 있는지는 알 수 없어서, 급한 전화는 걸 수 있게 틈을 두고 통화 중에는 내버려 둔다
+     */
+    internal fun holdLock(ctx: Context): Boolean {
+        val st = Store.current
+        val now = Clock.now()
+        if (!st.setupDone || !Policy.locked(st, now) || GuardAccessibilityService.instance != null) return false
+        val me = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+        val calling = ctx.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
+        if (me.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && !calling && now >= st.settingsAllowedUntil) bringToFront(ctx, "")
+        return true
     }
 
     // ---------------------------------------------------------------- 딴짓 / 보호 기능

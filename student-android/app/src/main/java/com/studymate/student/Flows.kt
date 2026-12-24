@@ -476,6 +476,9 @@ object Flows {
     }
 
     fun allowWifiSettings() {
-        Store.update { it.copy(settingsAllowedUntil = Clock.now() + 90_000) }
+        val now = Clock.now()
+        // 접근성 서비스가 꺼져 있으면 그동안 무엇이든 열 수 있어서, 이어서 누르지 못하게 한다 (Sync.holdLock)
+        if (GuardAccessibilityService.instance == null && now < Store.current.settingsAllowedUntil + 10 * 60_000) return
+        Store.update { it.copy(settingsAllowedUntil = now + 90_000) }
     }
 }

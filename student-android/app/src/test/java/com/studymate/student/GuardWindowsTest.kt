@@ -391,6 +391,35 @@ class GuardWindowsTest {
         assertEquals(2, closes())
     }
 
+    /** 잠긴 채로 접근성 서비스를 꺼도 잠금 화면이 돌아온다. 통화 중이거나 방금 「와이파이 연결」을 눌렀으면 기다리고, 그 단추를 이어서 눌러도 늘어나지 않는다 */
+    @Test
+    fun lockComesBackWithoutTheAccessibilityService() {
+        val app = RuntimeEnvironment.getApplication()
+        val sound = app.getSystemService(android.media.AudioManager::class.java)
+        val behind = android.app.ActivityManager.RunningAppProcessInfo().apply {
+            pid = android.os.Process.myPid()
+            importance = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+        }
+        shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setProcesses(listOf(behind))
+        fun back(): Boolean {
+            while (shadowOf(app).nextStartedActivity != null) Unit
+            Sync.holdLock(app)
+            return shadowOf(app).nextStartedActivity?.component?.className == MainActivity::class.java.name
+        }
+        assertTrue(!Sync.holdLock(app)) // 안 잠겼다
+        study(locked = true)
+        assertTrue(Sync.holdLock(app) && back())
+        sound.mode = android.media.AudioManager.MODE_IN_CALL
+        assertTrue(!back())
+        sound.mode = android.media.AudioManager.MODE_NORMAL
+        Flows.allowWifiSettings()
+        assertTrue(!back())
+        later(91_000)
+        assertTrue(back())
+        Flows.allowWifiSettings()
+        assertTrue(back())
+    }
+
     /** 키보드로 켜 둔 앱이라도 글자판이 아니라 앱 화면을 열면 여느 앱처럼 막는다 */
     @Test
     fun keyboardAppIsAllowedOnlyAsAKeyboard() {
