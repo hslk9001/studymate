@@ -81,17 +81,19 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/version.json')) return;
   // 네트워크 우선, 실패하면 캐시
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.put(e.request, copy), dropOld(c, url)])));
-        }
-        return res;
-      })
-      .catch(() =>
-        caches.match(e.request).then((r) => r || caches.match(url.pathname.includes('/student/') ? './student/index.html' : './index.html')),
-      ),
-  );
+  const net = fetch(e.request)
+    .then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        e.waitUntil(caches.open(CACHE).then((c) => Promise.all([c.put(e.request, copy), dropOld(c, url)])));
+      }
+      return res;
+    })
+    .catch(() =>
+      caches.match(e.request).then((r) => r || caches.match(url.pathname.includes('/student/') ? './student/index.html' : './index.html')),
+    );
+  // 와이파이만 잡히고 인터넷이 먹통이면 몇 분씩 답이 없다. 4초 기다려 보고 저장해 둔 것이 있으면 그걸로 연다
+  const late = new Promise((ok) => setTimeout(ok, 4000)).then(() => caches.match(e.request)).then((r) => r || net);
+  e.waitUntil(net); // 저장해 둔 것으로 먼저 열었어도, 늦게 온 새것은 저장한다
+  e.respondWith(Promise.race([net, late]));
 });
