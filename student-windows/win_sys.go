@@ -229,6 +229,66 @@ func exePathOfPid(pid uint32) string {
 	return strings.ToLower(windows.UTF16ToString(buf[:n]))
 }
 
+var origNames sync.Map // 파일(경로·크기·시각) → 원래 이름
+
+// originalName: 만든 회사가 실행 파일 안에 적어 둔 원래 이름 (소문자). 파일 이름을 바꿔도 그대로다. 없으면 빈칸
+func originalName(path string) string {
+	if path == "" || strings.HasPrefix(path, `\\`) { // 네트워크 폴더에는 SYSTEM 으로 접속하지 않는다
+		return ""
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	key := fmt.Sprint(path, fi.Size(), fi.ModTime().UnixNano())
+	if v, ok := origNames.Load(key); ok {
+		return v.(string)
+	}
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(readOriginalName(path))), ".mui")
+	origNames.Store(key, name)
+	return name
+}
+
+func readOriginalName(path string) string {
+	n, err := windows.GetFileVersionInfoSize(path, nil)
+	if err != nil || n == 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	if windows.GetFileVersionInfo(path, 0, n, unsafe.Pointer(&buf[0])) != nil {
+		return ""
+	}
+	var lang *[2]uint16 // 언어, 문자표
+	var size uint32
+	if windows.VerQueryValue(unsafe.Pointer(&buf[0]), `\VarFileInfo\Translation`, unsafe.Pointer(&lang), &size) != nil || size < 4 {
+		return ""
+	}
+	var s *uint16
+	if windows.VerQueryValue(unsafe.Pointer(&buf[0]), fmt.Sprintf(`\StringFileInfo\%04x%04x\OriginalFilename`, lang[0], lang[1]), unsafe.Pointer(&s), &size) != nil || size == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(unsafe.Slice(s, size))
+}
+
+var systemDirs = sync.OnceValue(func() (dirs []string) {
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Windows, windows.FOLDERID_ProgramFiles, windows.FOLDERID_ProgramFilesX86} {
+		if p, err := windows.KnownFolderPath(id, 0); err == nil && p != "" {
+			dirs = append(dirs, strings.ToLower(p)+`\`)
+		}
+	}
+	return
+})
+
+// underSystemDirs: 관리자만 고칠 수 있는 폴더(윈도우, Program Files)에 깔린 프로그램인지
+func underSystemDirs(path string) bool {
+	for _, d := range systemDirs() {
+		if strings.HasPrefix(path, d) {
+			return true
+		}
+	}
+	return false
+}
+
 var ownExePath = sync.OnceValue(func() string { return exePathOfPid(windows.GetCurrentProcessId()) })
 
 // ourPid: 이 PC 안에서 온 연결이 서비스와 같은 실행 파일(설치 폴더라 학생이 못 바꾼다)에서 왔으면 그 프로그램 번호, 아니면 0

@@ -36,6 +36,31 @@ var aiSkipExe = map[string]bool{
 	"kakaotalk.exe": true, "openwith.exe": true, "rundll32.exe": true, "msiexec.exe": true, "consent.exe": true,
 }
 
+// JudgedExe: 실행 파일 이름만 바꿔서 피하지 못하게, 무엇으로 볼지 정한다. orig 는 파일 안에 적힌 원래 이름(없으면 빈칸), installed 는 학생이 못 바꾸는 폴더에 있는지.
+// - 브라우저를 hwp.exe 로 바꿔 두면 브라우저로 본다
+// - 이름만 보고 믿어 주는 프로그램(시스템·흔한 공부 프로그램)인데 속이 다르면 "hwp.exe (game.exe)" 로 보고 여느 프로그램처럼 따진다
+//
+// shortcut: 파일에 원래 이름이 없는 게임을 선생님이 허용한 이름으로 바꾸면 모른다. 서명까지 보려면 WinVerifyTrust
+func JudgedExe(path, orig string, installed bool) string {
+	exe := policy.NormExe(path)
+	if orig != "" {
+		orig = policy.NormExe(orig)
+	}
+	if orig == exe || exe == "" {
+		return exe
+	}
+	if policy.IsBrowser(orig) && !policy.IsBrowser(exe) {
+		return orig
+	}
+	if (policy.IsProtectedExe(exe) || aiSkipExe[exe]) && (orig == "" || !installed) {
+		if orig == "" {
+			orig = "정보 없음"
+		}
+		return exe + " (" + orig + ")"
+	}
+	return exe
+}
+
 // Classifier: 테스트에서 바꿔 끼운다. nil 이면 Claude API
 type Classifier func(ctx context.Context, t ai.Target) (model.AiAppVerdict, error)
 

@@ -269,7 +269,8 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 		if e, ok := exes[pid]; ok {
 			return e
 		}
-		e := exeOfPid(pid)
+		path := exePathOfPid(pid)
+		e := guard.JudgedExe(path, originalName(path), path == ownExePath() || underSystemDirs(path))
 		exes[pid] = e
 		return e
 	}

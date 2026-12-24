@@ -43,13 +43,16 @@ func killProcesses(match func(exe string) bool, except uint32) []string {
 		if pid == 0 || pid == 4 || pid == self || pid == except {
 			continue
 		}
-		exe := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
-		if !match(exe) {
-			continue
-		}
 		var sid uint32
 		if windows.ProcessIdToSessionId(pid, &sid) != nil || sid == 0 {
 			continue
+		}
+		exe := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
+		if !match(exe) {
+			// 이름만 바꿔 켠 것도 끈다
+			if exe = originalName(exePathOfPid(pid)); exe == "" || !match(exe) {
+				continue
+			}
 		}
 		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
 		if err != nil {
