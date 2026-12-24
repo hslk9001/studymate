@@ -372,6 +372,25 @@ class GuardWindowsTest {
         assertEquals(1, java.io.File(Store.filesDir, "outbox").listFiles().orEmpty().count { "멈췄어요" in it.readText() && "tamper" in it.readText() })
     }
 
+    /** 잠겨 있을 때 알림창을 내리면 닫힐 때까지 닫는다. 잠기지 않았으면 두고, 안드로이드가 닫기 동작을 내놓지 않으면(접혀 있으면) 부르지 않는다 */
+    @Test
+    fun notificationShadeIsClosedOnlyWhileLocked() {
+        val close = AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE
+        fun closes() = shadowOf(guard).globalActionsPerformed.count { it == close }
+        fun open(yes: Boolean) = shadowOf(guard).setSystemActions(if (yes) listOf(AccessibilityNodeInfo.AccessibilityAction(close, "닫기")) else emptyList())
+        open(true)
+        guard.onSystemActionsChanged()
+        assertEquals(0, closes())
+        study(locked = true)
+        guard.onSystemActionsChanged()
+        assertEquals(1, closes())
+        later(1_100) // 아직 붙들고 있다
+        assertEquals(2, closes())
+        open(false)
+        later(5_000)
+        assertEquals(2, closes())
+    }
+
     /** 키보드로 켜 둔 앱이라도 글자판이 아니라 앱 화면을 열면 여느 앱처럼 막는다 */
     @Test
     fun keyboardAppIsAllowedOnlyAsAKeyboard() {

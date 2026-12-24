@@ -85,6 +85,13 @@ class GuardAccessibilityService : AccessibilityService() {
         check(pkg)
     }
 
+    /** 알림창이 펼쳐지거나 접힐 때도 불린다 */
+    override fun onSystemActionsChanged() = check(foreground())
+
+    /** 알림창에서는 잠긴 채로 메신저에 답장하고 음악을 틀 수 있어서 닫는다. 안드로이드는 알림창이 펼쳐져 있을 때만 이 동작을 내놓는다. 닫았으면 true */
+    private fun closeShade() = Build.VERSION.SDK_INT >= 31 && systemActions.orEmpty().any { it.id == GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE } &&
+        performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+
     private fun foreground(): String? = try {
         rootInActiveWindow?.packageName?.toString()
     } catch (e: Exception) {
@@ -139,6 +146,7 @@ class GuardAccessibilityService : AccessibilityService() {
             if (covers.isNotEmpty()) ui.postDelayed(recheck, COVER_CHECK_MS)
             return
         }
+        val shade = locked && closeShade()
         val pinned = pinned()
         val front = (if (pinned) foreground() else null) ?: event
         var stuck = false
@@ -183,7 +191,7 @@ class GuardAccessibilityService : AccessibilityService() {
                 .map { w -> Rect().also { w.getBoundsInScreen(it); it.top += handle } }.filter { !it.isEmpty }.toSet(),
         )
         val next = beside.values.filter { it > now }.minOrNull()?.let { it - now }
-        val soon = if (pinned || covers.isNotEmpty()) COVER_CHECK_MS else null
+        val soon = if (pinned || shade || covers.isNotEmpty()) COVER_CHECK_MS else null // 손가락으로 붙들고 있는 알림창은 한 번에 안 닫힌다
         listOfNotNull(next, soon).minOrNull()?.let { ui.postDelayed(recheck, it) }
     }
 
