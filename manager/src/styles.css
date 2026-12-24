@@ -64,7 +64,7 @@
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --bg: #0e0e11;
     --surface: #17171b;
@@ -1109,9 +1109,10 @@ button.photo-empty {
 .stat .stat-sub {
   font-size: 0.8rem;
   color: var(--muted);
-  white-space: nowrap;
+  display: -webkit-box; /* 좁으면 두 줄까지. 한 줄로 자르면 뒤쪽 숫자가 사라진다 */
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
   margin-top: 2px;
 }
 .stat .stat-now {
@@ -2513,7 +2514,7 @@ button.link {
   white-space: pre-wrap;
   word-break: keep-all;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   .memo-card {
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
@@ -2590,7 +2591,7 @@ button.link {
 .stat-sub.streak-sub.sad {
   color: var(--muted);
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   .streak.fire {
     color: var(--text);
   }
@@ -2666,7 +2667,7 @@ button.link {
 .reward-foot {
   justify-content: space-between;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   .reward-hit {
     color: var(--primary);
     background: var(--primary-soft);
@@ -2857,4 +2858,27 @@ button.link {
   margin: 3px 0;
   border-radius: 3px;
   background: var(--bar);
+}
+
+/* ---------------------------------------------------------------- 인쇄 (주간 리포트를 종이나 PDF 로) */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact; /* 막대그래프는 배경색이라 그냥 인쇄하면 사라진다 */
+  }
+  .topbar {
+    position: static;
+  }
+  .tabbar,
+  .toasts,
+  .report-seg,
+  .parent-share {
+    display: none !important;
+  }
+  .card {
+    break-inside: avoid;
+  }
 }

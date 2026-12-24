@@ -30,7 +30,7 @@ html.glass {
   /* 단색 보라 버튼 (그라데이션·빛 번짐 없이: DESIGN.md 「The Quiet Desk」) */
   --prom: #6863b8;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   html.glass {
     --bg: #050507;
     --fill: rgba(118, 118, 128, 0.24);
@@ -73,7 +73,7 @@ html.glass .tab.active {
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
   font-weight: 750;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   html.glass .tab.active {
     background: rgba(255, 255, 255, 0.13);
     box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
@@ -176,7 +176,7 @@ html.glass .toast.err {
 :where(html.glass) .card {
   border-color: transparent;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :where(html.glass) .card {
     border-color: rgba(255, 255, 255, 0.05);
   }
