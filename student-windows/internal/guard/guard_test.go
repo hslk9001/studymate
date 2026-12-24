@@ -1093,6 +1093,7 @@ func TestRenamedProgramIsJudgedByWhatItIs(t *testing.T) {
 		{`C:\Windows\explorer.exe`, "EXPLORER.EXE", true, "explorer.exe"},
 		{`C:\Users\s\AppData\Local\Programs\Microsoft VS Code\Code.exe`, "electron.exe", false, "code.exe (electron.exe)"},
 		{`C:\Users\s\Downloads\hwp.exe`, "chrome.exe", false, "chrome.exe"},
+		{`C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11\CalculatorApp.exe`, "", true, "calculatorapp.exe"},
 		{`C:\Users\s\Downloads\explorer.exe`, "", false, "explorer.exe (정보 없음)"},
 		{`C:\Users\s\Downloads\hwp.exe`, "Game.exe", false, "hwp.exe (game.exe)"},
 		{`C:\Users\s\Downloads\game.exe`, "Game2.exe", false, "game.exe"},

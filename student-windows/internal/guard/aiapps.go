@@ -52,7 +52,7 @@ func JudgedExe(path, orig string, installed bool) string {
 	if policy.IsBrowser(orig) && !policy.IsBrowser(exe) {
 		return orig
 	}
-	if (policy.IsProtectedExe(exe) || aiSkipExe[exe]) && (orig == "" || !installed) {
+	if (policy.IsProtectedExe(exe) || aiSkipExe[exe]) && !installed {
 		if orig == "" {
 			orig = "정보 없음"
 		}

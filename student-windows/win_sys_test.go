@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -114,5 +115,31 @@ func TestOriginalNameSurvivesRenaming(t *testing.T) {
 	}
 	if !underSystemDirs(strings.ToLower(sys)+`\notepad.exe`) || underSystemDirs(strings.ToLower(p)) {
 		t.Error("폴더 구별")
+	}
+}
+
+func TestCoverSitsRightBehindTheLock(t *testing.T) {
+	static, _ := windows.UTF16PtrFromString("Static")
+	lock := windows.HWND(call(pCreateWindowExW, wsExTopmost|wsExToolWindow, uintptr(unsafe.Pointer(static)), 0, wsPopup|wsVisible, 0, 0, 100, 100, 0, 0, 0, 0))
+	defer call(pDestroyWindow, uintptr(lock))
+	all := primaryScreen()
+	coverOthers(lock, all)
+	if cover != 0 {
+		t.Fatal("모니터가 하나면 필요 없다")
+	}
+	all.Right += 800
+	for range 3 {
+		coverOthers(lock, all)
+		if cover == 0 || !windows.IsWindowVisible(windows.HWND(cover)) || getLong(windows.HWND(cover), gwlExStyle)&wsExTopmost == 0 {
+			t.Fatal("덮개가 안 떴다")
+		}
+		if next := call(pGetWindow, uintptr(lock), 2); next != cover { // GW_HWNDNEXT
+			t.Errorf("잠금 화면 바로 뒤가 아님: %x %x", next, cover)
+		}
+	}
+	old := cover
+	uncover()
+	if cover != 0 || windows.IsWindow(windows.HWND(old)) {
+		t.Error("걷히지 않음")
 	}
 }

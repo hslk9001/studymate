@@ -55,6 +55,10 @@ var (
 	pGetClipboardData              = user32.NewProc("GetClipboardData")
 	pRegisterClassExW              = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW               = user32.NewProc("CreateWindowExW")
+	pDestroyWindow                 = user32.NewProc("DestroyWindow")
+	pMouseEvent                    = user32.NewProc("mouse_event")
+	pKeybdEvent                    = user32.NewProc("keybd_event")
+	pFindWindowExW                 = user32.NewProc("FindWindowExW")
 	pGetMessageW                   = user32.NewProc("GetMessageW")
 	pTranslateMessage              = user32.NewProc("TranslateMessage")
 	pDispatchMessageW              = user32.NewProc("DispatchMessageW")
@@ -100,6 +104,8 @@ const (
 	wsExToolWindow     = 0x00000080
 	wsExNoActivate     = 0x08000000
 	wsExAppWindow      = 0x00040000
+	ssBlackRect        = 0x0004
+	ssNotify           = 0x0100 // 누른 것이 뒤로 새지 않게
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
@@ -137,6 +143,9 @@ const (
 	uoiName              = 2
 
 	gwOwner       = 4
+	mouseMove     = 1
+	vkEscape      = 0x1B
+	keyUp         = 2
 	cfUnicodeText = 13
 )
 
@@ -279,6 +288,11 @@ var systemDirs = sync.OnceValue(func() (dirs []string) {
 	return
 })
 
+var windowsDir = sync.OnceValue(func() string {
+	d, _ := windows.GetSystemWindowsDirectory()
+	return strings.ToLower(d) + `\`
+})
+
 // underSystemDirs: 관리자만 고칠 수 있는 폴더(윈도우, Program Files)에 깔린 프로그램인지
 func underSystemDirs(path string) bool {
 	for _, d := range systemDirs() {
@@ -371,6 +385,19 @@ func evictPort(port uint16) []string {
 		}
 	}
 	return killed
+}
+
+const coreWindow = "Windows.UI.Core.CoreWindow"
+
+// appPid: 창을 띄운 프로그램. 스토어 앱은 창틀이 모두 ApplicationFrameHost 것이라 그 안에 든 진짜 앱을 찾는다
+func appPid(h windows.HWND) uint32 {
+	if className(h) == "ApplicationFrameWindow" {
+		c, _ := windows.UTF16PtrFromString(coreWindow)
+		if in := call(pFindWindowExW, uintptr(h), 0, uintptr(unsafe.Pointer(c)), 0); in != 0 {
+			return windowPid(windows.HWND(in))
+		}
+	}
+	return windowPid(h)
 }
 
 func isIconic(h windows.HWND) bool { return call(pIsIconic, uintptr(h)) != 0 }

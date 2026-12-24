@@ -405,7 +405,7 @@ var labels = map[string]string{
 	"excel.exe": "Excel", "powerpnt.exe": "PowerPoint", "onenote.exe": "OneNote", "acrobat.exe": "Acrobat",
 	"acrord32.exe": "Acrobat Reader", "kakaotalk.exe": "카카오톡", "discord.exe": "Discord", "steam.exe": "Steam",
 	"zoom.exe": "Zoom", "teams.exe": "Teams", "ms-teams.exe": "Teams", "code.exe": "VS Code",
-	"applicationframehost.exe": "앱", "spotify.exe": "Spotify", "potplayermini64.exe": "팟플레이어",
+	"applicationframehost.exe": "앱", "calculatorapp.exe": "계산기", "photos.exe": "사진", "spotify.exe": "Spotify", "potplayermini64.exe": "팟플레이어",
 	"vlc.exe": "VLC", "leagueclient.exe": "리그 오브 레전드", "league of legends.exe": "리그 오브 레전드",
 	"riotclientservices.exe": "Riot 클라이언트", "valorant-win64-shipping.exe": "발로란트", "tslgame.exe": "배틀그라운드",
 	"maplestory.exe": "메이플스토리", "lostark.exe": "로스트아크", "robloxplayerbeta.exe": "로블록스",
