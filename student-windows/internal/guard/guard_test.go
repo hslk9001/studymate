@@ -1082,6 +1082,32 @@ func TestRenamedBrowserWindowIsBlocked(t *testing.T) {
 	}
 }
 
+func TestRenamedProgramIsJudgedByWhatItIs(t *testing.T) {
+	for _, c := range []struct {
+		path, orig string
+		installed  bool
+		want       string
+	}{
+		{`C:\Program Files\Hnc\Office\Bin\Hwp.exe`, "Hwp.exe", true, "hwp.exe"},
+		{`C:\Program Files\Hnc\Office\Bin\Hwp.exe`, "HwpApp", true, "hwp.exe"},
+		{`C:\Windows\explorer.exe`, "EXPLORER.EXE", true, "explorer.exe"},
+		{`C:\Users\s\AppData\Local\Programs\Microsoft VS Code\Code.exe`, "electron.exe", false, "code.exe (electron.exe)"},
+		{`C:\Users\s\Downloads\hwp.exe`, "chrome.exe", false, "chrome.exe"},
+		{`C:\Users\s\Downloads\explorer.exe`, "", false, "explorer.exe (정보 없음)"},
+		{`C:\Users\s\Downloads\hwp.exe`, "Game.exe", false, "hwp.exe (game.exe)"},
+		{`C:\Users\s\Downloads\game.exe`, "Game2.exe", false, "game.exe"},
+		{"whale.exe", "chrome.exe", true, "whale.exe"},
+	} {
+		got := JudgedExe(c.path, c.orig, c.installed)
+		if got != c.want {
+			t.Errorf("%s %s → %s", c.path, c.orig, got)
+		}
+		if strings.Contains(got, " (") && (policy.IsProtectedExe(got) || aiSkipExe[policy.NormExe(got)]) {
+			t.Errorf("%s 를 여전히 믿는다", got)
+		}
+	}
+}
+
 func TestPortSquatterIsReportedOncePerTenMinutes(t *testing.T) {
 	now := at(9, 10)
 	g, _ := newTestGuard(t, &now)

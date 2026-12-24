@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -90,5 +91,28 @@ func TestPlantedDllIsNotLoaded(t *testing.T) {
 	if h, err := windows.LoadLibrary("WebView2Loader.dll"); err == nil {
 		windows.FreeLibrary(h)
 		t.Fatal("PATH 에 있는 가짜를 불러왔다")
+	}
+}
+
+func TestOriginalNameSurvivesRenaming(t *testing.T) {
+	sys, _ := windows.GetSystemDirectory()
+	b, err := os.ReadFile(filepath.Join(sys, "notepad.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "hwp.exe")
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(sys, "notepad.exe"), p} {
+		if got := originalName(strings.ToLower(f)); got != "notepad.exe" {
+			t.Errorf("%s → %q", f, got)
+		}
+	}
+	if self, _ := os.Executable(); originalName(self) != "" || originalName(`\\server\share\a.exe`) != "" {
+		t.Error("적힌 이름이 없으면 빈칸")
+	}
+	if !underSystemDirs(strings.ToLower(sys)+`\notepad.exe`) || underSystemDirs(strings.ToLower(p)) {
+		t.Error("폴더 구별")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"studymate/pc/internal/guard"
 )
 
 func agents() (pids []uint32) {
@@ -150,4 +151,27 @@ func TestZzLim(t *testing.T) {
 	windows.WaitForSingleObject(pi.Process, 15000)
 	b, _ := os.ReadFile(out)
 	fmt.Println(string(b))
+}
+
+func TestZzOrig(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		at := time.Now()
+		n := 0
+		killProcesses(func(e string) bool { n++; return false }, 0)
+		fmt.Println("ZZ kill pass", n, time.Since(at))
+	}
+	snap, _ := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err := windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		p := exePathOfPid(pe.ProcessID)
+		if p != "" && !seen[p] {
+			seen[p] = true
+			fmt.Printf("ZZ %q orig=%q sys=%v → %q\n", p, originalName(p), underSystemDirs(p), guard.JudgedExe(p, originalName(p), underSystemDirs(p)))
+		}
+	}
+	for _, p := range []string{`c:\windows\system32\taskmgr.exe`, `c:\windows\system32\cmd.exe`, `c:\windows\system32\mspaint.exe`, `c:\windows\system32\windowspowershell\v1.0\powershell.exe`, `c:\program files\mozilla firefox\firefox.exe`, `c:\program files\google\chrome\application\chrome.exe`, `c:\program files (x86)\microsoft\edge\application\msedge.exe`, `c:\windows\system32\snippingtool.exe`, `c:\windows\system32\consent.exe`, `c:\windows\system32\openwith.exe`, `c:\windows\system32\mmc.exe`, `c:\windows\system32\control.exe`} {
+		fmt.Printf("ZZ %q orig=%q\n", p, originalName(p))
+	}
 }
