@@ -70,6 +70,12 @@ object Protect {
         SystemClock.elapsedRealtime() - GuardAccessibilityService.goneAt > 60_000 &&
         (Build.VERSION.SDK_INT < 31 || ctx.getSystemService(UserManager::class.java).isUserForeground)
 
+    fun screenOff(ctx: Context) = try {
+        dpm(ctx).lockNow()
+    } catch (e: SecurityException) {
+        Log.w("StudyMate", "기기 관리자가 꺼져 있어서 화면을 못 끈다")
+    }
+
     fun isDeviceOwner(ctx: Context) = dpm(ctx).isDeviceOwnerApp(ctx.packageName)
 
     // ---- 설정 화면 열기 ----

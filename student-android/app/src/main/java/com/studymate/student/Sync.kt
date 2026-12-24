@@ -416,6 +416,7 @@ object Sync {
 
     /**
      * 잠긴 채로 접근성 서비스가 꺼지면(「와이파이 연결」로 설정에 들어가 끌 수 있다) 잠금 화면을 자꾸 도로 띄운다. 그러고 있으면 true.
+     * 띄울 수 없거나(「다른 앱 위에 표시」까지 껐다) 화면을 나눠 쓰면 화면을 꺼 버린다.
      * 무엇이 떠 있는지는 알 수 없어서, 급한 전화는 걸 수 있게 틈을 두고 통화 중에는 내버려 둔다
      */
     internal fun holdLock(ctx: Context): Boolean {
@@ -424,7 +425,9 @@ object Sync {
         if (!st.setupDone || !Policy.locked(st, now) || GuardAccessibilityService.instance != null) return false
         val me = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
         val calling = ctx.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
-        if (me.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && !calling && now >= st.settingsAllowedUntil) bringToFront(ctx, "")
+        val alone = me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && !MainActivity.split
+        if (alone || calling || now < st.settingsAllowedUntil || !ctx.getSystemService(PowerManager::class.java).isInteractive) return true
+        if (MainActivity.split || !android.provider.Settings.canDrawOverlays(ctx)) Protect.screenOff(ctx) else bringToFront(ctx, "")
         return true
     }
 

@@ -68,7 +68,7 @@ class GuardService : Service() {
             while (isActive) {
                 Sync.tick(applicationContext)
                 val interactive = getSystemService(PowerManager::class.java).isInteractive
-                delay(if (interactive && Sync.holdLock(applicationContext)) 10_000 else if (interactive) 20_000 else 60_000)
+                delay(if (Sync.holdLock(applicationContext)) 10_000 else if (interactive) 20_000 else 60_000)
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.studymate.student
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -68,6 +69,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_BLOCKED = "blocked"
         const val EXTRA_OPEN = "open"
+
+        /** 우리 화면이 다른 앱과 나란히(분할 화면·작은 창) 떠 있다 */
+        @Volatile var split = false
     }
 
     val nav = Nav()
@@ -87,6 +91,16 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        split = isInMultiWindowMode
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        split = isInMultiWindowMode
+    }
+
     override fun onResume() {
         super.onResume()
         if (Store.current.pairing != null) {
@@ -98,6 +112,7 @@ class MainActivity : ComponentActivity() {
     /** 보호자가 관리자 메뉴를 열어 둔 채 나가도 학생이 이어서 쓰지 못하게 */
     override fun onStop() {
         super.onStop()
+        split = false
         if (nav.screen == Screen.Admin) nav.home()
     }
 

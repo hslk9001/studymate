@@ -396,6 +396,7 @@ class GuardWindowsTest {
     fun lockComesBackWithoutTheAccessibilityService() {
         val app = RuntimeEnvironment.getApplication()
         val sound = app.getSystemService(android.media.AudioManager::class.java)
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         val behind = android.app.ActivityManager.RunningAppProcessInfo().apply {
             pid = android.os.Process.myPid()
             importance = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
@@ -418,6 +419,24 @@ class GuardWindowsTest {
         assertTrue(back())
         Flows.allowWifiSettings()
         assertTrue(back())
+        // 화면을 나눠 쓰거나 「다른 앱 위에 표시」까지 껐으면 화면을 끈다
+        val lock = app.getSystemService(android.app.KeyguardManager::class.java)
+        fun off(): Boolean {
+            shadowOf(lock).setKeyguardLocked(false)
+            return !back() && lock.isKeyguardLocked
+        }
+        val main = Robolectric.buildActivity(MainActivity::class.java)
+        shadowOf(main.get()).setInMultiWindowMode(true)
+        main.create().start()
+        assertTrue(MainActivity.split && off())
+        main.stop()
+        assertTrue(!MainActivity.split)
+        assertTrue(!off())
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+        assertTrue(off())
+        shadowOf(app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(false)
+        assertTrue("이미 꺼져 있으면 둔다", !off())
+        shadowOf(app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
     }
 
     /** 키보드로 켜 둔 앱이라도 글자판이 아니라 앱 화면을 열면 여느 앱처럼 막는다 */
