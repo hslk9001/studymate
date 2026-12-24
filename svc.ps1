@@ -10,8 +10,10 @@ $t = "$PWD\svc.test.exe"
 & $t '-test.run=TestZzGrant'
 [IO.File]::WriteAllText("$d\zz", "limited")
 sc.exe start StudyMatePC | Out-Null; Start-Sleep 12
-Write-Host '=== keys'; & $t '-test.run=TestZzKeys'
-Write-Host '=== keys after renderer kill'; Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object CommandLine -match 'type=renderer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Start-Sleep 1; & $t '-test.run=TestZzKeys'
+Write-Host '=== cover'; & $t '-test.run=TestCover|TestOriginal'
+Write-Host '=== desk'; & $t '-test.run=TestZzDesk'
+sc.exe stop StudyMatePC | Out-Null; Start-Sleep 6; Get-Process StudyMatePC -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Process 'ms-settings:about'; Start-Sleep 8
+Write-Host '=== store'; & $t '-test.run=TestZzStore'
 Get-Content "$d\service.log" -Encoding utf8 | Where-Object { $_ -notmatch 'ZZ (owner|dacl|limited)' }
 exit 0

@@ -166,9 +166,13 @@ func (a *agent) apply(st guard.AgentState) {
 	if u, ok := a.ui.(*webUI); ok {
 		u.ping()
 	}
+	if !st.Locked {
+		uncover()
+	}
 	switch {
 	case st.Locked:
 		blockMinimize.Store(true)
+		coverOthers(h, virtualScreen())
 		a.ui.Render("lock", st)
 		if a.mode != "lock" {
 			a.mode = "lock"
@@ -249,7 +253,7 @@ func topWindows() []windows.HWND {
 // 작업 표시줄, 바탕 화면, 시작 메뉴 같은 것: 내리지도 세지도 않는다
 var shellClasses = map[string]bool{
 	"Shell_TrayWnd": true, "Shell_SecondaryTrayWnd": true, "Progman": true, "WorkerW": true,
-	"NotifyIconOverflowWindow": true, "Windows.UI.Core.CoreWindow": true, "XamlExplorerHostIslandWindow": true,
+	"NotifyIconOverflowWindow": true, "XamlExplorerHostIslandWindow": true,
 	"TopLevelWindowForOverflowXamlIsland": true, "ForegroundStaging": true, "MultitaskingViewFrame": true,
 	"Shell_InputSwitchTopLevelWindow": true, "TaskListThumbnailWnd": true,
 }
@@ -276,6 +280,15 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 		exes[pid] = e
 		return e
 	}
+	shell := func(h windows.HWND) bool {
+		c := className(h)
+		if c != coreWindow {
+			return shellClasses[c]
+		}
+		// 게임 바에 붙이는 위젯(브라우저 등)도 시작 메뉴와 같은 종류의 창이라, 윈도우 폴더에 있는 것만 셸로 친다
+		p := exePathOfPid(windowPid(h))
+		return p == "" || strings.HasPrefix(p, windowsDir())
+	}
 	list := []guard.WindowInfo{}
 	for _, h := range topWindows() {
 		if !windows.IsWindowVisible(h) || isIconic(h) || isCloaked(h) || call(pGetWindow, uintptr(h), gwOwner) != 0 {
@@ -285,8 +298,8 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 		if ex&wsExToolWindow != 0 && ex&wsExAppWindow == 0 {
 			continue
 		}
-		pid := windowPid(h)
-		if pid == self || shellClasses[className(h)] {
+		pid := appPid(h)
+		if pid == self || shell(h) {
 			continue
 		}
 		title := windowText(h)
@@ -300,7 +313,7 @@ func collectWindows(self uint32) (*guard.WindowInfo, []guard.WindowInfo) {
 	}
 	var fg *guard.WindowInfo
 	if h := windows.GetForegroundWindow(); h != 0 {
-		if pid := windowPid(h); pid != self && !shellClasses[className(h)] {
+		if pid := appPid(h); pid != self && !shell(h) {
 			w := windowInfo(h, exe(pid), windowText(h))
 			fg = &w
 		}
@@ -371,6 +384,28 @@ func keepLockOnTop(h windows.HWND) {
 	setPos(h, hwndTopmost, primaryScreen(), swpShowWindow|swpNoActivate)
 	if windows.GetForegroundWindow() != h {
 		forceForeground(h)
+	}
+}
+
+var cover uintptr // 검은 창
+
+// coverOthers: 잠금 화면은 주 모니터에만 뜬다. 다른 모니터는 그 뒤에 깐 검은 창으로 덮는다
+func coverOthers(lock windows.HWND, all rect) {
+	if all == primaryScreen() {
+		uncover()
+		return
+	}
+	if cover == 0 {
+		static, _ := windows.UTF16PtrFromString("Static")
+		cover = call(pCreateWindowExW, wsExTopmost|wsExToolWindow|wsExNoActivate, uintptr(unsafe.Pointer(static)), 0, wsPopup|ssBlackRect|ssNotify, 0, 0, 0, 0, 0, 0, 0, 0)
+	}
+	setPos(windows.HWND(cover), uintptr(lock), all, swpShowWindow|swpNoActivate)
+}
+
+func uncover() {
+	if cover != 0 {
+		call(pDestroyWindow, cover)
+		cover = 0
 	}
 }
 

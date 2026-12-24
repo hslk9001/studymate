@@ -217,3 +217,29 @@ func TestZzKeys(t *testing.T) {
 	fg := windows.GetForegroundWindow()
 	fmt.Println("ZZ fg", exeOfPid(windowPid(fg)), windowText(fg))
 }
+
+func TestZzStore(t *testing.T) {
+	fg, wins := collectWindows(0)
+	fmt.Println("ZZ fg", fg)
+	for _, w := range wins {
+		fmt.Printf("ZZ win %+v class=%s frame=%s\n", w, className(windows.HWND(uintptr(w.Hwnd))), exeOfPid(windowPid(windows.HWND(uintptr(w.Hwnd)))))
+	}
+}
+
+func TestZzDesk(t *testing.T) {
+	var lock windows.HWND
+	for _, h := range topWindows() {
+		if exeOfPid(windowPid(h)) == "studymatepc.exe" && className(h) == "webview" {
+			lock = h
+		}
+	}
+	fmt.Println("ZZ lock", lock, "cloaked", isCloaked(lock), "fg", windows.GetForegroundWindow() == lock)
+	for _, k := range [][]uintptr{{0x5B, 0x11, 'D'}, {0x5B, 0x11, 0x25}, {0x5B, 0x11, 0x27}, {0x5B, 0x09}, {0x5B, 'R'}, {0x5B, 'D'}, {0x5B, 'X'}, {0x5B, 'A'}, {0x5B}} {
+		press(k...)
+		for i := 0; i < 3; i++ {
+			fg := windows.GetForegroundWindow()
+			fmt.Printf("ZZ %x +%ds cloaked=%v lockfg=%v fg=%s|%s\n", k, i+1, isCloaked(lock), fg == lock, exeOfPid(windowPid(fg)), className(fg))
+			time.Sleep(time.Second)
+		}
+	}
+}
