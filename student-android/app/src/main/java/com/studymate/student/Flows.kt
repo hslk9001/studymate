@@ -291,6 +291,8 @@ object Flows {
             s.copy(progress = s.progress + (key to cur.copy(quizState = "skipped")))
         }
         Remote.event("quiz_skipped", "「${item.title}」 퀴즈를 못 풀고 넘어갔어요: $reason", mapOf("itemId" to item.id), now)
+        // 와이파이를 끄고 매번 건너뛰어도 선생님이 알게
+        Remote.push("⏭️ ${Store.current.settings.studentName}: ${item.title} 퀴즈를 건너뛰었어요", reason, 3)
         Sync.kick(ctx)
     }
 

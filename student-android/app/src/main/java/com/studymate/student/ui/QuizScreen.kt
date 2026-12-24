@@ -89,7 +89,7 @@ fun QuizScreen(itemId: String, nav: Nav) {
                             nav.home()
                         })
                     }
-                    if (l.canSkip) Text("건너뛰면 선생님한테 기록이 남아요.", fontSize = 14.sp, color = C.Muted)
+                    if (l.canSkip) Text("건너뛰면 선생님이 알게 돼요.", fontSize = 14.sp, color = C.Muted)
                 }
                 res != null -> {
                     Section(container = if (res.score * 2 >= res.total) C.OkSoft else C.WarnSoft) {

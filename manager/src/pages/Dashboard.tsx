@@ -24,6 +24,7 @@ const EVENT_TAG: Record<string, [string, string]> = {
   app_started: ['연결', 'ok'],
   unpaired: ['연결 끊김', 'bad'],
   missed: ['놓침', 'warn'],
+  quiz_skipped: ['건너뜀', 'warn'],
   started: ['시작', ''],
 };
 
