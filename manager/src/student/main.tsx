@@ -1,4 +1,4 @@
-import { render } from 'preact';
+import { mount } from '../mount';
 import { StudentApp } from './StudentApp';
 import '../styles.css';
 import './student.css';
@@ -6,7 +6,7 @@ import '../glass.css';
 import '../apple.css';
 import { watchForUpdates } from '../update';
 
-render(<StudentApp />, document.getElementById('app')!);
+mount(<StudentApp />);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});

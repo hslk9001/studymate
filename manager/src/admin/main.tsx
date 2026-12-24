@@ -1,4 +1,4 @@
-import { render } from 'preact';
+import { mount } from '../mount';
 import { AdminApp } from './AdminApp';
 import '../styles.css';
 import '../glass.css';
@@ -6,6 +6,6 @@ import '../apple.css';
 import './admin.css';
 import { watchForUpdates } from '../update';
 
-render(<AdminApp />, document.getElementById('app')!);
+mount(<AdminApp />);
 
 watchForUpdates('../version.json');
