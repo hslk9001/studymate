@@ -29,7 +29,7 @@ import android.widget.TextView
  * - 목록에 없는 앱은 AI에게 한 번 물어본다 (AppJudge).
  * - 맨 앞 앱만이 아니라 함께 보이는 창(분할 화면의 옆 칸, 유튜브 같은 작은 창, 떠다니는 팝업 플레이어, 이어 놓은 모니터)도 본다.
  * - 되돌릴 수 없는 창(「앱 고정」을 켜 둔 앱, 삼성 팝업 화면)은 가림판으로 덮는다.
- * 화면 내용은 읽지 않는다. 지금 화면에 뜬 앱의 이름(패키지)만 본다.
+ * 화면 내용은 읽지 않는다. 지금 화면에 뜬 앱의 이름(패키지)만 본다. (예외: 잠긴 동안 열어 준 설정 앱에 우리 이름이 보이는지, showsUs)
  */
 class GuardAccessibilityService : AccessibilityService() {
     companion object {
@@ -191,13 +191,23 @@ class GuardAccessibilityService : AccessibilityService() {
                 .map { w -> Rect().also { w.getBoundsInScreen(it); it.top += handle } }.filter { !it.isEmpty }.toSet(),
         )
         val next = beside.values.filter { it > now }.minOrNull()?.let { it - now }
-        val soon = if (pinned || shade || covers.isNotEmpty()) COVER_CHECK_MS else null // 손가락으로 붙들고 있는 알림창은 한 번에 안 닫힌다
+        // 손가락으로 붙들고 있는 알림창은 한 번에 안 닫히고, 설정 앱은 화면이 바뀌어도 알려 주지 않을 때가 있다
+        val soon = if (pinned || shade || covers.isNotEmpty() || (locked && clock < st.settingsAllowedUntil)) COVER_CHECK_MS else null
         listOfNotNull(next, soon).minOrNull()?.let { ui.postDelayed(recheck, it) }
     }
 
     /** 따지지 않는 앱: 전화·시스템 화면, 그리고 앱 화면은 없이 글자판만 떠 있는 키보드 */
     private fun aside(pkg: String) = Policy.isAlwaysAllowed(applicationContext, pkg) || (Policy.isKeyboard(applicationContext, pkg) &&
         windows.none { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == pkg })
+
+    /** 와이파이를 고치라고 열어 준 설정 앱에서 우리 이름이 보이면 지킴이를 끄러 간 것이다 (접근성 목록, 앱 정보, 권한 화면) */
+    private fun showsUs(pkg: String) = windows.any { w ->
+        w.root?.let { it.packageName?.toString() == pkg && mentions(it, getString(R.string.app_name)) } == true
+    }
+
+    /** findAccessibilityNodeInfosByText 는 새 안드로이드의 설정 화면(Compose)에서 아무것도 못 찾는다 */
+    private fun mentions(n: AccessibilityNodeInfo, word: String): Boolean =
+        n.text?.contains(word) == true || (0 until n.childCount).any { i -> n.getChild(i)?.let { mentions(it, word) } == true }
 
     /** 지금 보면 안 되는 앱이면 되돌리고 true */
     private fun judge(pkg: String): Boolean {
@@ -207,7 +217,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (st.pairing == null || !st.setupDone) return false
         val now = Clock.now()
         if (Policy.locked(st, now)) {
-            if (Policy.isSettings(pkg) && now < st.settingsAllowedUntil) return false
+            if (Policy.isSettings(pkg) && now < st.settingsAllowedUntil && !showsUs(pkg)) return false
             bringBack("")
             return true
         }

@@ -102,6 +102,8 @@ class GuardWindowsTest {
                 pairing = Pairing("demo", "demo", "f".repeat(24), mode = mode), deviceId = "t", setupDone = true,
                 settings = Settings(aiAppCheck = false, distractionLockThreshold = 3),
                 schedules = mapOf(day to Schedule(day, listOf(ScheduleItem("a", "00:00", "24:00", "수학", "수학", kind = kind)))),
+                // 선생님이 잠근 것까지 넣어 둔다: 앞 시험이 부른 동기화가 뒤늦게 돌아도 그대로 잠겨 있게
+                command = if (locked) com.studymate.core.Command(manualLock = com.studymate.core.ManualLock(locked = true)) else com.studymate.core.Command(),
                 lockReasons = if (locked) listOf(LockReason(type = "manual")) else emptyList(),
             )
         }
@@ -389,6 +391,24 @@ class GuardWindowsTest {
         open(false)
         later(5_000)
         assertEquals(2, closes())
+    }
+
+    /** 「와이파이 연결」로 연 설정 앱에서 지킴이를 끄는 화면으로 가면 되돌린다 */
+    @Test
+    fun wifiButtonDoesNotOpenTheWayToTurnUsOff() {
+        val settings = "com.android.settings"
+        val page = AccessibilityNodeInfo().apply { packageName = settings }
+        fun row(name: String) = shadowOf(page).addChild(AccessibilityNodeInfo().apply { text = name })
+        val win = AccessibilityWindowInfo().also { shadowOf(it).apply { setType(AccessibilityWindowInfo.TYPE_APPLICATION); setRoot(page) } }
+        study(locked = true)
+        Flows.allowWifiSettings()
+        row("Wi-Fi")
+        show(settings, win)
+        later(3_000)
+        assertNull("와이파이 화면은 둔다", shadowOf(guard).nextStartedActivity)
+        row("스터디메이트 지킴이")
+        later(2_000)
+        assertNotNull(shadowOf(guard).nextStartedActivity)
     }
 
     /** 잠긴 채로 접근성 서비스를 꺼도 잠금 화면이 돌아온다. 통화 중이거나 방금 「와이파이 연결」을 눌렀으면 기다리고, 그 단추를 이어서 눌러도 늘어나지 않는다 */
