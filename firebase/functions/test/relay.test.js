@@ -75,6 +75,8 @@ test('only what our apps send reaches the AI company', () => {
   assert.equal(c.body.max_tokens, 16000);
   assert.deepEqual(c.body.output_config, { effort: 'low', format: { type: 'json_schema' } });
   assert.ok(c.inTok > 5000 && c.inTok < 6000); // 사진 한 장 + 글 (사진 글자 수로 세지 않는다)
+  const rare = cleanBody('claude', Buffer.from(JSON.stringify({ model: 'm', messages: [{ role: 'user', content: '뷁'.repeat(1000) }] })));
+  assert.ok(rare.inTok >= 3000); // 드문 글자는 하나가 3토큰까지 된다
 
   const o = cleanBody('openai', raw({ model: 'm', input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'data:image/jpeg;base64,AAAA' }] }], stream: true, background: true, store: true, previous_response_id: 'r', tools: [], max_output_tokens: 8000, reasoning: { effort: 'low' }, text: {} }));
   assert.deepEqual(Object.keys(o.body).sort(), ['input', 'max_output_tokens', 'model', 'reasoning', 'store', 'text']);

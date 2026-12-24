@@ -147,7 +147,7 @@ object Qna {
             fs.listRecent("qna", "createdAt", KEEP).mapNotNull { (id, d) ->
                 val text = d.data ?: return@mapNotNull null
                 try {
-                    AppJson.decodeFromString<Question>(text).let { if (it.id.isBlank()) it.copy(id = id) else it }
+                    AppJson.decodeFromString<Question>(text).copy(id = id)
                 } catch (e: Exception) {
                     null
                 }

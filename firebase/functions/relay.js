@@ -194,10 +194,12 @@ export function cleanBody(provider, raw) {
       generationConfig: { ...only(j.generationConfig, ['responseMimeType', 'responseJsonSchema', 'thinkingConfig']), maxOutputTokens: maxOut },
     };
   }
-  // 사진을 뺀 글자 하나를 토큰 하나로 친다 (보통은 이보다 적다). 칸 이름으로 빼면 답 모양(schema)에 같은 이름을 만들어 긴 글을 숨길 수 있다
-  const chars = JSON.stringify(body).length - images.reduce((n, d) => n + d.length, 0);
-  if (chars > MAX_CHARS) return null;
-  return { body, maxOut, inTok: chars + images.length * IMAGE_TOKENS };
+  // 사진을 뺀 글의 길이. 칸 이름으로 빼면 답 모양(schema)에 같은 이름을 만들어 긴 글을 숨길 수 있다
+  const text = JSON.stringify(body);
+  const pics = images.reduce((n, d) => n + Buffer.byteLength(d), 0);
+  if (text.length - images.reduce((n, d) => n + d.length, 0) > MAX_CHARS) return null;
+  // 1바이트를 토큰 하나로 친다: 드문 글자는 하나가 3토큰까지 되기도 해서, 글자 수로 치면 한꺼번에 불러 한도를 넘길 수 있다
+  return { body, maxOut, inTok: Buffer.byteLength(text) - pics + images.length * IMAGE_TOKENS };
 }
 
 /** 회사가 준 오류를 기기로 넘겨도 되는지. 키·조직 이름이 섞여 나올 수 있어서, 요청 모양 오류(400)만 넘긴다 */
