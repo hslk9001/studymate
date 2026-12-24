@@ -64,6 +64,8 @@ data class LocalState(
     val hashes: List<HashRec> = emptyList(),
     val protections: Protections = Protections(),
     val protectionsKnown: Boolean = false,
+    /** 「USB 디버깅」이 켜진 것을 이미 알렸다 */
+    val debugTold: Boolean = false,
     val lastStatusAt: Long = 0,
     val lastStatusKey: String = "",
     val lastUnlockRequestAt: Long = 0,

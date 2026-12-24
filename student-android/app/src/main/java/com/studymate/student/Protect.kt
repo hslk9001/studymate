@@ -50,6 +50,15 @@ object Protect {
         else -> p.accessibility && p.deviceAdmin && p.overlay && p.notifications
     }
 
+    /** 컴퓨터를 이어서 지킴이를 끄거나 권한을 뺄 수 있는 상태 */
+    fun debugging(ctx: Context) = listOf(Settings.Global.ADB_ENABLED, "adb_wifi_enabled").any {
+        try {
+            Settings.Global.getInt(ctx.contentResolver, it, 0) != 0
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
     fun accessibilityOn(ctx: Context): Boolean {
         val me = ComponentName(ctx, GuardAccessibilityService::class.java)
         val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -167,10 +176,10 @@ object Policy {
     @Volatile private var imePkgs: Set<String> = emptySet()
     @Volatile private var imeAt = 0L
 
-    fun isAlwaysAllowed(ctx: Context, pkg: String): Boolean {
-        if (pkg == ctx.packageName || pkg in ALWAYS_ALLOWED) return true
-        return pkg in imePackages(ctx)
-    }
+    fun isAlwaysAllowed(ctx: Context, pkg: String) = pkg == ctx.packageName || pkg in ALWAYS_ALLOWED
+
+    /** 켜 둔 키보드의 앱인지. 글자판만 봐준다: 키보드 기능을 곁들인 브라우저나 게임도 있다 */
+    fun isKeyboard(ctx: Context, pkg: String) = pkg in imePackages(ctx)
 
     fun isSettings(pkg: String) = pkg in SETTINGS_PKGS
 
@@ -272,7 +281,9 @@ object Policy {
         if (now - homeAt > 60_000) {
             homePkgs = try {
                 val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                ctx.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.toSet()
+                // 새로 깐 홈 화면 앱은 여느 앱처럼 따진다 (홈 기능을 곁들인 게임이나 브라우저도 있다)
+                ctx.packageManager.queryIntentActivities(i, 0).map { it.activityInfo }
+                    .filter { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }.map { it.packageName }.toSet()
             } catch (e: Exception) {
                 homePkgs
             }
@@ -326,7 +337,7 @@ object Policy {
         val byAi = if (st.settings.aiAppCheck) st.aiApps.values.filter { it.entertainment }.map { it.app }.toSet() else emptySet()
         return installed.filter { ai ->
             val p = ai.packageName
-            p != ctx.packageName && p !in allowed && !isAlwaysAllowed(ctx, p) && (listed(ctx, st, p) || p in byAi ||
+            p != ctx.packageName && p !in allowed && !isAlwaysAllowed(ctx, p) && !isKeyboard(ctx, p) && (listed(ctx, st, p) || p in byAi ||
                 (st.settings.blockGames && (ai.category == ApplicationInfo.CATEGORY_GAME)))
         }.map { it.packageName }.sorted()
     }

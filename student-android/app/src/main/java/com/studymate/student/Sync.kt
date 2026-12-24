@@ -493,6 +493,9 @@ object Sync {
             }
             if (back.isNotEmpty()) Remote.event("protection", "${josa(back.joinToString(", "), "이", "가")} 다시 켜졌어요")
         }
+        val adb = st.setupDone && st.strong && Protect.debugging(ctx)
+        if (adb && !st.debugTold) reportTamper(ctx, "USB 디버깅이 켜져 있어요. 컴퓨터를 이어서 지킴이를 끌 수 있으니 설정 → 개발자 옵션을 꺼 주세요")
+        if (adb != st.debugTold) Store.update { it.copy(debugTold = adb) }
         if (p.deviceOwner && (!old.deviceOwner || !st.protectionsKnown)) Protect.applyOwnerPolicies(ctx)
         if (p != old || !st.protectionsKnown) Store.update { it.copy(protections = p, protectionsKnown = true) }
     }

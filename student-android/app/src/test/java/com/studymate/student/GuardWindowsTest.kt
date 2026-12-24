@@ -365,10 +365,43 @@ class GuardWindowsTest {
         later(61_000)
         assertTrue(Protect.accessibilityStuck(app))
         assertEquals(false, Protect.check(app).accessibility)
-        Store.update { it.copy(protections = it.protections.copy(accessibility = true), protectionsKnown = true) }
+        kotlinx.coroutines.runBlocking { Sync.tick(app) } // 앞에서 부른 동기화가 뒤에서 돌다가 아래에서 바꾼 것을 덮어쓰지 않게 먼저 자리를 잡는다
         Outbox.clear()
+        Store.update { it.copy(protections = it.protections.copy(accessibility = true), protectionsKnown = true) }
         kotlinx.coroutines.runBlocking { Sync.tick(app) }
         assertEquals(1, java.io.File(Store.filesDir, "outbox").listFiles().orEmpty().count { "멈췄어요" in it.readText() && "tamper" in it.readText() })
+    }
+
+    /** 키보드로 켜 둔 앱이라도 글자판이 아니라 앱 화면을 열면 여느 앱처럼 막는다 */
+    @Test
+    fun keyboardAppIsAllowedOnlyAsAKeyboard() {
+        val imm = shadowOf(guard.getSystemService(android.view.inputmethod.InputMethodManager::class.java))
+        imm.setEnabledInputMethodInfoList(listOf(android.view.inputmethod.InputMethodInfo(youtube, "Ime", "", null)))
+        later(61_000)
+        val keys = window(youtube).also { shadowOf(it).setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD) }
+        show(youtube, window(book), keys)
+        later(2_000)
+        assertEquals("글자판은 놔둔다", 0, count())
+        study(locked = true)
+        show(youtube, window(guard.packageName), keys)
+        assertNull("잠금 화면에서 글을 쓸 수 있다", shadowOf(guard).nextStartedActivity)
+        study()
+        show(youtube, window(youtube), keys)
+        assertEquals(1, count())
+        imm.setEnabledInputMethodInfoList(emptyList())
+        later(61_000)
+        assertEquals("1분 동안 기억한 것도 비운다 (다른 시험에 남지 않게)", false, Policy.isKeyboard(guard, youtube))
+    }
+
+    @Test
+    fun usbDebuggingIsReportedOnceUntilItIsTurnedOff() {
+        val app = RuntimeEnvironment.getApplication()
+        fun told(on: Int): Int {
+            android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.ADB_ENABLED, on)
+            kotlinx.coroutines.runBlocking { Sync.tick(app) }
+            return java.io.File(Store.filesDir, "outbox").listFiles().orEmpty().count { "USB 디버깅" in it.readText() && "tamper" in it.readText() }
+        }
+        assertEquals(listOf(0, 1, 1, 1, 2), listOf(told(0), told(1), told(1), told(0), told(1)))
     }
 
     @Test

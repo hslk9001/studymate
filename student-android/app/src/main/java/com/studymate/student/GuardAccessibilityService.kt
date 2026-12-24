@@ -143,7 +143,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val front = (if (pinned) foreground() else null) ?: event
         var stuck = false
         if (front != null) {
-            if (front == packageName || !Policy.isAlwaysAllowed(applicationContext, front)) foregroundPkg = front
+            if (front == packageName || !aside(front)) foregroundPkg = front
             stuck = judge(front) && pinned
         }
         if (!locked && (!st.monitors || Policy.activeFocus(st, clock) == null)) {
@@ -187,10 +187,14 @@ class GuardAccessibilityService : AccessibilityService() {
         listOfNotNull(next, soon).minOrNull()?.let { ui.postDelayed(recheck, it) }
     }
 
+    /** 따지지 않는 앱: 전화·시스템 화면, 그리고 앱 화면은 없이 글자판만 떠 있는 키보드 */
+    private fun aside(pkg: String) = Policy.isAlwaysAllowed(applicationContext, pkg) || (Policy.isKeyboard(applicationContext, pkg) &&
+        windows.none { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == pkg })
+
     /** 지금 보면 안 되는 앱이면 되돌리고 true */
     private fun judge(pkg: String): Boolean {
         val ctx: Context = applicationContext
-        if (Policy.isAlwaysAllowed(ctx, pkg)) return false
+        if (aside(pkg)) return false
         val st = Store.current
         if (st.pairing == null || !st.setupDone) return false
         val now = Clock.now()
