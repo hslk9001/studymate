@@ -231,7 +231,10 @@ async function admin(req, res) {
   const send = (code, o) => res.status(code).type('application/json').send(JSON.stringify(o));
   const me = await signedIn(req);
   if (!me) return send(401, { error: '구글로 다시 로그인해 주세요.' });
-  if (!isOperator(me, OPERATOR_EMAIL.value())) return send(403, { error: '이 계정은 운영자가 아니에요.' });
+  if (!isOperator(me, OPERATOR_EMAIL.value())) {
+    logger.warn('admin denied', { by: me.uid, path: req.path });
+    return send(403, { error: '이 계정은 운영자가 아니에요.' });
+  }
   // 켜 둔 채 잃어버린 기기에서 들어오지 못하게 하루에 한 번은 다시 로그인한다
   if (Date.now() / 1000 - me.auth_time > 24 * 3600) return send(401, { error: '로그인한 지 하루가 지났어요. 구글로 다시 로그인해 주세요.' });
   try {
@@ -239,7 +242,7 @@ async function admin(req, res) {
     const out = await adminApi({ db, auth: getAuth(), offered, defaultCapUsd: defaultCap(), totalCapUsd: totalCap() }, me, req.method, req.path, req.query, req.body);
     if (req.method === 'POST') {
       cache.clear();
-      logger.info('admin', { path: req.path, uid: req.body?.uid, fid: req.body?.fid, on: req.body?.on });
+      logger.info('admin', { by: me.uid, path: req.path, uid: req.body?.uid, fid: req.body?.fid, on: req.body?.on, capUsd: req.body?.capUsd });
     }
     return send(200, out);
   } catch (e) {
