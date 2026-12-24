@@ -141,7 +141,7 @@ func TestNoBlockingOutsideStudy(t *testing.T) {
 func TestEnforceKillsBlockedAppsAndTaskManagerWhenLocked(t *testing.T) {
 	now := at(9, 10)
 	g, p := newTestGuard(t, &now)
-	p.running = []string{"steam.exe", "hwp.exe", "taskmgr.exe", "explorer.exe"}
+	p.running = []string{"steam.exe", "hwp.exe", "taskmgr.exe", "explorer.exe", "Widgets.exe"}
 	g.Enforce()
 	if strings.Join(p.killed, ",") != "steam.exe" {
 		t.Fatalf("공부 시간엔 게임만 끈다: %v", p.killed)
@@ -152,8 +152,8 @@ func TestEnforceKillsBlockedAppsAndTaskManagerWhenLocked(t *testing.T) {
 	g.st.Command.ManualLock = model.ManualLock{Locked: true}
 	p.running = append(p.running, "steam.exe")
 	g.Enforce()
-	if !strings.Contains(strings.Join(p.killed, ","), "taskmgr.exe") {
-		t.Fatalf("잠겨 있으면 작업 관리자도 끈다: %v", p.killed)
+	if k := strings.Join(p.killed, ","); !strings.Contains(k, "taskmgr.exe") || !strings.Contains(k, "Widgets.exe") {
+		t.Fatalf("잠겨 있으면 작업 관리자와 위젯 판도 끈다: %v", p.killed)
 	}
 	for _, k := range p.killed {
 		if k == "explorer.exe" || k == "hwp.exe" {

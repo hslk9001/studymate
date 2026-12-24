@@ -691,7 +691,8 @@ func nonNil(r []model.LockReason) []model.LockReason {
 
 // ---------------------------------------------------------------- 3초마다: 차단, 안내
 
-const gameBar = "gamebar.exe"
+// overlays: 잠금 화면보다 위에 뜰 수 있는 윈도우 부품. 게임 바(고정한 위젯)와 위젯 판(Win+W, 뉴스와 동영상)
+var overlays = []string{"gamebar.exe", "widgets.exe", "widgetboard.exe"}
 
 // Enforce: 집중 시간에 막을 프로그램을 끄고, 일정 시작/끝 안내를 만든다. 인터넷 없이도 돈다.
 func (g *Guard) Enforce() {
@@ -708,10 +709,10 @@ func (g *Guard) Enforce() {
 	var match func(string) bool
 	switch {
 	case out.Locked:
-		// 잠겨 있을 때: 막을 프로그램 + 작업 관리자 (잠금 화면을 끄지 못하게) + 게임 바 (고정한 위젯은 잠금 화면보다 위에 뜬다)
+		// 잠겨 있을 때: 막을 프로그램 + 작업 관리자 (잠금 화면을 끄지 못하게) + 게임 바와 위젯 판
 		match = func(exe string) bool {
 			e := policy.NormExe(exe)
-			return policy.BlockedApp(s, exe) || e == "taskmgr.exe" || e == gameBar
+			return policy.BlockedApp(s, exe) || e == "taskmgr.exe" || slices.Contains(overlays, e)
 		}
 	case out.Focus != nil && s.PcBlockDuringStudy:
 		match = func(exe string) bool { return policy.BlockedApp(s, exe) }
@@ -726,7 +727,7 @@ func (g *Guard) Enforce() {
 	defer g.mu.Unlock()
 	now := g.now()
 	for _, exe := range killed {
-		if policy.NormExe(exe) == gameBar && !policy.BlockedApp(s, exe) {
+		if slices.Contains(overlays, policy.NormExe(exe)) && !policy.BlockedApp(s, exe) {
 			continue // 뒤에서 늘 도는 프로그램이라 학생이 켠 것이 아닐 수 있다
 		}
 		g.st.Activity.MarkBlocked(now, exe, "")
