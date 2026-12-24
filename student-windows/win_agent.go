@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 
@@ -459,6 +461,7 @@ func newWebUI(bind map[string]any) *webUI {
 	u := &webUI{w: w, hwnd: windows.HWND(uintptr(w.Window()))}
 	hideWindow(u.hwnd)
 	subclass(u.hwnd)
+	noBrowserKeys(w)
 	for name, f := range bind {
 		_ = w.Bind(name, f)
 	}
@@ -475,6 +478,28 @@ func newWebUI(bind map[string]any) *webUI {
 	_ = w.Bind("smAlive", func() { u.unheard = 0 })
 	w.SetHtml(uiHTML)
 	return u
+}
+
+// noBrowserKeys: 브라우저 단축키(내려받기, 찾기, Shift+Esc 작업 관리자 등)를 끈다. ui.html 에서도 막지만 그쪽은 화면이 멈추면 듣지 못한다.
+// go-webview2 가 설정을 내주지 않아서 안쪽 것을 꺼내 쓴다
+func noBrowserKeys(w webview2.WebView) {
+	f := reflect.ValueOf(w).Elem().FieldByName("browser")
+	if !f.IsValid() {
+		log.Print("브라우저 단축키를 못 끔: go-webview2 가 바뀜")
+		return
+	}
+	c, ok := reflect.NewAt(f.Type(), f.Addr().UnsafePointer()).Elem().Interface().(*edge.Chromium)
+	if !ok {
+		log.Print("브라우저 단축키를 못 끔: go-webview2 가 바뀜")
+		return
+	}
+	set, err := c.GetSettings()
+	if err == nil {
+		err = set.PutAreBrowserAcceleratorKeysEnabled(false)
+	}
+	if err != nil {
+		log.Printf("브라우저 단축키를 못 끔: %v", err)
+	}
 }
 
 // ping: WebView2 는 따로 도는 프로그램이라 그것만 꺼지면 잠금 화면이 빈 화면으로 남는다. 10초마다 물어봐서 1분 동안 대답이 없으면 끝낸다 (서비스가 다시 켠다)
