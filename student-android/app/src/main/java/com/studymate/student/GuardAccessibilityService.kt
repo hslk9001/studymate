@@ -2,6 +2,7 @@ package com.studymate.student
 
 import android.accessibilityservice.AccessibilityService
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -165,8 +166,9 @@ class GuardAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             return
         }
-        // 비서 화면(서클 투 서치, 전원 버튼 길게 누르기)은 우리 화면을 띄워도 그 위에 남아 검색이 된다. 뒤로 가기를 받으면 닫힌다
-        val helper = locked && wins.any { w ->
+        // 비서 화면(서클 투 서치, 전원 버튼 길게 누르기)은 우리 화면을 띄워도 그 위에 남아 검색이 된다. 뒤로 가기를 받으면 닫힌다.
+        // 태블릿 자체의 잠금 화면에서는 보내지 않는다 (지문·비밀번호 창이 닫힌다)
+        val helper = locked && !getSystemService(KeyguardManager::class.java).isKeyguardLocked && wins.any { w ->
             w.isFocused && w.type != AccessibilityWindowInfo.TYPE_APPLICATION && w.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
                 w.root?.packageName?.let { !aside(it.toString()) } == true
         } && performGlobalAction(GLOBAL_ACTION_BACK)
