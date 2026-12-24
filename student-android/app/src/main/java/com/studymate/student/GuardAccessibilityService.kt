@@ -165,6 +165,11 @@ class GuardAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             return
         }
+        // 비서 화면(서클 투 서치, 전원 버튼 길게 누르기)은 우리 화면을 띄워도 그 위에 남아 검색이 된다. 뒤로 가기를 받으면 닫힌다
+        val helper = locked && wins.any { w ->
+            w.isFocused && w.type != AccessibilityWindowInfo.TYPE_APPLICATION && w.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                w.root?.packageName?.let { !aside(it.toString()) } == true
+        } && performGlobalAction(GLOBAL_ACTION_BACK)
         val now = SystemClock.elapsedRealtime()
         // 떠다니는 창(TYPE_SYSTEM)은 잠금 화면이 스스로 숨긴다 (MainActivity.updateLockTask)
         val side = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || (!locked && it.type == AccessibilityWindowInfo.TYPE_SYSTEM) }
@@ -192,7 +197,7 @@ class GuardAccessibilityService : AccessibilityService() {
         )
         val next = beside.values.filter { it > now }.minOrNull()?.let { it - now }
         // 손가락으로 붙들고 있는 알림창은 한 번에 안 닫히고, 설정 앱은 화면이 바뀌어도 알려 주지 않을 때가 있다
-        val soon = if (pinned || shade || covers.isNotEmpty() || (locked && clock < st.settingsAllowedUntil)) COVER_CHECK_MS else null
+        val soon = if (pinned || shade || helper || covers.isNotEmpty() || (locked && clock < st.settingsAllowedUntil)) COVER_CHECK_MS else null
         listOfNotNull(next, soon).minOrNull()?.let { ui.postDelayed(recheck, it) }
     }
 

@@ -393,6 +393,24 @@ class GuardWindowsTest {
         assertEquals(2, closes())
     }
 
+    /** 서클 투 서치 같은 비서 화면은 잠금 화면 위에 남는다. 안드로이드는 그 창의 종류를 -1(모름)로 알려 준다 */
+    @Test
+    fun assistantOverTheLockIsClosed() {
+        fun backs() = shadowOf(guard).globalActionsPerformed.count { it == AccessibilityService.GLOBAL_ACTION_BACK }
+        val google = "com.google.android.googlequicksearchbox"
+        val helper = window(google).also { shadowOf(it).apply { setType(-1); setFocused(true) } }
+        show(google, window(book), helper)
+        assertEquals("공부하면서 물어보는 것은 둔다", 0, backs())
+        study(locked = true)
+        show(google, window(guard.packageName), helper)
+        assertEquals(1, backs())
+        later(1_100)
+        assertEquals("한 번에 안 닫히면 또 누른다", 2, backs())
+        show(guard.packageName, window(guard.packageName).also { shadowOf(it).setFocused(true) })
+        later(5_000)
+        assertEquals("우리 화면은 뒤로 보내지 않는다", 2, backs())
+    }
+
     /** 「와이파이 연결」로 연 설정 앱에서 지킴이를 끄는 화면으로 가면 되돌린다 */
     @Test
     fun wifiButtonDoesNotOpenTheWayToTurnUsOff() {
