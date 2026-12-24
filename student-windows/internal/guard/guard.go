@@ -158,6 +158,8 @@ type Guard struct {
 	aiWG        sync.WaitGroup
 	fgKey       string
 	fgSince     time.Time
+	flips       int // 맨 앞 창이 모르는 것으로 내리 바뀐 횟수
+	flipsAsked  time.Time
 
 	// 브라우저마다 마지막으로 맨 앞에 있던 페이지 제목, 작은 창(PIP)마다 그 창이 처음 보였을 때의 페이지 제목
 	lastPage map[string]string

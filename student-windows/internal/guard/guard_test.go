@@ -3,6 +3,7 @@ package guard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -842,6 +843,33 @@ func TestAIJudgesSiteOnceForWholeSite(t *testing.T) {
 	now = now.Add(31 * time.Second)
 	if r := g.HandleReport(page("자유게시판 - 인벤")); len(r.Minimize) != 0 {
 		t.Fatal("허용 단어가 AI 판단보다 우선")
+	}
+}
+
+// 제목이 계속 움직이는 사이트는 15초를 못 채워도 묻는다. 공부 타이머가 하루 횟수를 다 쓰지는 않게 30분에 한 번만
+func TestAIJudgesSitesWhoseTitleKeepsMoving(t *testing.T) {
+	now := at(9, 0)
+	g, _ := newTestGuard(t, &now)
+	f := &fakeAI{reply: func(t ai.Target) model.AiAppVerdict {
+		return model.AiAppVerdict{Type: "site", App: "다시보기", Label: "다시보기", Entertainment: strings.Contains(t.Title, "다시보기"), Category: "video"}
+	}}
+	g.Classifier = f.classify
+	look := func(from, n int, title string) (minimized int) {
+		for i := from; i < from+n; i++ {
+			w := WindowInfo{Hwnd: 3, Exe: "chrome.exe", Title: fmt.Sprintf("%d %s - Chrome", i, title)}
+			minimized += len(g.HandleReport(Report{Foreground: &w, Windows: []WindowInfo{w}}).Minimize)
+			g.WaitAI()
+			now = now.Add(2 * time.Second)
+		}
+		return
+	}
+	look(0, 300, "초 남음") // 10분
+	if f.n() != 1 {
+		t.Fatalf("타이머는 한 번만: %d", f.n())
+	}
+	now = now.Add(20 * time.Minute)
+	if look(300, 30, "다시보기") == 0 || f.n() != 2 {
+		t.Fatalf("흐르는 제목도 잡는다: %d", f.n())
 	}
 }
 

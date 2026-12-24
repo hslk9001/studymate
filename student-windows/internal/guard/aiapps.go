@@ -23,6 +23,8 @@ const (
 	aiRetryAfter = 10 * time.Minute
 	aiAppDwell   = 5 * time.Second
 	aiPageDwell  = 15 * time.Second
+	aiFlips      = 12               // 제목이 이만큼 내리 바뀌면 그 자리에서 묻는다
+	aiFlipsAgain = 30 * time.Minute // 남은 시간을 제목에 적는 공부 타이머에 하루 횟수를 다 쓰지 않게
 	aiMaxCache   = 300
 )
 
@@ -144,13 +146,22 @@ func (g *Guard) maybeClassifyLocked(s model.Settings, fg WindowInfo, now time.Ti
 		key, dwell = appKey(exe), aiAppDwell
 	}
 	if g.aiVerdictLocked(fg) != nil {
+		g.flips = 0
 		return
 	}
 	if key != g.fgKey {
 		g.fgKey, g.fgSince = key, now
+		// 제목 글자가 흐르거나 깜빡이는 사이트는 한 제목으로 15초를 못 채운다
+		if g.flips++; !t.Site || g.flips < aiFlips || now.Sub(g.flipsAsked) < aiFlipsAgain {
+			return
+		}
+		g.flipsAsked, dwell = now, 0
+	}
+	if now.Sub(g.fgSince) < dwell {
 		return
 	}
-	if now.Sub(g.fgSince) < dwell || g.aiInFlight[key] || now.Sub(g.aiFailedAt[key]) < aiRetryAfter {
+	g.flips = 0
+	if g.aiInFlight[key] || now.Sub(g.aiFailedAt[key]) < aiRetryAfter {
 		return
 	}
 	day := policy.DateKey(now)
