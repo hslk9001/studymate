@@ -4,7 +4,9 @@ import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -57,6 +59,21 @@ object E2ee {
     /** 쓰기 전: PLAIN 이 아닌 글자 필드를 모두 잠근다. 키가 없으면 그대로 */
     fun sealFields(k: ByteArray?, m: Map<String, String>): Map<String, String> =
         if (k == null) m else m.mapValues { (f, v) -> if (f in PLAIN) v else seal(k, f, v) }
+
+    /** 초대 번호를 소문자나 빈칸·줄표를 섞어 넣어도 되게 */
+    fun cleanCode(s: String): String = s.uppercase(java.util.Locale.ROOT).filter { it in 'A'..'Z' || it in '0'..'9' }
+
+    /** 초대 번호로 잠근 키를 푼다 (e2ee.ts 의 wrapKey). 번호가 틀리면 null */
+    fun unwrapKey(w: String, code: String): String? {
+        val parts = w.removePrefix("w1:").split('.')
+        if (!w.startsWith("w1:") || parts.size != 2 || code.isEmpty()) return null
+        return try {
+            val spec = PBEKeySpec(code.toCharArray(), Base64.getUrlDecoder().decode(parts[0].pad()), 600_000, 256)
+            open(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "wrap", PREFIX + parts[1])?.takeIf { keyOf(it) != null }
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
 
     private fun String.pad(): String = this + "=".repeat((4 - length % 4) % 4)
 }

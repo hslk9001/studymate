@@ -363,6 +363,11 @@ class NetworkTest {
         g.deleteInvite(s)
         val r4 = server.takeRequest()
         assertEquals("DELETE /v1/projects/proj/databases/(default)/documents/invites/kid@example.com Bearer FBTOKEN", "${r4.method} ${r4.path} ${r4.getHeader("Authorization")}")
+        // 암호화한 사람의 초대: 공간 id 가 to 에 있고 키는 초대 번호로 푼 것을 쓴다
+        val locked = AppJson.encodeToString(Invite(name = "김과외", to = "t".repeat(28), wk = "w1:a.b"))
+        server.enqueue(MockResponse().setBody("""{"fields":{"data":{"stringValue":${AppJson.encodeToString(kotlinx.serialization.serializer<String>(), locked)}}}}"""))
+        val lp = g.pairing(g.invite(s)!!, "KEY")
+        assertEquals("t".repeat(28) to "KEY", lp.fid to lp.key)
         server.shutdown()
     }
 

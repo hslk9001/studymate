@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studymate.core.E2ee
 import com.studymate.core.Invite
 import com.studymate.student.Flows
 import kotlinx.coroutines.CompletableDeferred
@@ -52,12 +53,35 @@ fun PairScreen() {
         )
     }
 
+    var askNumber by remember { mutableStateOf<Pair<Boolean, CompletableDeferred<String?>>?>(null) }
+    var number by remember { mutableStateOf("") }
+    askNumber?.let { (wrong, answer) ->
+        val reply = { n: String? -> askNumber = null; answer.complete(n); Unit }
+        AlertDialog(
+            onDismissRequest = {}, // 번호를 보러 다녀오다 밖을 눌러도 닫히지 않게
+            title = { Text("초대 번호를 넣어 주세요") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("선생님에게 받은 10글자예요. 이 번호가 있어야 암호로 잠근 기록이 열려요.")
+                    OutlinedTextField(value = number, onValueChange = { number = it }, label = { Text("초대 번호") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (wrong) Text("번호가 맞지 않아요. 가장 최근에 받은 번호인지 확인해 주세요.", color = C.Bad)
+                }
+            },
+            confirmButton = { TextButton({ reply(number) }, enabled = E2ee.cleanCode(number).length == 10) { Text("연결하기") } },
+            dismissButton = { TextButton({ reply(null) }) { Text("취소") } },
+        )
+    }
+
     fun google() {
         if (busy) return
         busy = true
         error = ""
         scope.launch {
-            val err = Flows.googleSignIn(ctx) { inv -> CompletableDeferred<Boolean?>().also { invite = inv to it }.await() }
+            val err = Flows.googleSignIn(
+                ctx,
+                confirm = { inv -> CompletableDeferred<Boolean?>().also { invite = inv to it }.await() },
+                askNumber = { wrong -> CompletableDeferred<String?>().also { askNumber = wrong to it }.await() },
+            )
             busy = false
             if (err != null) error = err
         }

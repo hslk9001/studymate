@@ -1,7 +1,7 @@
 // node --test src/e2ee.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bytesToB64url, keyOf, newKey, open, seal, sealFields, unwrapKey, wrapKey } from './e2ee.ts';
+import { bytesToB64url, cleanCode, keyOf, newInviteCode, newKey, open, seal, sealFields, unwrapKey, wrapKey } from './e2ee.ts';
 
 // 태블릿 E2eeTest.kt, PC e2ee_test.go 와 같은 값: 세 곳이 같은 형식인지 확인한다
 const KEY = bytesToB64url(Uint8Array.from({ length: 32 }, (_, i) => i + 1));
@@ -34,6 +34,14 @@ test('검색에 쓰는 필드와 숫자는 그대로 둔다', () => {
   assert.ok(String(o.data).startsWith('e1:'));
   assert.equal(open(k, 'status', o.status), 'open');
   assert.equal(sealFields(null, { data: 'x' }).data, 'x');
+});
+
+test('초대 번호로 감싼 키는 태블릿과 같은 형식이다 (E2eeTest.kt 와 같은 값)', async () => {
+  const code = newInviteCode();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
+  const key = newKey();
+  assert.equal(await unwrapKey(await wrapKey(key, cleanCode(code)), cleanCode(` ${code.toLowerCase().replace('-', ' ')}`)), key);
+  assert.equal(await unwrapKey('w1:lduFclqm4_pUpP8TvYOCPw.BUDbIGa5KG0cpPgjaBGWasI2ik5J4rXBQr8TYMgXJcoXRaeAe2eGQbf-PrXb69-fV8-htOg2-RIA8rVt1rMthCt4SPIc47s', cleanCode('abcde fgh23')), 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA');
 });
 
 test('복구 비밀번호로 키를 감싸고 푼다', async () => {

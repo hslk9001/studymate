@@ -1,4 +1,4 @@
-// 종단간 암호화. 공간(사람·사람 목록)마다 AES-256 키 하나. 키는 연결 코드(QR)로만 오가고 Firebase에는 올라가지 않는다.
+// 종단간 암호화. 공간(사람·사람 목록)마다 AES-256 키 하나. 키는 연결 코드(QR)로 오가고, Firebase에는 비밀번호나 초대 번호로 잠근 것만 올라간다.
 // 문서의 글자 필드를 "e1:" + base64url(nonce 12 | 암호문 | 태그 16) 으로 바꾼다. AAD 는 필드 이름이라 필드끼리 바꿔치기할 수 없다.
 // 같은 형식: 태블릿 core/E2ee.kt, PC internal/remote/e2ee.go
 import { gcm } from '@noble/ciphers/aes.js';
@@ -74,6 +74,15 @@ export function sealFields<T extends Record<string, unknown>>(k: Key | null, o: 
 // 키를 비밀번호로 한 번 더 잠가 users/{uid} 에 둔다. 비밀번호를 모르면 Firebase 주인도 못 푼다.
 
 const ITER = 600_000;
+
+// 학생 구글 메일 초대에도 같은 방식으로 키를 싣는다. 비밀번호 자리에 초대 번호(50비트)를 쓰고, 번호는 선생님이 학생에게 직접 알려 준다.
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 I·O·0·1 을 뺀 32글자
+export function newInviteCode(): string {
+  const s = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => CODE_CHARS[b & 31]).join('');
+  return `${s.slice(0, 5)}-${s.slice(5)}`;
+}
+/** 소문자나 빈칸·줄표를 섞어 넣어도 되게. 태블릿 E2ee.kt cleanCode 와 같다 */
+export const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 async function passKey(password: string, salt: BufferSource): Promise<Uint8Array> {
   const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);

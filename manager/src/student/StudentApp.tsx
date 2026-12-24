@@ -4,7 +4,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { aiConfig, AiError, draftAnswer, generateQuiz, gradeShort, hasAiKey, judgePhoto, parseSchedulePhoto, setAiUsageListener, type ParsedSchedule } from '../ai';
-import { bakedFirebase, deleteInvite, googleSignIn, myInvite } from '../auth';
+import { bakedFirebase, deleteInvite, googleSignIn, myInvite, type Invite } from '../auth';
+import { cleanCode, unwrapKey } from '../e2ee';
 import { Loading, Modal, Spinner, Toasts } from '../components';
 import { Icon } from '../icons';
 import { isLoginReturn } from '../loginReturn';
@@ -131,6 +132,8 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [locked, setLocked] = useState<Invite | null>(null); // 초대 번호를 넣어야 열리는 초대
+  const [num, setNum] = useState('');
   const fb = bakedFirebase();
   const byCode = () => {
     const p = parsePairingCode(code);
@@ -154,7 +157,22 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
         if (confirm('모르는 사람의 초대면 지울까요?\n\n지우면 아는 선생님이 다시 초대할 수 있어요.')) await deleteInvite(fb, user.email!);
         return;
       }
+      if (inv.wk) return setLocked(inv);
       onDone({ cfg: { projectId: fb.projectId, apiKey: fb.apiKey, fid: inv.fid }, deviceId: randomId(16), name: inv.name, at: Date.now() });
+    } catch (e) {
+      setErr(friendly(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const byNumber = async () => {
+    if (!fb || !locked?.wk || !locked.to) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const key = await unwrapKey(locked.wk, cleanCode(num));
+      if (!key) return setErr('초대 번호가 맞지 않아요. 선생님에게 받은 가장 최근 번호인지 확인해 주세요.');
+      onDone({ cfg: { projectId: fb.projectId, apiKey: fb.apiKey, fid: locked.to, key }, deviceId: randomId(16), name: locked.name, at: Date.now() });
     } catch (e) {
       setErr(friendly(e));
     } finally {
@@ -171,7 +189,25 @@ function Connect({ why, onDone }: { why: string; onDone: (c: Conn) => void }) {
         <h1>스터디메이트</h1>
         {why && <div class="alert warn">{why}</div>}
         <p class="muted">선생님의 관리 앱과 연결해요. 연결하면 오늘 일정, 인증 사진, 복습 문제, 질문하기를 쓸 수 있어요.</p>
-        {fb && (
+        {locked && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void byNumber();
+            }}
+          >
+            <label class="label" for="invite-num">
+              초대 번호
+            </label>
+            <input id="invite-num" value={num} onInput={(e) => setNum((e.target as HTMLInputElement).value)} placeholder="ABCDE-FGH23" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck={false} />
+            <p class="small muted">「{locked.managerName}」 선생님에게 받은 10글자예요. 이 번호가 있어야 암호로 잠근 기록이 열려요.</p>
+            <button class="btn primary block" disabled={busy || cleanCode(num).length !== 10}>
+              연결하기
+            </button>
+            <hr />
+          </form>
+        )}
+        {fb && !locked && (
           <>
             <button class="btn primary big" disabled={busy} onClick={byGoogle}>
               구글로 로그인

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { User } from 'firebase/auth';
 import { useApp } from '../state';
 import { hubCode, saveHubConfig } from '../db';
-import { wrapKey } from '../e2ee';
+import { cleanCode, newInviteCode, wrapKey } from '../e2ee';
 import { type DeviceMode, type Person, type PersonKind, MODE_LABEL, PERSON_KIND_LABEL } from '../types';
 import { QrImage } from '../components';
 import { agoLabel, copyText, josa } from '../util';
@@ -349,6 +349,7 @@ function PersonRow({
   const [kind, setKind] = useState<PersonKind>(p.kind);
   const [mode, setMode] = useState<DeviceMode>(p.defaultMode);
   const [email, setEmail] = useState(p.email ?? '');
+  const [code, setCode] = useState(''); // 방금 만든 초대 번호. 어디에도 저장하지 않는다
   const [devCount, setDevCount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -389,6 +390,7 @@ function PersonRow({
               setKind(p.kind);
               setMode(p.defaultMode);
               setEmail(p.email ?? '');
+              setCode('');
               setEdit(!edit);
             }}
           >
@@ -439,12 +441,8 @@ function PersonRow({
           </button>
 
           <h4>구글 메일로 초대</h4>
-          {p.key ? (
-            <p class="muted small">암호화된 사람은 구글 메일 초대를 쓸 수 없어요. 키가 들어 있는 연결 코드(QR)로 연결해 주세요.</p>
-          ) : (
-            <>
           <p class="muted small">
-            학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」만 눌러도 {p.name}의 기기로 연결돼요. 학생에게는 내 구글 메일이 보여요. (선생님이 구글로 로그인해 있어야 해요)
+            학생의 구글 메일을 넣으면, 학생이 앱에서 「구글로 로그인」{p.key ? '을 누르고 초대 번호를 넣으면' : '만 눌러도'} {p.name}의 기기로 연결돼요. 학생에게는 내 구글 메일이 보여요. (선생님이 구글로 로그인해 있어야 해요)
           </p>
           <div class="row">
             <input type="email" aria-label="학생의 구글 메일" autocomplete="off" placeholder="student@gmail.com" value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
@@ -456,9 +454,17 @@ function PersonRow({
                   const a = await loadAuth();
                   if (!a.validEmail(email)) throw new Error('메일 주소가 맞지 않아요');
                   const u = await signIn();
+                  const fresh = newInviteCode();
                   if (p.email && a.normEmail(p.email) !== a.normEmail(email)) await a.deleteInvite(fb, p.email).catch(() => {});
-                  await a.putInvite(fb, u, email, { fid: p.id, name: p.name, mode: p.defaultMode, managerName, at: Date.now() });
+                  await a.putInvite(fb, u, email, {
+                    ...(p.key ? { fid: '', to: p.id, wk: await wrapKey(p.key, cleanCode(fresh)) } : { fid: p.id }),
+                    name: p.name,
+                    mode: p.defaultMode,
+                    managerName,
+                    at: Date.now(),
+                  });
                   await hub.updatePerson(p.id, { email: a.normEmail(email) });
+                  setCode(p.key ? fresh : '');
                   toast(`${email} 초대를 만들었어요`);
                 })
               }
@@ -475,6 +481,7 @@ function PersonRow({
                     await a.deleteInvite(fb, p.email!);
                     await hub.updatePerson(p.id, { email: '' });
                     setEmail('');
+                    setCode('');
                     toast('초대를 지웠어요 (이미 연결된 기기는 그대로예요)');
                   })
                 }
@@ -483,8 +490,18 @@ function PersonRow({
               </button>
             )}
           </div>
-            </>
+          {p.key && code && (
+            <div class="alert" role="status">
+              <p>
+                초대 번호 <code>{code}</code>{' '}
+                <button class="btn small" onClick={() => copyText(code, toast)}>
+                  복사
+                </button>
+              </p>
+              <p class="small">학생에게 직접 알려 주세요. 운영자와 서버는 이 번호를 몰라서 기록을 열어 볼 수 없어요. 이 창을 닫으면 다시 볼 수 없으니, 잊었으면 「초대 저장」을 다시 눌러 새 번호를 만드세요.</p>
+            </div>
           )}
+          {p.key && p.email && !code && <p class="muted small">초대 번호를 잊었으면 「초대 저장」을 다시 누르세요. 새 번호가 나오고 예전 번호는 못 써요.</p>}
 
           <h4 class="danger-text">삭제</h4>
           <p class="muted small">기기 연결을 끊고 이 사람의 기록을 서버에서 모두 지워요.</p>

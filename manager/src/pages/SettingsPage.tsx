@@ -270,7 +270,7 @@ function DevicesSection() {
         {platform === 'google' && (
           <>
             <p class="small">
-              학생의 구글 메일로 초대해 두면, 학생이 안드로이드 앱이나 학생 웹앱에서 <b>「구글로 로그인」</b>만 눌러도 {person.name}의 기기로 연결돼요. 기본 강도는{' '}
+              학생의 구글 메일로 초대해 두면, 학생이 안드로이드 앱이나 학생 웹앱에서 <b>「구글로 로그인」</b>{person.key ? '을 누르고 초대 번호를 넣으면' : '만 눌러도'} {person.name}의 기기로 연결돼요. 기본 강도는{' '}
               <b>{MODE_LABEL[person.defaultMode]}</b>이에요.
             </p>
             {person.email ? <p class="small">지금 초대: <b>{person.email}</b></p> : <p class="muted small">아직 초대한 메일이 없어요.</p>}

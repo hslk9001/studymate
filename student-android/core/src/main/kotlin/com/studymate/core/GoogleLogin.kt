@@ -18,6 +18,8 @@ data class Invite(
     val fid: String = "", val name: String = "", val mode: String = "", val managerName: String = "", val at: Long = 0,
     /** 초대한 사람의 구글 메일 (Firestore 규칙이 진짜인지 확인한다) */
     val from: String = "",
+    /** 암호화한 사람: fid 대신 공간 id, 그리고 초대 번호로 잠근 키 */
+    val to: String = "", val wk: String = "",
 )
 
 class LoginException(message: String) : IOException(message)
@@ -91,10 +93,10 @@ class GoogleLogin(
             } catch (e: Exception) {
                 return null
             }
-            return inv.takeIf { it.fid.length >= 24 }?.copy(from = fields["from"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "")
+            return inv.takeIf { it.fid.length >= 24 || (it.to.length >= 24 && it.wk.isNotEmpty()) }?.copy(from = fields["from"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "")
         }
     }
 
     /** 초대 → 연결 정보 */
-    fun pairing(inv: Invite) = Pairing(projectId, apiKey, inv.fid, Modes.norm(inv.mode) ?: "", inv.name)
+    fun pairing(inv: Invite, key: String = "") = Pairing(projectId, apiKey, if (inv.wk.isEmpty()) inv.fid else inv.to, Modes.norm(inv.mode) ?: "", inv.name, key)
 }

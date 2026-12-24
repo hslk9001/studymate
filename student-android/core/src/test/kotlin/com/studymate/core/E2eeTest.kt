@@ -36,6 +36,14 @@ class E2eeTest {
     }
 
     @Test
+    fun inviteNumberOpensTheKeyFromTheWeb() {
+        val w = "w1:lduFclqm4_pUpP8TvYOCPw.BUDbIGa5KG0cpPgjaBGWasI2ik5J4rXBQr8TYMgXJcoXRaeAe2eGQbf-PrXb69-fV8-htOg2-RIA8rVt1rMthCt4SPIc47s"
+        val x = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)
+        assertEquals(x, E2ee.unwrapKey(w, E2ee.cleanCode(" abcde-fgh23")))
+        for ((box, code) in listOf(w to "ABCDEFGH24", w to "", "w1:" to "A", "w1:.a" to "A", "w1:!.!" to "A", "x" to "A")) assertNull(E2ee.unwrapKey(box, code))
+    }
+
+    @Test
     fun pairingCarriesKey() {
         val x = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)
         val json = """{"p":"proj","k":"api","f":"${"f".repeat(28)}","x":"$x"}"""

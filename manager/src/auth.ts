@@ -204,6 +204,9 @@ export interface Invite {
   at: number;
   /** 초대한 사람의 구글 메일 (규칙이 진짜인지 확인한다) */
   from?: string;
+  /** 암호화한 사람: fid 는 비우고(키를 모르는 예전 앱이 연결하지 않게) 여기에 공간 id 를, wk 에 초대 번호로 잠근 키를 둔다 */
+  to?: string;
+  wk?: string;
 }
 
 export const normEmail = (e: string) => e.trim().toLowerCase();
