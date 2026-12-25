@@ -516,3 +516,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui -s -w" -o StudyMatePC
 - 데이터: 선생님 공간 `families/{hubId}` 에 `config/people`(사람 목록)·`config/global`(공통 설정)·`config/secrets`, 사람마다 `families/{personId}` 에 일과표·제출물·`qna`·기기 상태. 공통 설정은 저장할 때 사람마다의 `config/settings`·`config/secrets` 로 복사돼요. 기기 관리 강도는 `config/command` 의 `deviceModes`(없으면 연결 코드의 `m`, 그것도 없으면 강하게).
 - AI 호출: Claude 는 매니저 `@anthropic-ai/sdk`, 태블릿 `anthropic-java`, PC `anthropic-sdk-go` (구조화 출력 + 서버 측 fallback). 제미나이는 셋 다 `generateContent` REST 에 `responseJsonSchema`, OpenAI 는 Responses API(`/v1/responses`) 에 `text.format` json_schema(strict) 로 같은 스키마를 써요. 기능별 AI는 설정의 `aiRoutes`(`photo`·`schedule`·`quiz`·`qna`·`apps` → 회사·모델), 사용량은 사람마다 `aiUsage` 컬렉션(`month`, `data`)에 쌓여요.
 - API 키는 코드에 없고, 매니저에서 입력하면 Firestore `config/secrets` 에 저장돼요. 학생 기기도 이 키로 직접 AI를 부르니 꼭 사용 한도를 걸어 두세요.
+
+## 라이선스
+
+AGPL-3.0 ([LICENSE](LICENSE) 참고)
